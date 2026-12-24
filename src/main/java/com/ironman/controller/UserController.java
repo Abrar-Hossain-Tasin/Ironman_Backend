@@ -1,9 +1,12 @@
 package com.ironman.controller;
 
+import com.ironman.config.Needs;
+import com.ironman.config.Right;
 import com.ironman.dto.common.ApiMessage;
 import com.ironman.dto.user.AddressRequest;
 import com.ironman.dto.user.AddressResponse;
 import com.ironman.dto.user.ChangePasswordRequest;
+import com.ironman.dto.user.SessionResponse;
 import com.ironman.dto.user.UpdateProfileRequest;
 import com.ironman.dto.user.UserSummary;
 import com.ironman.service.UserService;
@@ -23,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/users")
 @RequiredArgsConstructor
+@Needs(Right.OWN_ACCOUNT)
 public class UserController {
   private final UserService userService;
 
@@ -36,22 +40,38 @@ public class UserController {
     return userService.updateMe(request);
   }
 
+  @GetMapping("/me/sessions")
+  public List<SessionResponse> sessions() {
+    return userService.mySessions();
+  }
+
+  /** All sign-ins but this one. */
+  @DeleteMapping("/me/sessions")
+  public ApiMessage endOtherSessions() {
+    int ended = userService.endOtherSessions();
+    return new ApiMessage(ended == 0 ? "You were not signed in anywhere else." : "Signed out everywhere else.");
+  }
+
   @GetMapping("/me/addresses")
+  @Needs(Right.BOOK)
   public List<AddressResponse> addresses() {
     return userService.myAddresses();
   }
 
   @PostMapping("/me/addresses")
+  @Needs(Right.BOOK)
   public AddressResponse addAddress(@Valid @RequestBody AddressRequest request) {
     return userService.addAddress(request);
   }
 
   @PutMapping("/me/addresses/{id}")
+  @Needs(Right.BOOK)
   public AddressResponse updateAddress(@PathVariable UUID id, @Valid @RequestBody AddressRequest request) {
     return userService.updateAddress(id, request);
   }
 
   @DeleteMapping("/me/addresses/{id}")
+  @Needs(Right.BOOK)
   public ApiMessage deleteAddress(@PathVariable UUID id) {
     userService.deleteAddress(id);
     return new ApiMessage("Address deleted");
@@ -60,6 +80,6 @@ public class UserController {
   @PutMapping("/me/password")
   public ApiMessage changePassword(@Valid @RequestBody ChangePasswordRequest request) {
     userService.changePassword(request);
-    return new ApiMessage("Password updated");
+    return new ApiMessage("Password updated. All other phones and browsers are signed out.");
   }
 }

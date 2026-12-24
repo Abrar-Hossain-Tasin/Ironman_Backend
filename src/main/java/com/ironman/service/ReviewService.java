@@ -10,8 +10,6 @@ import com.ironman.model.OrderAssignment;
 import com.ironman.model.OrderReview;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.User;
-import com.ironman.model.UserRole;
-import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.OrderAssignmentRepository;
 import com.ironman.repository.OrderReviewRepository;
 import java.util.List;
@@ -26,18 +24,13 @@ public class ReviewService {
 
   private final PrincipalService principalService;
   private final OrderReviewRepository reviewRepository;
-  private final LaundryOrderRepository orderRepository;
+  private final OrderAccess orderAccess;
   private final OrderAssignmentRepository assignmentRepository;
 
   @Transactional
   public ReviewResponse submit(UUID orderId, ReviewRequest request) {
     User customer = principalService.currentUser();
-    LaundryOrder order = orderRepository.findById(orderId)
-        .orElseThrow(() -> new NotFoundException("Order not found"));
-    if (customer.getRole() != UserRole.customer
-        || !order.getCustomer().getId().equals(customer.getId())) {
-      throw new NotFoundException("Order not found");
-    }
+    LaundryOrder order = orderAccess.load(orderId);
     if (order.getStatus() != OrderStatus.delivered) {
       throw new BadRequestException(
           "Only delivered orders can be reviewed");
@@ -65,14 +58,8 @@ public class ReviewService {
 
   @Transactional(readOnly = true)
   public ReviewResponse forOrder(UUID orderId) {
-    User user = principalService.currentUser();
-    LaundryOrder order = orderRepository.findById(orderId)
-        .orElseThrow(() -> new NotFoundException("Order not found"));
-    if (user.getRole() == UserRole.customer
-        && !order.getCustomer().getId().equals(user.getId())) {
-      throw new NotFoundException("Order not found");
-    }
-    OrderReview review = reviewRepository.findByOrderId(orderId)
+    LaundryOrder order = orderAccess.load(orderId);
+    OrderReview review = reviewRepository.findByOrderId(order.getId())
         .orElseThrow(() -> new NotFoundException("Review not found"));
     return ReviewResponse.from(review);
   }

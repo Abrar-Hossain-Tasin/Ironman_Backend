@@ -36,13 +36,13 @@ public record OrderResponse(
     Instant createdAt,
     Instant updatedAt
 ) {
-  public static OrderResponse from(LaundryOrder order, List<OrderItemResponse> items) {
+  public static OrderResponse from(LaundryOrder order, List<OrderItemResponse> items, boolean withAddress) {
     return new OrderResponse(
         order.getId(),
         order.getOrderNumber(),
         UserSummary.from(order.getCustomer()),
-        AddressResponse.from(order.getPickupAddress()),
-        AddressResponse.from(order.getDeliveryAddress()),
+        withAddress ? AddressResponse.from(order.getPickupAddress()) : null,
+        withAddress ? AddressResponse.from(order.getDeliveryAddress()) : null,
         order.getPreferredPickupDate(),
         order.getPreferredPickupTimeSlot(),
         order.getPreferredDeliveryDate(),

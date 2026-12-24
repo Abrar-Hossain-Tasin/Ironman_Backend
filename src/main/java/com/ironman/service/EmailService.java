@@ -50,6 +50,9 @@ public class EmailService {
 
   @Async
   public void sendHtml(String to, String subject, String html) {
+    if (to == null || to.isBlank()) {
+      return; // many accounts have only a phone number
+    }
     if (!mailEnabled) {
       log.info("[EMAIL SKIPPED] {}", forLog(subject));
       return;

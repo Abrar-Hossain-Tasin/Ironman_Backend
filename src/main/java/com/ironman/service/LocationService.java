@@ -9,7 +9,6 @@ import com.ironman.model.AssignmentType;
 import com.ironman.model.DeliveryLocation;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.User;
-import com.ironman.model.UserRole;
 import com.ironman.repository.DeliveryLocationRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.OrderAssignmentRepository;
@@ -41,6 +40,7 @@ public class LocationService {
     private final PrincipalService principalService;
     private final DeliveryLocationRepository locationRepository;
     private final LaundryOrderRepository orderRepository;
+    private final OrderAccess orderAccess;
     private final OrderAssignmentRepository assignmentRepository;
 
     private final Map<UUID, List<SseEmitter>> subscribers = new ConcurrentHashMap<>();
@@ -98,7 +98,7 @@ public class LocationService {
 
     @Transactional(readOnly = true)
     public LocationResponse locationForOrder(UUID orderId) {
-        scopedOrder(orderId);
+        orderAccess.load(orderId);
         return locationRepository.findByOrderId(orderId)
                 .map(LocationResponse::from)
                 .orElseThrow(() -> new NotFoundException(
@@ -107,7 +107,7 @@ public class LocationService {
 
     @Transactional(readOnly = true)
     public SseEmitter subscribeToOrder(UUID orderId) {
-        scopedOrder(orderId);
+        orderAccess.load(orderId);
 
         var emitter = new SseEmitter(30 * 60 * 1000L);
         subscribers.computeIfAbsent(orderId, key -> new CopyOnWriteArrayList<>()).add(emitter);
@@ -139,23 +139,6 @@ public class LocationService {
     @EventListener(ContextClosedEvent.class)
     public void endStreams() {
         subscribers.values().forEach(list -> list.forEach(SseEmitter::complete));
-    }
-
-    private LaundryOrder scopedOrder(UUID orderId) {
-        User user = principalService.currentUser();
-        LaundryOrder order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new NotFoundException("Order not found"));
-
-        if (user.getRole() == UserRole.customer
-                && !order.getCustomer().getId().equals(user.getId())) {
-            throw new NotFoundException("Order not found");
-        }
-
-        if (user.getRole() != UserRole.admin && user.getRole() != UserRole.customer) {
-            throw new BadRequestException("Live location is only available to admins and the order customer");
-        }
-
-        return order;
     }
 
     private void pushToSubscribers(UUID orderId, LocationResponse payload) {

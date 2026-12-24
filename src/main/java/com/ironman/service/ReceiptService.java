@@ -1,15 +1,11 @@
 package com.ironman.service;
 
-import com.ironman.config.NotFoundException;
-import com.ironman.model.AssignmentStatus;
 import com.ironman.model.AssignmentType;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderAssignment;
 import com.ironman.model.OrderItem;
 import com.ironman.model.OrderReceipt;
 import com.ironman.model.User;
-import com.ironman.model.UserRole;
-import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.OrderAssignmentRepository;
 import com.ironman.repository.OrderItemRepository;
 import com.ironman.repository.OrderReceiptRepository;
@@ -32,7 +28,7 @@ public class ReceiptService {
   private static final DateTimeFormatter DATE = DateTimeFormatter.BASIC_ISO_DATE;
 
   private final PrincipalService principalService;
-  private final LaundryOrderRepository orderRepository;
+  private final OrderAccess orderAccess;
   private final OrderItemRepository orderItemRepository;
   private final OrderReceiptRepository receiptRepository;
   private final OrderAssignmentRepository assignmentRepository;
@@ -43,7 +39,7 @@ public class ReceiptService {
   @Transactional
   public RenderedReceipt generate(UUID orderId) {
     User user = principalService.currentUser();
-    LaundryOrder order = scopedOrder(orderId, user);
+    LaundryOrder order = orderAccess.load(orderId);
 
     OrderReceipt receipt = receiptRepository.findByOrderId(order.getId())
         .orElseGet(() -> createReceipt(order, user));
@@ -59,28 +55,7 @@ public class ReceiptService {
     return new RenderedReceipt(receipt, order, pdf);
   }
 
-  // ── Scoping & creation ────────────────────────────────────────────────────
-
-  private LaundryOrder scopedOrder(UUID orderId, User user) {
-    LaundryOrder order = orderRepository.findById(orderId)
-        .orElseThrow(() -> new NotFoundException("Order not found"));
-    boolean allowed = switch (user.getRole()) {
-      case admin -> true;
-      case customer -> order.getCustomer().getId().equals(user.getId());
-      case delivery_man -> assignmentRepository
-          .existsByOrderIdAndAssignedToIdAndAssignmentTypeInAndStatusIn(
-              order.getId(),
-              user.getId(),
-              List.of(AssignmentType.delivery),
-              List.of(AssignmentStatus.pending, AssignmentStatus.accepted,
-                  AssignmentStatus.in_progress, AssignmentStatus.completed));
-      default -> false;
-    };
-    if (!allowed) {
-      throw new NotFoundException("Order not found");
-    }
-    return order;
-  }
+  // ── Creation ────────────────────────────────────────────────────
 
   private OrderReceipt createReceipt(LaundryOrder order, User generator) {
     OrderReceipt receipt = new OrderReceipt();
@@ -102,9 +77,5 @@ public class ReceiptService {
   // For unit tests / admin re-issue (kept package-private).
   Optional<OrderReceipt> findExisting(UUID orderId) {
     return receiptRepository.findByOrderId(orderId);
-  }
-
-  public boolean canEmail(UUID orderId) {
-    return scopedOrder(orderId, principalService.currentUser()).getCustomer().getEmail() != null;
   }
 }

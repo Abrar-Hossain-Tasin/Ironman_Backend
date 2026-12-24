@@ -41,6 +41,8 @@ public class AssignmentService {
   public List<AssignmentResponse> mine() {
     return assignmentRepository.findByAssignedToIdOrderByAssignedAtDesc(principalService.currentUser().getId())
         .stream()
+        // A finished stop goes away with the day, because it shows a customer's address.
+        .filter(task -> !isStop(task) || OrderAccess.isOfToday(task))
         .map(AssignmentResponse::from)
         .toList();
   }
@@ -229,6 +231,10 @@ public class AssignmentService {
     }
 
     return AssignmentResponse.from(assignment);
+  }
+
+  private static boolean isStop(OrderAssignment task) {
+    return task.getAssignmentType() == AssignmentType.pickup || task.getAssignmentType() == AssignmentType.delivery;
   }
 
   private OrderAssignment myAssignment(UUID id) {

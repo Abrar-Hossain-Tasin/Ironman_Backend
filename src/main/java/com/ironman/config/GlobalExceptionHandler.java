@@ -4,9 +4,13 @@ import jakarta.persistence.PersistenceException;
 import java.net.URI;
 import org.postgresql.util.PSQLException;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -30,6 +34,26 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(UnauthorizedException.class)
   ProblemDetail unauthorized(UnauthorizedException ex) {
     return problem(HttpStatus.UNAUTHORIZED, "Unauthorized", ex.getMessage());
+  }
+
+  /** An address that needs a sign-in was asked without one. */
+  @ExceptionHandler(AuthenticationException.class)
+  ProblemDetail notSignedIn(AuthenticationException ex) {
+    return problem(HttpStatus.UNAUTHORIZED, "Unauthorized", ex.getMessage());
+  }
+
+  @ExceptionHandler(TooManyRequestsException.class)
+  ResponseEntity<ProblemDetail> tooMany(TooManyRequestsException ex) {
+    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1, ex.getWaitTime().toSeconds())))
+        .body(problem(HttpStatus.TOO_MANY_REQUESTS, "Too Many Requests", ex.getMessage()));
+  }
+
+  /** Two people changed the same thing at the same moment. The first one counts. */
+  @ExceptionHandler(OptimisticLockingFailureException.class)
+  ProblemDetail somebodyWasFaster(OptimisticLockingFailureException ex) {
+    return problem(HttpStatus.CONFLICT, "Not possible",
+        "Somebody else changed this a moment ago. Load the page again and check.");
   }
 
   @ExceptionHandler(MethodArgumentNotValidException.class)

@@ -6,41 +6,29 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Duration;
-import java.time.Instant;
-import java.util.Deque;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedDeque;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Self-contained sliding-window rate limiter for the auth endpoints. Keyed by
- * client IP + endpoint so credential-stuffing on /auth/login doesn't blow
- * through /auth/register's budget and vice versa. Uses an in-memory map —
- * fine for a single-instance deployment; swap for Redis/bucket4j if we scale
- * horizontally.
+ * Self-contained sliding-window rate limiter for the addresses that work without a sign-in. Keyed by
+ * client IP + endpoint so credential-stuffing on /auth/login doesn't blow through /auth/register's
+ * budget and vice versa. Uses an in-memory map — fine for a single-instance deployment.
  *
- * <p>Limits (per IP per endpoint):
- * <ul>
- *   <li>/auth/login            — 10 attempts / minute</li>
- *   <li>/auth/register         — 5 attempts / minute</li>
- *   <li>/auth/forgot-password  — 3 attempts / minute</li>
- *   <li>/auth/send-verification — 3 attempts / minute</li>
- *   <li>/auth/reset-password   — 5 attempts / minute</li>
- *   <li>/auth/verify-email     — 10 attempts / minute</li>
- * </ul>
+ * <p>The limits for one account, one phone number and one order number are counted where they are
+ * used (AuthService, AuthCodeService, OrderService), because an IP address can be changed.
  */
 @Component
 @Order(0)
 public class AuthRateLimitFilter extends OncePerRequestFilter {
-  private static final Duration WINDOW = Duration.ofMinutes(1);
-
-  // path → max attempts per WINDOW per IP. Anything not in this map is not
+  private static final String TRACKING = "/api/v1/tracking/";
+  // path → max attempts per minute per IP. Anything not in this map is not
   // rate-limited by this filter.
   private static final Map<String, Integer> LIMITS = Map.of(
+      TRACKING, 20,
       "/api/v1/auth/login", 10,
+      "/api/v1/auth/phone-code", 3,
       "/api/v1/auth/register", 5,
       "/api/v1/auth/forgot-password", 3,
       "/api/v1/auth/send-verification", 3,
@@ -48,41 +36,31 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
       "/api/v1/auth/verify-email", 10
   );
 
-  private final Map<String, Deque<Instant>> hits = new ConcurrentHashMap<>();
+  private final RecentCounts hits = new RecentCounts(Duration.ofMinutes(1));
 
   @Override
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
-    Integer limit = LIMITS.get(request.getRequestURI());
-    if (limit == null || !"POST".equalsIgnoreCase(request.getMethod())) {
+    boolean tracking = request.getRequestURI().startsWith(TRACKING);
+    String path = tracking ? TRACKING : request.getRequestURI();
+    Integer limit = LIMITS.get(path);
+    if (limit == null || !(tracking ? "GET" : "POST").equalsIgnoreCase(request.getMethod())) {
       chain.doFilter(request, response);
       return;
     }
 
-    String key = clientIp(request) + "|" + request.getRequestURI();
-    Deque<Instant> bucket = hits.computeIfAbsent(key, k -> new ConcurrentLinkedDeque<>());
-    Instant now = Instant.now();
-    Instant cutoff = now.minus(WINDOW);
-
-    // Evict expired entries. Done lazily on every request to keep memory bounded
-    // without spinning up a background thread.
-    while (!bucket.isEmpty() && bucket.peekFirst().isBefore(cutoff)) {
-      bucket.pollFirst();
-    }
-
-    if (bucket.size() >= limit) {
-      long retryAfter = WINDOW.minus(Duration.between(bucket.peekFirst(), now)).getSeconds();
+    Duration wait = hits.addUnless(clientIp(request) + "|" + path, limit);
+    if (!wait.isZero()) {
+      long retryAfter = Math.max(1, wait.toSeconds());
       response.setStatus(429);
-      response.setHeader("Retry-After", String.valueOf(Math.max(1, retryAfter)));
+      response.setHeader("Retry-After", String.valueOf(retryAfter));
       response.setContentType("application/json");
       response.getWriter().write(
           "{\"title\":\"Too Many Requests\",\"status\":429,"
-              + "\"detail\":\"Too many attempts. Please wait " + Math.max(1, retryAfter)
+              + "\"detail\":\"Too many attempts. Please wait " + retryAfter
               + " seconds and try again.\"}");
       return;
     }
-
-    bucket.offerLast(now);
     chain.doFilter(request, response);
   }
 

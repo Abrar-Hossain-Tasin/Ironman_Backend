@@ -1,10 +1,12 @@
 package com.ironman.service;
 
 /**
- * Outbound SMS transport. Concrete provider (Twilio, SSL Wireless, Infobip…)
- * should implement this interface and be marked with @Primary or selected via
- * configuration. The default {@link NoOpSmsService} just logs.
+ * Sends an SMS. Every SMS costs money, so today only codes go out this way. The class of the SMS
+ * company replaces {@link NoOpSmsService} as soon as the shop has an account there.
  */
 public interface SmsService {
+  /** Whether an SMS would arrive. */
+  boolean works();
+
   void send(String phone, String message);
 }

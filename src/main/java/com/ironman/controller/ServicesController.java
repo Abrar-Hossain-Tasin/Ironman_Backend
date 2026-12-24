@@ -1,5 +1,7 @@
 package com.ironman.controller;
 
+import com.ironman.config.Needs;
+import com.ironman.config.Right;
 import com.ironman.dto.pricing.ClothingTypeResponse;
 import com.ironman.dto.pricing.PricingResponse;
 import com.ironman.dto.pricing.ServiceCategoryResponse;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/services")
 @RequiredArgsConstructor
+@Needs(Right.OPEN)
 public class ServicesController {
   private final PricingService pricingService;
   private final SlotService slotService;

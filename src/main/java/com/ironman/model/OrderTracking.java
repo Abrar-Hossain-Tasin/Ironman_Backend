@@ -17,8 +17,6 @@ import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.JdbcType;
-import org.hibernate.dialect.type.PostgreSQLEnumJdbcType;
 
 @Getter
 @Setter
@@ -47,8 +45,7 @@ public class OrderTracking {
   private User updatedBy;
 
   @Enumerated(EnumType.STRING)
-  @JdbcType(PostgreSQLEnumJdbcType.class)
-  @Column(name = "actor_role", columnDefinition = "user_role")
+  @Column(name = "actor_role")
   private UserRole actorRole;
 
   @Column(name = "location_lat")

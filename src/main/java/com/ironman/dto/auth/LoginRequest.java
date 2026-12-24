@@ -1,9 +1,9 @@
 package com.ironman.dto.auth;
 
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
+/** @param login phone number or e-mail address */
 public record LoginRequest(
-    @Email @NotBlank String email,
+    @NotBlank String login,
     @NotBlank String password
 ) {}

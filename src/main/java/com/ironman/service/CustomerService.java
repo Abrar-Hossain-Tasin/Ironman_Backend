@@ -128,7 +128,7 @@ public class CustomerService {
         .map(order -> OrderResponse.from(order,
             orderItemRepository.findByOrderId(order.getId()).stream()
                 .map(OrderItemResponse::from)
-                .toList()))
+                .toList(), true))
         .toList();
 
     List<UUID> orderIds = orders.stream().map(LaundryOrder::getId).toList();

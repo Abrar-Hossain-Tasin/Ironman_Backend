@@ -1,12 +1,11 @@
 package com.ironman.dto.auth;
 
-import jakarta.validation.constraints.Email;
+import com.ironman.config.NewPassword;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Size;
 
+/** @param login the phone number or e-mail address that got the code */
 public record ResetPasswordRequest(
-    @Email @NotBlank String email,
-    @NotBlank @Pattern(regexp = "\\d{6}", message = "Code must be 6 digits") String code,
-    @NotBlank @Size(min = 8, message = "Password must be at least 8 characters") String newPassword
+    @NotBlank String login,
+    @NotBlank String code,
+    @NotBlank @NewPassword String newPassword
 ) {}

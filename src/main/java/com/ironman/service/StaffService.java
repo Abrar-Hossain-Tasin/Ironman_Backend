@@ -1,0 +1,161 @@
+package com.ironman.service;
+
+import com.ironman.config.BadRequestException;
+import com.ironman.config.NotFoundException;
+import com.ironman.config.Right;
+import com.ironman.dto.auth.CreateStaffRequest;
+import com.ironman.dto.auth.ResetStaffPasswordRequest;
+import com.ironman.dto.auth.UpdateStaffRequest;
+import com.ironman.dto.user.UserSummary;
+import com.ironman.model.User;
+import com.ironman.model.UserRole;
+import com.ironman.repository.UserRepository;
+import java.util.Objects;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** The accounts of the staff. Every change works at once and is written down with a reason. */
+@Service
+@RequiredArgsConstructor
+public class StaffService {
+  private final UserRepository userRepository;
+  private final PasswordEncoder passwordEncoder;
+  private final PrincipalService principalService;
+  private final SessionService sessionService;
+  private final AuthService authService;
+  private final HistoryService historyService;
+  private final EmailService emailService;
+
+  @Transactional
+  public UserSummary create(CreateStaffRequest request) {
+    requireMayManage(request.role());
+    var user = new User();
+    Contact contact = checkedContact(user, request.role(), request.phone(), request.email());
+    user.setCreatedBy(principalService.currentUser().getId());
+    user.setRole(request.role());
+    if (request.role() != UserRole.washer) {
+      if (request.password() == null) {
+        throw new BadRequestException("Please type a password for the first sign-in.");
+      }
+      user.setPasswordHash(passwordEncoder.encode(request.password()));
+    }
+    setNameAndContact(user, request.fullName(), contact);
+    user = userRepository.save(user);
+    boolean noReason = request.reason() == null || request.reason().isBlank();
+    historyService.accountChanged(user.getId(), "created", null, user.getRole(), noReason ? "New account" : request.reason());
+    return UserSummary.from(user);
+  }
+
+  @Transactional
+  public UserSummary update(UUID id, UpdateStaffRequest request) {
+    User user = staffAccount(id);
+    requireMayManage(request.role());
+    if (isMyself(user) && request.role() != user.getRole()) {
+      throw new BadRequestException("Nobody changes the own role. Ask the owner.");
+    }
+    Contact contact = checkedContact(user, request.role(), request.phone(), request.email());
+    noteIfChanged(id, "name", user.getFullName(), request.fullName().trim(), request.reason());
+    noteIfChanged(id, "phone", user.getPhone(), contact.phone(), request.reason());
+    noteIfChanged(id, "email", user.getEmail(), contact.email(), request.reason());
+    if (user.getRole() != request.role()) {
+      historyService.accountChanged(id, "role", user.getRole(), request.role(), request.reason());
+    }
+    user.setRole(request.role());
+    setNameAndContact(user, request.fullName(), contact);
+    if (user.getRole() == UserRole.washer && user.getPasswordHash() != null) {
+      user.setPasswordHash(null);
+      sessionService.endAll(id, "switched_off");
+    }
+    switchTo(user, request.active(), request.reason());
+    return UserSummary.from(user);
+  }
+
+  /** Switching off ends every sign-in at once. The account and its history stay. */
+  @Transactional
+  public UserSummary setActive(UUID id, boolean active, String reason) {
+    User user = staffAccount(id);
+    switchTo(user, active, reason);
+    return UserSummary.from(user);
+  }
+
+  /** For somebody who forgot the password. The new one is told by hand. */
+  @Transactional
+  public void resetPassword(UUID id, ResetStaffPasswordRequest request) {
+    User user = staffAccount(id);
+    if (user.getRole() == UserRole.washer) {
+      throw new BadRequestException("A washer has no screen and needs no password.");
+    }
+    user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+    sessionService.endAll(id, "password_changed");
+    historyService.accountChanged(id, "password", null, null, request.reason());
+    emailService.sendPasswordChanged(user.getEmail(), user.getFullName());
+  }
+
+  private void switchTo(User user, boolean active, String reason) {
+    if (user.isActive() == active) {
+      return;
+    }
+    if (isMyself(user)) {
+      throw new BadRequestException("Nobody switches off the own account. Ask the owner.");
+    }
+    user.setActive(active);
+    if (!active) {
+      sessionService.endAll(user.getId(), "switched_off");
+    }
+    historyService.accountChanged(user.getId(), "active", !active, active, reason);
+  }
+
+  private User staffAccount(UUID id) {
+    User user = userRepository.findById(id)
+        .filter(found -> found.getRole() != UserRole.customer)
+        .orElseThrow(() -> new NotFoundException("Staff account not found"));
+    requireMayManage(user.getRole());
+    return user;
+  }
+
+  private void requireMayManage(UserRole role) {
+    if (role == UserRole.customer) {
+      throw new BadRequestException("Customers make their account themselves.");
+    }
+    if (role.isAdmin() && !Right.ADMIN_ACCOUNTS.allows(principalService.currentUser().getRole())) {
+      throw new AccessDeniedException("Only the owner may make or change an admin.");
+    }
+  }
+
+  private record Contact(String phone, String email) {}
+
+  /** Asks the database, so it comes before the first change. */
+  private Contact checkedContact(User user, UserRole role, String phone, String email) {
+    var contact = new Contact(phone == null || phone.isBlank() ? null : PhoneNumbers.required(phone), AuthService.cleanEmail(email));
+    if (contact.phone() == null && contact.email() == null && role != UserRole.washer) {
+      throw new BadRequestException("Please type a phone number or an e-mail address. It is needed to sign in.");
+    }
+    authService.requireFreePhone(contact.phone(), user);
+    authService.requireFreeEmail(contact.email(), user);
+    return contact;
+  }
+
+  /** What an admin types counts as confirmed. */
+  private void setNameAndContact(User user, String name, Contact contact) {
+    user.setFullName(name.trim());
+    user.setPhone(contact.phone());
+    user.setPhoneVerified(contact.phone() != null);
+    user.setEmail(contact.email());
+    user.setEmailVerified(contact.email() != null);
+  }
+
+  /** Only that it changed: the history stays for ever and holds no names and numbers. */
+  private void noteIfChanged(UUID account, String what, String before, String now, String reason) {
+    if (!Objects.equals(before, now)) {
+      historyService.accountChanged(account, what, null, null, reason);
+    }
+  }
+
+  private boolean isMyself(User user) {
+    return user.getId().equals(principalService.currentUser().getId());
+  }
+}

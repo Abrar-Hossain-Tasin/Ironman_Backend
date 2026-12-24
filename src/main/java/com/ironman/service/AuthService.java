@@ -1,224 +1,228 @@
 package com.ironman.service;
 
 import com.ironman.config.BadRequestException;
-import com.ironman.config.JwtService;
+import com.ironman.config.BrandingProperties;
+import com.ironman.config.RecentCounts;
+import com.ironman.config.TooManyRequestsException;
+import com.ironman.config.UnauthorizedException;
 import com.ironman.dto.auth.AuthResponse;
-import com.ironman.dto.auth.CreateStaffRequest;
+import com.ironman.dto.auth.CodeSentResponse;
+import com.ironman.dto.auth.ForgotPasswordRequest;
 import com.ironman.dto.auth.LoginRequest;
-import com.ironman.dto.auth.RefreshTokenRequest;
+import com.ironman.dto.auth.PhoneCodeRequest;
 import com.ironman.dto.auth.RegisterRequest;
 import com.ironman.dto.auth.ResetPasswordRequest;
 import com.ironman.dto.auth.VerifyEmailRequest;
-import com.ironman.dto.user.UserSummary;
 import com.ironman.model.AuthCodePurpose;
-import com.ironman.model.CustomerProfile;
 import com.ironman.model.User;
 import com.ironman.model.UserRole;
-import com.ironman.repository.CustomerProfileRepository;
 import com.ironman.repository.UserRepository;
-import lombok.RequiredArgsConstructor;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import java.time.Duration;
+import java.util.Locale;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
+/** Signing up and in, and the codes that prove a phone number or an e-mail address. */
 @Service
-@RequiredArgsConstructor
 public class AuthService {
+  private static final int WRONG_PASSWORDS = 10;
+
   private final UserRepository userRepository;
-  private final CustomerProfileRepository customerProfileRepository;
   private final PasswordEncoder passwordEncoder;
-  private final AuthenticationManager authenticationManager;
-  private final JwtService jwtService;
   private final AuthCodeService authCodeService;
+  private final SessionService sessionService;
+  private final PrincipalService principalService;
   private final EmailService emailService;
+  private final SmsService smsService;
+  private final BrandingProperties branding;
+  private final boolean showCodes;
+  private final RecentCounts wrongPasswords = new RecentCounts(Duration.ofMinutes(15));
+  /** So that the answer takes as long for a login that does not exist. */
+  private final String nobodysPassword;
 
-  @Transactional
-  public AuthResponse register(RegisterRequest request) {
-    if (userRepository.existsByEmailIgnoreCase(request.email())) {
-      throw new BadRequestException("Email is already registered");
-    }
-
-    var user = new User();
-    user.setFullName(request.fullName());
-    user.setEmail(request.email());
-    user.setPhone(request.phone());
-    user.setPasswordHash(passwordEncoder.encode(request.password()));
-    user.setRole(UserRole.customer);
-    user.setEmailVerified(false);
-    user = userRepository.save(user);
-
-    var profile = new CustomerProfile();
-    profile.setUser(user);
-    customerProfileRepository.save(profile);
-
-    // Fire-and-forget welcome + verification email.
-    emailService.sendWelcome(user.getEmail(), user.getFullName());
-    String code = authCodeService.issue(user, AuthCodePurpose.email_verification);
-    emailService.sendOtpVerification(user.getEmail(), user.getFullName(),
-        code, AuthCodeService.CODE_TTL_MINUTES);
-
-    return tokens(user);
+  public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuthCodeService authCodeService,
+                     SessionService sessionService, PrincipalService principalService, EmailService emailService,
+                     SmsService smsService, BrandingProperties branding,
+                     @Value("${app.auth.show-codes}") boolean showCodes) {
+    this.userRepository = userRepository;
+    this.passwordEncoder = passwordEncoder;
+    this.authCodeService = authCodeService;
+    this.sessionService = sessionService;
+    this.principalService = principalService;
+    this.emailService = emailService;
+    this.smsService = smsService;
+    this.branding = branding;
+    this.showCodes = showCodes;
+    this.nobodysPassword = passwordEncoder.encode("nobody");
   }
 
-  public AuthResponse login(LoginRequest request) {
-    authenticationManager.authenticate(
-        new UsernamePasswordAuthenticationToken(request.email(), request.password())
-    );
-    var user = userRepository.findByEmailIgnoreCase(request.email())
-        .orElseThrow(() -> new BadRequestException("Invalid email or password"));
-    return tokens(user);
+  public AuthResponse login(LoginRequest request, String device) {
+    User user = userRepository.findByLogin(request.login())
+        .filter(found -> found.getPasswordHash() != null)
+        .orElse(null);
+    // Counted for the account, wherever the tries come from. Somebody who is signed in stays signed in.
+    String account = user == null ? request.login().trim().toLowerCase(Locale.ROOT) : user.getId().toString();
+    Duration wait = wrongPasswords.waitTime(account, WRONG_PASSWORDS);
+    if (!wait.isZero()) {
+      throw new TooManyRequestsException("Too many wrong passwords. Please wait "
+          + Math.max(1, wait.toMinutes()) + " minutes, or choose a new password.", wait);
+    }
+    boolean right = passwordEncoder.matches(request.password(), user == null ? nobodysPassword : user.getPasswordHash());
+    if (user == null || !right) {
+      wrongPasswords.add(account);
+      throw new UnauthorizedException("Wrong phone number, e-mail address or password.");
+    }
+    wrongPasswords.forget(account);
+    if (!user.isActive()) {
+      throw new UnauthorizedException("This account is switched off. Please call the shop.");
+    }
+    return sessionService.start(user, device);
   }
 
-  public AuthResponse refresh(RefreshTokenRequest request) {
-    return refresh(request.refreshToken());
+  // ── Phone number: signing up, or changing the own number ─────────────────
+
+  /** The answer is the same whether the number has an account or not. */
+  public CodeSentResponse sendPhoneCode(PhoneCodeRequest request) {
+    String phone = PhoneNumbers.required(request.phone());
+    requireSms();
+    String code = authCodeService.issue(phone, AuthCodePurpose.phone_verification, null);
+    sendSms(phone, code, request.language());
+    return new CodeSentResponse("We have sent you a code by SMS.", showCodes ? code : null);
   }
 
-  public AuthResponse refresh(String refreshToken) {
-    if (refreshToken == null || refreshToken.isBlank()) {
-      throw new BadRequestException("Invalid refresh token");
+  public AuthResponse register(RegisterRequest request, String device) {
+    String phone = PhoneNumbers.required(request.phone());
+    String email = cleanEmail(request.email());
+    AuthResponse answer = authCodeService.ifRight(phone, AuthCodePurpose.phone_verification, request.code(), () -> {
+      // The office may have made an account without a password, for an order on the phone.
+      User user = userRepository.findByPhone(phone).orElseGet(User::new);
+      if (user.getPasswordHash() != null || user.getRole() != UserRole.customer || !user.isActive()) {
+        throw new BadRequestException("This number already has an account. Please sign in, or choose a new password.");
+      }
+      requireFreeEmail(email, user);
+      user.setFullName(request.fullName().trim());
+      user.setPhone(phone);
+      user.setPhoneVerified(true);
+      user.setEmail(email);
+      user.setEmailVerified(false);
+      user.setPasswordHash(passwordEncoder.encode(request.password()));
+      user.setLanguage("en".equals(request.language()) ? "en" : "bn");
+      return sessionService.start(userRepository.save(user), device);
+    });
+    if (email != null) {
+      emailService.sendWelcome(email, request.fullName().trim());
     }
-    String email = jwtService.subject(refreshToken);
-    var user = userRepository.findByEmailIgnoreCase(email)
-        .orElseThrow(() -> new BadRequestException("Invalid refresh token"));
-    if (!jwtService.isValid(refreshToken, user, "refresh")) {
-      throw new BadRequestException("Invalid refresh token");
-    }
-    return tokens(user);
-  }
-
-  @Transactional
-  public UserSummary createStaff(CreateStaffRequest request) {
-    if (request.role() == UserRole.customer) {
-      throw new BadRequestException("Staff role cannot be customer");
-    }
-    if (userRepository.existsByEmailIgnoreCase(request.email())) {
-      throw new BadRequestException("Email is already registered");
-    }
-    var user = new User();
-    user.setFullName(request.fullName());
-    user.setEmail(request.email());
-    user.setPhone(request.phone());
-    user.setPasswordHash(passwordEncoder.encode(request.password()));
-    user.setRole(request.role());
-    // Staff accounts created by an admin are trusted — skip verification.
-    user.setEmailVerified(true);
-    return UserSummary.from(userRepository.save(user));
-  }
-
-  /** Edit an existing staff member. Email collisions and role changes to
-   *  customer are rejected so admin can't accidentally lock anyone out of
-   *  staff-only routes. */
-  @Transactional
-  public UserSummary updateStaff(java.util.UUID id, com.ironman.dto.auth.UpdateStaffRequest request) {
-    if (request.role() == UserRole.customer) {
-      throw new BadRequestException("Staff role cannot be customer");
-    }
-    var user = userRepository.findById(id)
-        .orElseThrow(() -> new BadRequestException("Staff not found"));
-    if (user.getRole() == UserRole.customer) {
-      throw new BadRequestException("This account is not a staff account");
-    }
-    if (!user.getEmail().equalsIgnoreCase(request.email())
-        && userRepository.existsByEmailIgnoreCase(request.email())) {
-      throw new BadRequestException("Email is already registered");
-    }
-    user.setFullName(request.fullName());
-    user.setEmail(request.email());
-    user.setPhone(request.phone());
-    user.setRole(request.role());
-    user.setActive(request.active());
-    user.setUpdatedAt(java.time.Instant.now());
-    return UserSummary.from(userRepository.save(user));
-  }
-
-  /** Soft-deactivate a staff account. Prevents login (User#isEnabled checks
-   *  {@code active}) without losing assignment history. */
-  @Transactional
-  public UserSummary setStaffActive(java.util.UUID id, boolean active) {
-    var user = userRepository.findById(id)
-        .orElseThrow(() -> new BadRequestException("Staff not found"));
-    if (user.getRole() == UserRole.customer) {
-      throw new BadRequestException("This account is not a staff account");
-    }
-    user.setActive(active);
-    user.setUpdatedAt(java.time.Instant.now());
-    return UserSummary.from(userRepository.save(user));
-  }
-
-  /** Admin-driven password reset for a staff account — used when a worker
-   *  forgets their password and email reset is impractical. */
-  @Transactional
-  public void resetStaffPassword(java.util.UUID id, String newPassword) {
-    var user = userRepository.findById(id)
-        .orElseThrow(() -> new BadRequestException("Staff not found"));
-    if (user.getRole() == UserRole.customer) {
-      throw new BadRequestException("This account is not a staff account");
-    }
-    user.setPasswordHash(passwordEncoder.encode(newPassword));
-    user.setUpdatedAt(java.time.Instant.now());
-    userRepository.save(user);
-    emailService.sendPasswordChanged(user.getEmail(), user.getFullName());
+    return answer;
   }
 
   // ── Email verification ───────────────────────────────────────────────────
 
-  /** Re-sends a verification code. Idempotent (any previous unconsumed code is invalidated). */
-  @Transactional
-  public void sendVerificationCode(String email) {
-    var user = userRepository.findByEmailIgnoreCase(email).orElse(null);
-    // Don’t leak account existence — succeed silently if the user is unknown.
-    if (user == null || user.isEmailVerified()) return;
-    String code = authCodeService.issue(user, AuthCodePurpose.email_verification);
-    emailService.sendOtpVerification(user.getEmail(), user.getFullName(),
-        code, AuthCodeService.CODE_TTL_MINUTES);
+  /** Sends a code to the own address. Only when somebody asks for it: signing up needs no e-mail address. */
+  public CodeSentResponse sendVerificationCode() {
+    User user = principalService.currentUser();
+    if (user.getEmail() == null || user.isEmailVerified()) {
+      return new CodeSentResponse("There is no e-mail address to confirm.", null);
+    }
+    String code = authCodeService.issue(user.getEmail(), AuthCodePurpose.email_verification, user.getId());
+    emailService.sendOtpVerification(user.getEmail(), user.getFullName(), code, AuthCodeService.CODE_TTL_MINUTES);
+    return new CodeSentResponse("We have sent you a code by e-mail.", showCodes ? code : null);
   }
 
-  /**
-   * Confirms the address and nothing else. It never signs anybody in: that needs the password.
-   *
-   * <p>No transaction around it: checking the code has one of its own, and one inside another
-   * would hold two database connections at the same time.
-   */
+  /** Confirms the own address and nothing else. */
   public void verifyEmail(VerifyEmailRequest request) {
-    var user = userRepository.findByEmailIgnoreCase(request.email())
-        .filter(found -> !found.isEmailVerified())
-        .orElseThrow(() -> new BadRequestException("Invalid verification code"));
-    authCodeService.consume(user, AuthCodePurpose.email_verification, request.code());
-    user.setEmailVerified(true);
-    userRepository.save(user);
+    User me = principalService.currentUser();
+    if (me.getEmail() == null || me.isEmailVerified()) {
+      throw new BadRequestException("There is no e-mail address to confirm.");
+    }
+    authCodeService.ifRight(me.getEmail(), AuthCodePurpose.email_verification, request.code(), () -> {
+      User user = userRepository.findById(me.getId()).orElseThrow();
+      if (!me.getEmail().equals(user.getEmail())) {
+        throw new BadRequestException("The e-mail address was changed in the meantime.");
+      }
+      user.setEmailVerified(true);
+      return user;
+    });
   }
 
   // ── Password reset ───────────────────────────────────────────────────────
 
-  /** Sends a reset code. Always succeeds publicly to avoid account enumeration. */
-  @Transactional
-  public void requestPasswordReset(String email) {
-    var user = userRepository.findByEmailIgnoreCase(email).orElse(null);
-    if (user == null) return;
-    String code = authCodeService.issue(user, AuthCodePurpose.password_reset);
-    emailService.sendPasswordReset(user.getEmail(), user.getFullName(),
-        code, AuthCodeService.CODE_TTL_MINUTES);
+  /** Sends a reset code. The answer never tells whether the account exists. */
+  public CodeSentResponse requestPasswordReset(ForgotPasswordRequest request) {
+    String login = cleanLogin(request.login());
+    boolean byPhone = login.startsWith("+");
+    if (byPhone) {
+      requireSms();
+    }
+    String code = null;
+    User user = userRepository.findByLogin(login)
+        .filter(found -> found.isActive() && found.getPasswordHash() != null)
+        .filter(found -> byPhone ? found.isPhoneVerified() : found.isEmailVerified())
+        .orElse(null);
+    if (user != null) {
+      try {
+        code = authCodeService.issue(login, AuthCodePurpose.password_reset, user.getId());
+        if (byPhone) {
+          sendSms(login, code, user.getLanguage());
+        } else {
+          emailService.sendPasswordReset(login, user.getFullName(), code, AuthCodeService.CODE_TTL_MINUTES);
+        }
+      } catch (TooManyRequestsException tooMany) {
+        // Said to nobody, because it would tell that the account exists. The code before is still valid.
+      }
+    }
+    return new CodeSentResponse("If there is an account for this, we have sent a code. It is valid for "
+        + AuthCodeService.CODE_TTL_MINUTES + " minutes.", showCodes ? code : null);
   }
 
-  /** No transaction around it, for the same reason as {@link #verifyEmail}. */
+  /** Ends all sign-ins of the account: whoever knew the old password is out. */
   public void resetPassword(ResetPasswordRequest request) {
-    var user = userRepository.findByEmailIgnoreCase(request.email())
-        .orElseThrow(() -> new BadRequestException("Invalid reset code"));
-    authCodeService.consume(user, AuthCodePurpose.password_reset, request.code());
-    user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
-    userRepository.save(user);
-    emailService.sendPasswordChanged(user.getEmail(), user.getFullName());
+    String login = cleanLogin(request.login());
+    User changed = authCodeService.ifRight(login, AuthCodePurpose.password_reset, request.code(), () -> {
+      User user = userRepository.findByLogin(login).filter(User::isActive)
+          .orElseThrow(() -> new BadRequestException("This account cannot be used any more."));
+      user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+      sessionService.endAll(user.getId(), "password_changed");
+      return user;
+    });
+    wrongPasswords.forget(changed.getId().toString());
+    emailService.sendPasswordChanged(changed.getEmail(), changed.getFullName());
   }
 
-  private AuthResponse tokens(User user) {
-    return new AuthResponse(
-        jwtService.generateAccessToken(user),
-        jwtService.generateRefreshToken(user),
-        "Cookie",
-        UserSummary.from(user),
-        null
-    );
+  // ── Helpers ──────────────────────────────────────────────────────────────
+
+  static String cleanEmail(String email) {
+    return email == null || email.isBlank() ? null : email.trim().toLowerCase(Locale.ROOT);
+  }
+
+  void requireFreePhone(String phone, User user) {
+    if (phone != null && userRepository.findByPhone(phone)
+        .filter(other -> !other.getId().equals(user.getId())).isPresent()) {
+      throw new BadRequestException("This phone number already belongs to another account.");
+    }
+  }
+
+  void requireFreeEmail(String email, User user) {
+    if (email != null && userRepository.findByEmail(email)
+        .filter(other -> !other.getId().equals(user.getId())).isPresent()) {
+      throw new BadRequestException("This e-mail address already belongs to another account.");
+    }
+  }
+
+  private static String cleanLogin(String login) {
+    return login.indexOf('@') >= 0 ? cleanEmail(login) : PhoneNumbers.required(login);
+  }
+
+  private void requireSms() {
+    if (!smsService.works() && !showCodes) {
+      throw new BadRequestException("We cannot send an SMS yet. Please call the shop.");
+    }
+  }
+
+  /** Short enough for one SMS. With Bangla letters that is 70 signs. */
+  private void sendSms(String phone, String code, String language) {
+    smsService.send(phone, branding.getName() + ": " + ("en".equals(language)
+        ? "your code is " + code + ". Never tell it to anybody."
+        : "আপনার কোড " + code + "। কাউকে বলবেন না।"));
   }
 }

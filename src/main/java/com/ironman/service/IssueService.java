@@ -10,7 +10,6 @@ import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderIssue;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.User;
-import com.ironman.model.UserRole;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.OrderIssueRepository;
 import java.time.Instant;
@@ -27,17 +26,13 @@ public class IssueService {
   private final PrincipalService principalService;
   private final OrderIssueRepository issueRepository;
   private final LaundryOrderRepository orderRepository;
+  private final OrderAccess orderAccess;
   private final NotificationService notificationService;
 
   @Transactional
   public IssueResponse create(UUID orderId, CreateIssueRequest request) {
     User customer = principalService.currentUser();
-    LaundryOrder order = orderRepository.findById(orderId)
-        .orElseThrow(() -> new NotFoundException("Order not found"));
-    if (customer.getRole() != UserRole.customer
-        || !order.getCustomer().getId().equals(customer.getId())) {
-      throw new NotFoundException("Order not found");
-    }
+    LaundryOrder order = orderAccess.load(orderId);
     if (order.getStatus() != OrderStatus.delivered
         && order.getStatus() != OrderStatus.disputed) {
       throw new BadRequestException(
@@ -69,14 +64,8 @@ public class IssueService {
 
   @Transactional(readOnly = true)
   public List<IssueResponse> forOrder(UUID orderId) {
-    User user = principalService.currentUser();
-    LaundryOrder order = orderRepository.findById(orderId)
-        .orElseThrow(() -> new NotFoundException("Order not found"));
-    if (user.getRole() == UserRole.customer
-        && !order.getCustomer().getId().equals(user.getId())) {
-      throw new NotFoundException("Order not found");
-    }
-    return issueRepository.findByOrderIdOrderByCreatedAtDesc(orderId).stream()
+    LaundryOrder order = orderAccess.load(orderId);
+    return issueRepository.findByOrderIdOrderByCreatedAtDesc(order.getId()).stream()
         .map(IssueResponse::from).toList();
   }
 

@@ -1,5 +1,7 @@
 package com.ironman.controller;
 
+import com.ironman.config.Needs;
+import com.ironman.config.Right;
 import com.ironman.dto.payment.PaymentWebhookResponse;
 import com.ironman.service.PaymentService;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/payment-webhooks")
 @RequiredArgsConstructor
+@Needs(Right.OPEN)
 public class PaymentWebhookController {
   private final PaymentService paymentService;
 

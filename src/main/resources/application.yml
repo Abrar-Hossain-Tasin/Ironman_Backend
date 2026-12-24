@@ -85,11 +85,17 @@ spring:
 app:
   jwt:
     secret: ${JWT_SECRET:dev-secret-for-local-only-change-in-production-make-sure-it-is-long-enough}
-    access-token-minutes: ${JWT_ACCESS_TOKEN_MINUTES:60}
+    access-token-minutes: ${JWT_ACCESS_TOKEN_MINUTES:15}
     refresh-token-days: ${JWT_REFRESH_TOKEN_DAYS:14}
   cors:
     allowed-origins: ${ALLOWED_ORIGINS:http://localhost:3000}
+  # Makes the first account of a new database, while there is no owner. Phone number or e-mail address
+  first-owner:
+    login: ${FIRST_OWNER_LOGIN:}
+    password: ${FIRST_OWNER_PASSWORD:}
   auth:
+    # Only for testing on one computer: codes are shown on the page instead of being sent
+    show-codes: ${SHOW_CODES:false}
     cookies:
       secure: ${AUTH_COOKIE_SECURE:false}
       same-site: ${AUTH_COOKIE_SAME_SITE:Lax}
@@ -100,6 +106,8 @@ app:
     api-key: ${RESEND_API_KEY:}
   sms:
     enabled: ${SMS_ENABLED:false}
+    # Protects the SMS money, whatever happens
+    codes-a-day: ${SMS_CODES_A_DAY:100}
   push:
     enabled: ${PUSH_ENABLED:false}
   payments:

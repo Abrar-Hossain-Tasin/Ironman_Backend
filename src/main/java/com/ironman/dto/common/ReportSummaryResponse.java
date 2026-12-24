@@ -23,6 +23,13 @@ public record ReportSummaryResponse(
     List<CollectorRow> topCollectors,
     List<DailyBucket> daily
 ) {
+  /** For the operations admin, who plans the work but does not check the money. */
+  public ReportSummaryResponse withoutMoney() {
+    return new ReportSummaryResponse(windowDays, orderCount, deliveredCount, failedCount, deliverySuccessPct,
+        null, null, null, null, topServices, List.of(),
+        daily.stream().map(day -> new DailyBucket(day.date(), day.orders(), null)).toList());
+  }
+
   public record TopService(String name, long quantity) {}
   public record CollectorRow(String name, BigDecimal total, long count) {}
   public record DailyBucket(LocalDate date, long orders, BigDecimal revenue) {}

@@ -32,8 +32,12 @@ public final class Api {
   private String securityToken;
 
   public Api(int port) {
+    this("http://127.0.0.1:" + port + "/api/v1");
+  }
+
+  private Api(String base) {
     int number = COUNT.incrementAndGet();
-    this.base = "http://127.0.0.1:" + port + "/api/v1";
+    this.base = base;
     this.address = "10.1." + number / 250 + "." + (1 + number % 250);
   }
 
@@ -77,7 +81,15 @@ public final class Api {
     return cookies;
   }
 
-  private Answer send(String method, String path, Map<String, Object> body) {
+  /** Somebody else with a copy of the cookies as they are now. */
+  public Api copy() {
+    var copy = new Api(base);
+    copy.cookies.putAll(cookies);
+    copy.securityToken = securityToken;
+    return copy;
+  }
+
+  public Answer send(String method, String path, Map<String, Object> body) {
     if (!method.equals("GET") && securityToken == null) {
       securityToken = get("/auth/csrf").ok().text("$.csrfToken");
     }

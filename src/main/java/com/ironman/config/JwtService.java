@@ -1,83 +1,69 @@
 package com.ironman.config;
 
-import com.ironman.model.User;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Base64;
 import java.util.Date;
+import java.util.Optional;
+import java.util.UUID;
+import javax.crypto.Mac;
 import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+/** The short token. It only says which sign-in it belongs to; everything else is asked from the database. */
 @Service
 public class JwtService {
   private final String jwtSecret;
   private final long accessTokenMinutes;
-  private final long refreshTokenDays;
 
   public JwtService(
       @Value("${app.jwt.secret}") String jwtSecret,
-      @Value("${app.jwt.access-token-minutes}") long accessTokenMinutes,
-      @Value("${app.jwt.refresh-token-days}") long refreshTokenDays
+      @Value("${app.jwt.access-token-minutes}") long accessTokenMinutes
   ) {
     this.jwtSecret = jwtSecret;
     this.accessTokenMinutes = accessTokenMinutes;
-    this.refreshTokenDays = refreshTokenDays;
   }
 
-  public String generateAccessToken(User user) {
-    return generateToken(user, Instant.now().plus(accessTokenMinutes, ChronoUnit.MINUTES), "access");
+  public String generateAccessToken(UUID sessionId) {
+    return Jwts.builder()
+        .subject(sessionId.toString())
+        .claim("token_use", "access")
+        .issuedAt(Date.from(Instant.now()))
+        .expiration(Date.from(Instant.now().plus(accessTokenMinutes, ChronoUnit.MINUTES)))
+        .signWith(signingKey())
+        .compact();
   }
 
-  public String generateRefreshToken(User user) {
-    return generateToken(user, Instant.now().plus(refreshTokenDays, ChronoUnit.DAYS), "refresh");
-  }
-
-  public String subject(String token) {
-    return Jwts.parser()
-        .verifyWith(signingKey())
-        .build()
-        .parseSignedClaims(token)
-        .getPayload()
-        .getSubject();
-  }
-
-  public String tokenUse(String token) {
-    return Jwts.parser()
-        .verifyWith(signingKey())
-        .build()
-        .parseSignedClaims(token)
-        .getPayload()
-        .get("token_use", String.class);
-  }
-
-  public boolean isValid(String token, User user) {
-    return isValid(token, user, null);
-  }
-
-  public boolean isValid(String token, User user, String expectedUse) {
+  /** The sign-in of a token that we made and that is not too old. */
+  public Optional<UUID> sessionId(String accessToken) {
     try {
-      boolean subjectMatches = user.getEmail().equalsIgnoreCase(subject(token));
-      return subjectMatches && (expectedUse == null || expectedUse.equals(tokenUse(token)));
-    } catch (RuntimeException ex) {
-      return false;
+      var claims = Jwts.parser().verifyWith(signingKey()).build().parseSignedClaims(accessToken).getPayload();
+      return "access".equals(claims.get("token_use", String.class))
+          ? Optional.of(UUID.fromString(claims.getSubject()))
+          : Optional.empty();
+    } catch (JwtException | IllegalArgumentException notOurs) {
+      return Optional.empty();
     }
   }
 
-  private String generateToken(User user, Instant expiresAt, String tokenUse) {
-    return Jwts.builder()
-        .subject(user.getEmail())
-        .claim("uid", user.getId().toString())
-        .claim("role", user.getRole().name())
-        .claim("token_use", tokenUse)
-        .issuedAt(Date.from(Instant.now()))
-        .expiration(Date.from(expiresAt))
-        .signWith(signingKey())
-        .compact();
+  /** A text that only this backend can make from the given one, and always the same. */
+  public String derive(String text) {
+    try {
+      Mac mac = Mac.getInstance("HmacSHA256");
+      mac.init(new SecretKeySpec(signingKey().getEncoded(), "HmacSHA256"));
+      return Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal(text.getBytes(StandardCharsets.UTF_8)));
+    } catch (GeneralSecurityException ex) {
+      throw new IllegalStateException("HmacSHA256 is unavailable", ex);
+    }
   }
 
   private SecretKey signingKey() {

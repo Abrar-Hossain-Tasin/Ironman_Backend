@@ -1,5 +1,7 @@
 package com.ironman.controller;
 
+import com.ironman.config.Needs;
+import com.ironman.config.Right;
 import com.ironman.dto.location.LocationResponse;
 import com.ironman.dto.location.LocationUpdateRequest;
 import com.ironman.dto.order.AssignmentActionRequest;
@@ -19,13 +21,12 @@ import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-@PreAuthorize("hasRole('DELIVERY_MAN')")
 @RestController
 @RequestMapping("/api/v1/delivery")
 @RequiredArgsConstructor
+@Needs(Right.DELIVER)
 public class DeliveryController {
 
   private final AssignmentService assignmentService;

@@ -8,25 +8,20 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.time.Instant;
-import java.util.Collection;
-import java.util.List;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.JdbcType;
-import org.hibernate.dialect.type.PostgreSQLEnumJdbcType;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.userdetails.UserDetails;
 
+/** A person who signs in, or whose name is needed. Customers always have a phone number, staff that or an e-mail address. */
 @Getter
 @Setter
 @NoArgsConstructor
 @Entity
 @Table(name = "users")
-public class User implements UserDetails {
+public class User {
   @Id
   @GeneratedValue(strategy = GenerationType.UUID)
   private UUID id;
@@ -34,28 +29,39 @@ public class User implements UserDetails {
   @Column(name = "full_name", nullable = false)
   private String fullName;
 
-  @Column(nullable = false, unique = true, columnDefinition = "citext")
-  private String email;
-
-  @Column(nullable = false)
+  /** Always +8801…, see {@link com.ironman.service.PhoneNumbers}. */
   private String phone;
 
-  @Column(name = "password_hash", nullable = false)
+  @Column(name = "phone_verified", nullable = false)
+  private boolean phoneVerified;
+
+  /** Always in small letters. */
+  private String email;
+
+  @Column(name = "email_verified", nullable = false)
+  private boolean emailVerified;
+
+  /** Empty for a washer, and for a customer whom the office added on the phone. */
+  @Column(name = "password_hash")
   private String passwordHash;
 
   @Enumerated(EnumType.STRING)
-  @JdbcType(PostgreSQLEnumJdbcType.class)
-  @Column(nullable = false, columnDefinition = "user_role")
+  @Column(nullable = false)
   private UserRole role = UserRole.customer;
+
+  /** bn or en. */
+  @Column(nullable = false)
+  private String language = "bn";
 
   @Column(name = "profile_picture_url")
   private String profilePictureUrl;
 
+  /** Asked on every request, so switching off works at once. */
   @Column(name = "is_active", nullable = false)
   private boolean active = true;
 
-  @Column(name = "email_verified", nullable = false)
-  private boolean emailVerified = false;
+  @Column(name = "created_by")
+  private UUID createdBy;
 
   @Column(name = "created_at", nullable = false)
   private Instant createdAt = Instant.now();
@@ -63,43 +69,6 @@ public class User implements UserDetails {
   @Column(name = "updated_at", nullable = false)
   private Instant updatedAt = Instant.now();
 
-  // components/com.ironman.model.User.java
-
-  @Override
-  public Collection<? extends GrantedAuthority> getAuthorities() {
-    // This adds both "ROLE_DELIVERY_MAN" and "delivery_man" to the user's permissions
-    return List.of(
-            new SimpleGrantedAuthority("ROLE_" + role.name().toUpperCase()),
-            new SimpleGrantedAuthority(role.name())
-    );
-  }
-  @Override
-  public String getPassword() {
-    return passwordHash;
-  }
-
-  @Override
-  public String getUsername() {
-    return email;
-  }
-
-  @Override
-  public boolean isAccountNonExpired() {
-    return true;
-  }
-
-  @Override
-  public boolean isAccountNonLocked() {
-    return true;
-  }
-
-  @Override
-  public boolean isCredentialsNonExpired() {
-    return true;
-  }
-
-  @Override
-  public boolean isEnabled() {
-    return active;
-  }
+  @Version
+  private int version;
 }

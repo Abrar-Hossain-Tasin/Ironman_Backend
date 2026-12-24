@@ -18,7 +18,7 @@ class AfterDeliveryTest extends ApiTest {
         "comment", "Sharp crease").ok();
     customer.api().post("/orders/" + order + "/review", "overallRating", 1).refused(400);
     assertThat(customer.api().get("/orders/" + order + "/review").ok().text("$.comment")).isEqualTo("Sharp crease");
-    var admin = shop.admin().api();
+    var admin = shop.operations().api();
     assertThat(admin.get("/admin/staff/" + shop.delivery().id() + "/reviews").ok().text()).contains("Sharp crease");
     assertThat(Double.parseDouble(admin.get("/admin/staff/" + shop.delivery().id() + "/rating").ok().text())).isBetween(1.0, 5.0);
   }
@@ -31,7 +31,7 @@ class AfterDeliveryTest extends ApiTest {
     UUID order = shop.deliveredOrder(customer);
     UUID problem = customer.api().post("/orders/" + order + "/issues", "type", "damage", "description", "A hole in the sleeve").ok().id();
     assertThat(shop.seenBy(customer, order).text("$.status")).isEqualTo("disputed");
-    var admin = shop.admin().api();
+    var admin = shop.operations().api();
     assertThat(admin.get("/admin/issues?status=open").ok().text()).contains(problem.toString());
     admin.patch("/admin/issues/" + problem, "status", "resolved", "resolutionNotes", "We are sorry", "refundAmount", 40).ok();
     assertThat(customer.api().get("/orders/issues/mine").ok().text("$[0].status")).isEqualTo("resolved");

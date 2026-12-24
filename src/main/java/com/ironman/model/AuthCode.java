@@ -4,21 +4,17 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.JdbcType;
-import org.hibernate.dialect.type.PostgreSQLEnumJdbcType;
 
+/** A code that was sent by SMS or e-mail. */
 @Getter
 @Setter
 @NoArgsConstructor
@@ -29,14 +25,17 @@ public class AuthCode {
   @GeneratedValue(strategy = GenerationType.UUID)
   private UUID id;
 
-  @ManyToOne(fetch = FetchType.LAZY, optional = false)
-  @JoinColumn(name = "user_id")
-  private User user;
-
   @Enumerated(EnumType.STRING)
-  @JdbcType(PostgreSQLEnumJdbcType.class)
-  @Column(nullable = false, columnDefinition = "auth_code_purpose")
+  @Column(nullable = false)
   private AuthCodePurpose purpose;
+
+  /** The phone number or e-mail address. */
+  @Column(name = "sent_to", nullable = false)
+  private String sentTo;
+
+  /** Empty, if there is no account yet. */
+  @Column(name = "user_id")
+  private UUID userId;
 
   @Column(name = "code_hash", nullable = false)
   private String codeHash;

@@ -1,5 +1,8 @@
 package com.ironman.controller;
 
+import com.ironman.config.BadRequestException;
+import com.ironman.config.Needs;
+import com.ironman.config.Right;
 import com.ironman.dto.common.ApiMessage;
 import com.ironman.dto.order.CreateIssueRequest;
 import com.ironman.dto.order.IssueResponse;
@@ -56,36 +59,43 @@ public class OrderController {
   private final IssueService issueService;
   private final ReviewService reviewService;
 
+  @Needs(Right.BOOK)
   @PostMapping
   public OrderResponse place(@Valid @RequestBody PlaceOrderRequest request) {
     return orderService.placeOrder(request);
   }
 
+  @Needs(Right.SEE_ORDER)
   @GetMapping
   public List<OrderResponse> list() {
     return orderService.listMineOrAll();
   }
 
+  @Needs(Right.SEE_PARCEL)
   @GetMapping("/{id}")
   public OrderResponse detail(@PathVariable UUID id) {
     return orderService.detail(id);
   }
 
+  @Needs(Right.SEE_ORDER)
   @GetMapping("/{id}/tracking")
   public List<TrackingResponse> tracking(@PathVariable UUID id) {
     return orderService.tracking(id);
   }
 
+  @Needs(Right.SEE_PARCEL)
   @GetMapping("/{id}/items")
   public List<OrderItemResponse> items(@PathVariable UUID id) {
     return orderService.items(id);
   }
 
+  @Needs(Right.SEE_PARCEL)
   @GetMapping("/{id}/payments")
   public List<PaymentResponse> payments(@PathVariable UUID id) {
     return paymentService.forOrderScoped(id);
   }
 
+  @Needs(Right.BOOK)
   @PostMapping("/{id}/payments/bkash")
   public PaymentResponse submitBkashPayment(
       @PathVariable UUID id,
@@ -94,23 +104,27 @@ public class OrderController {
     return paymentService.recordMerchantBkash(id, request);
   }
 
+  @Needs(Right.CHANGE_ORDER)
   @PutMapping("/{id}/cancel")
   public ApiMessage cancel(@PathVariable UUID id) {
     orderService.cancel(id);
     return new ApiMessage("Order cancelled");
   }
 
+  @Needs(Right.ASK_PRICE)
   @PostMapping("/quote")
   public QuoteResponse quote(@Valid @RequestBody QuoteRequest request) {
     return orderService.quote(request);
   }
 
+  @Needs(Right.CHANGE_ORDER)
   @PatchMapping("/{id}/reschedule")
   public OrderResponse reschedule(@PathVariable UUID id,
                                   @RequestBody RescheduleRequest request) {
     return orderService.reschedule(id, request);
   }
 
+  @Needs(Right.SEE_ORDER)
   @GetMapping("/search")
   public OrderSearchResponse search(
       @RequestParam(required = false) OrderStatus status,
@@ -124,53 +138,63 @@ public class OrderController {
     return orderService.search(status, from, to, minAmount, maxAmount, page, size);
   }
 
+  @Needs(Right.BOOK)
   @PostMapping("/{id}/issues")
   public IssueResponse reportIssue(@PathVariable UUID id,
                                    @Valid @RequestBody CreateIssueRequest request) {
     return issueService.create(id, request);
   }
 
+  @Needs(Right.SEE_ORDER)
   @GetMapping("/{id}/issues")
   public List<IssueResponse> issuesForOrder(@PathVariable UUID id) {
     return issueService.forOrder(id);
   }
 
+  @Needs(Right.BOOK)
   @GetMapping("/issues/mine")
   public List<IssueResponse> myIssues() {
     return issueService.mine();
   }
 
+  @Needs(Right.BOOK)
   @PostMapping("/{id}/review")
   public ReviewResponse review(@PathVariable UUID id,
                                @Valid @RequestBody ReviewRequest request) {
     return reviewService.submit(id, request);
   }
 
+  @Needs(Right.SEE_ORDER)
   @GetMapping("/{id}/review")
   public ReviewResponse reviewForOrder(@PathVariable UUID id) {
     return reviewService.forOrder(id);
   }
 
+  @Needs(Right.SEE_ORDER)
   @GetMapping("/{id}/refunds")
   public List<RefundResponse> refundsForOrder(@PathVariable UUID id) {
     return paymentService.refundsForOrder(id);
   }
 
+  @Needs(Right.BOOK)
   @PatchMapping("/{id}/customer-payment-confirm")
   public CodPaymentStatusResponse customerPaymentConfirm(@PathVariable UUID id) {
     return paymentService.customerConfirmCodPayment(id);
   }
 
+  @Needs(Right.DELIVER)
   @PatchMapping("/{id}/delivery-payment-confirm")
   public CodPaymentStatusResponse deliveryPaymentConfirm(@PathVariable UUID id) {
     return paymentService.deliveryConfirmCodPayment(id);
   }
 
+  @Needs(Right.SEE_PARCEL)
   @GetMapping("/{id}/payment-status")
   public CodPaymentStatusResponse paymentStatus(@PathVariable UUID id) {
     return paymentService.codPaymentStatus(id);
   }
 
+  @Needs(Right.SEE_PARCEL)
   @GetMapping("/{id}/receipt")
   public ResponseEntity<byte[]> receipt(@PathVariable UUID id) {
     ReceiptService.RenderedReceipt rendered = receiptService.generate(id);
@@ -185,10 +209,14 @@ public class OrderController {
         .body(rendered.pdf());
   }
 
+  @Needs(Right.SEE_ORDER)
   @PostMapping("/{id}/send-receipt")
   public ApiMessage sendReceipt(@PathVariable UUID id) {
     ReceiptService.RenderedReceipt rendered = receiptService.generate(id);
     var customer = rendered.order().getCustomer();
+    if (customer.getEmail() == null) {
+      throw new BadRequestException("This account has no e-mail address. The receipt can be downloaded instead.");
+    }
     String filename = "receipt_" + rendered.order().getOrderNumber() + ".pdf";
     String body = """
         Dear %s,

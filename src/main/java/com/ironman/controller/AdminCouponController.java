@@ -1,5 +1,7 @@
 package com.ironman.controller;
 
+import com.ironman.config.Needs;
+import com.ironman.config.Right;
 import com.ironman.dto.common.ApiMessage;
 import com.ironman.dto.order.CouponRequest;
 import com.ironman.dto.order.CouponResponse;
@@ -8,7 +10,6 @@ import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,10 +19,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-@PreAuthorize("hasRole('ADMIN')")
 @RestController
 @RequestMapping("/api/v1/admin/coupons")
 @RequiredArgsConstructor
+@Needs(Right.COUPONS)
 public class AdminCouponController {
 
   private final CouponService couponService;

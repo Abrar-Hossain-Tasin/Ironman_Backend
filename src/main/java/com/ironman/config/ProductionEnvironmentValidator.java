@@ -24,6 +24,9 @@ public final class ProductionEnvironmentValidator {
     requirePaymentsIfEnabled(environment, errors);
     requireSentryIfEnabled(environment, errors);
     requireMailIfEnabled(environment, errors);
+    if (Boolean.parseBoolean(environment.getProperty("app.auth.show-codes", "false"))) {
+      errors.add("SHOW_CODES must be false in production. Anybody could take over any account with it.");
+    }
 
     if (!errors.isEmpty()) {
       throw new IllegalStateException(

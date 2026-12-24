@@ -21,7 +21,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * Starts the real backend once for all tests, on an empty database of its own, and uses it over HTTP
- * with real sign-ins. Nothing is mocked except that e-mails are kept instead of sent.
+ * with real sign-ins. Nothing is mocked except that e-mails and SMS are kept instead of sent.
  */
 @Import(Outbox.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -34,9 +34,9 @@ public abstract class ApiTest {
   @Value("${local.server.port}")
   private int port;
   @Autowired
-  private UserRepository users;
+  protected UserRepository users;
   @Autowired
-  private PasswordEncoder passwords;
+  protected PasswordEncoder passwords;
   @Autowired
   protected JdbcTemplate db;
   @Autowired
@@ -51,6 +51,7 @@ public abstract class ApiTest {
     settings.add("spring.flyway.user", () -> TestDatabase.OWNER);
     settings.add("spring.flyway.password", () -> TestDatabase.PASSWORD);
     settings.add("app.payments.webhooks.providers.bkash.secret", () -> "test-only-bkash-secret");
+    settings.add("app.sms.codes-a-day", () -> 100_000);
   }
 
   /** A phone or browser that is not signed in. */
@@ -58,14 +59,30 @@ public abstract class ApiTest {
     return new Api(port);
   }
 
-  /** A new customer who has just registered. */
+  protected static String newPhone() {
+    return "+88017%08d".formatted(COUNT.incrementAndGet());
+  }
+
+  /** The code that an SMS to this number brings. */
+  protected String phoneCode(String phone) {
+    visitor().post("/auth/phone-code", "phone", phone).ok();
+    return outbox.smsCode(phone);
+  }
+
+  /** As if the last code to this number or address was sent a minute earlier, so that the next one may go out. */
+  protected void aMinuteLater(String sentTo) {
+    db.update("update auth_codes set created_at = created_at - interval '61 seconds' where sent_to = ?", sentTo);
+  }
+
+  /** A new customer who has just signed up. */
   protected Person customer() {
-    int number = COUNT.incrementAndGet();
+    String phone = newPhone();
+    String number = phone.substring(phone.length() - 5);
     String name = "Customer " + number;
     String email = "customer" + number + "@test.local";
-    String phone = "017%08d".formatted(number);
     var api = visitor();
-    var answer = api.post("/auth/register", "fullName", name, "email", email, "phone", phone, "password", PASSWORD).ok();
+    var answer = api.post("/auth/register", "fullName", name, "phone", phone, "code", phoneCode(phone), "email", email,
+        "password", PASSWORD).ok();
     return new Person(UUID.fromString(answer.text("$.user.id")), name, email, phone, api);
   }
 
@@ -75,14 +92,20 @@ public abstract class ApiTest {
     var user = new User();
     user.setFullName("Staff " + number + " " + role);
     user.setEmail("staff" + number + "@test.local");
-    user.setPhone("018%08d".formatted(number));
+    user.setEmailVerified(true);
+    user.setPhone("+88018%08d".formatted(number));
+    user.setPhoneVerified(true);
     user.setPasswordHash(passwords.encode(PASSWORD));
     user.setRole(role);
-    user.setEmailVerified(true);
     user = users.save(user);
+    return new Person(user.getId(), user.getFullName(), user.getEmail(), user.getPhone(), signedIn(user.getEmail(), PASSWORD));
+  }
+
+  /** One more phone of somebody who has an account. */
+  protected Api signedIn(String login, String password) {
     var api = visitor();
-    api.post("/auth/login", "email", user.getEmail(), "password", PASSWORD).ok();
-    return new Person(user.getId(), user.getFullName(), user.getEmail(), user.getPhone(), api);
+    api.post("/auth/login", "login", login, "password", password).ok();
+    return api;
   }
 
   /** The people of the shop. The same ones for all tests. */
@@ -90,8 +113,9 @@ public abstract class ApiTest {
     synchronized (ApiTest.class) {
       if (shop == null || shopPort != port) {
         shopPort = port;
-        shop = new Shop(staff(UserRole.admin), staff(UserRole.delivery_man), staff(UserRole.delivery_man),
-            staff(UserRole.wash_man), staff(UserRole.iron_man), staff(UserRole.dry_clean_man));
+        shop = new Shop(staff(UserRole.owner), staff(UserRole.operations_admin), staff(UserRole.accounts_admin),
+            staff(UserRole.delivery_man), staff(UserRole.delivery_man), staff(UserRole.shift_lead),
+            staff(UserRole.stain_expert), staff(UserRole.ironer));
       }
       return shop;
     }

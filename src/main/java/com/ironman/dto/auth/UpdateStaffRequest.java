@@ -6,13 +6,14 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
 /**
- * Admin-side update for a staff account. Email + role can be changed; password
+ * Admin-side update for a staff account. Contact data and role can be changed; password
  * is set via the separate reset flow ({@code /admin/staff/{id}/reset-password}).
  */
 public record UpdateStaffRequest(
     @NotBlank String fullName,
-    @NotBlank @Email String email,
-    @NotBlank String phone,
+    @Email String email,
+    String phone,
     @NotNull UserRole role,
-    boolean active
+    boolean active,
+    @NotBlank String reason
 ) {}

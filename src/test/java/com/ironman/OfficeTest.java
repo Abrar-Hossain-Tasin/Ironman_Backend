@@ -1,7 +1,9 @@
 package com.ironman;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.ironman.model.UserRole;
 import com.ironman.support.Shop;
 import java.util.List;
 import java.util.UUID;
@@ -12,7 +14,7 @@ class OfficeTest extends ApiTest {
   @Test
   void aNewPriceCountsFromNowOnAndZeroIsNoPrice() {
     var shop = shop();
-    var admin = shop.admin().api();
+    var admin = shop.accounts().api();
     UUID jacket = shop.clothing("Jacket");
     UUID steam = shop.service("Steam");
     for (Object wrong : new Object[] {0, -5, null}) {
@@ -29,7 +31,7 @@ class OfficeTest extends ApiTest {
   @Test
   void aCouponLowersThePriceAndEndsAfterItsUses() {
     var shop = shop();
-    var admin = shop.admin().api();
+    var admin = shop.owner().api();
     UUID coupon = admin.post("/admin/coupons", "code", "TENOFF", "description", "Ten percent", "discountType", "percent",
         "discountValue", 10, "minOrderAmount", 50, "maxUses", 5, "maxUsesPerUser", 1, "active", true).ok().id();
     var customer = customer();
@@ -47,34 +49,114 @@ class OfficeTest extends ApiTest {
   }
 
   @Test
-  void onlyAnAdminMakesAndChangesStaffAccounts() {
-    var admin = shop().admin().api();
-    Object[] account = {"fullName", "New Person", "email", "new.person@test.local", "phone", "01812345678", "password", PASSWORD, "role", "iron_man"};
+  void theOperationsAdminMakesAndChangesStaffAccounts() {
+    var admin = shop().operations().api();
+    String phone = newPhone();
+    Object[] account = {"fullName", "New Person", "phone", phone, "password", PASSWORD, "role", "ironer"};
     customer().api().post("/auth/admin/create-staff", account).refused(403);
-    visitor().post("/auth/admin/create-staff", account).refused(403);
+    shop().accounts().api().post("/auth/admin/create-staff", account).refused(403);
+    visitor().post("/auth/admin/create-staff", account).refused(401);
     UUID id = admin.post("/auth/admin/create-staff", account).ok().id();
     admin.post("/auth/admin/create-staff", account).refused(400);
-    visitor().post("/auth/login", "email", "new.person@test.local", "password", PASSWORD).ok();
-    admin.put("/auth/admin/staff/" + id, "fullName", "New Person", "email", "new.person@test.local", "phone", "01812345678",
-        "role", "wash_man", "active", true).ok();
-    assertThat(admin.get("/admin/staff?role=wash_man").ok().text()).contains(id.toString());
-    admin.put("/auth/admin/staff/" + id + "/reset-password", "newPassword", "Other-pass-1").ok();
-    visitor().post("/auth/login", "email", "new.person@test.local", "password", PASSWORD).refused(401);
-    admin.delete("/auth/admin/staff/" + id).ok();
-    visitor().post("/auth/login", "email", "new.person@test.local", "password", "Other-pass-1").refused(401);
-    admin.put("/auth/admin/staff/" + id + "/activate").ok();
-    visitor().post("/auth/login", "email", "new.person@test.local", "password", "Other-pass-1").ok();
+    var person = signedIn(phone, PASSWORD);
+
+    admin.put("/auth/admin/staff/" + id, "fullName", "New Person", "phone", phone, "role", "packer", "active", true).refused(400);
+    admin.put("/auth/admin/staff/" + id, "fullName", "New Person", "phone", phone, "role", "packer", "active", true,
+        "reason", "Better at packing").ok();
+    assertThat(admin.get("/admin/staff?role=packer").ok().text()).contains(id.toString());
+    assertThat(person.get("/users/me").ok().text("$.role")).isEqualTo("packer");
+
+    admin.put("/auth/admin/staff/" + id + "/reset-password", "newPassword", "Other-pass-1", "reason", "Forgot it").ok();
+    person.get("/users/me").refused(401);
+    visitor().post("/auth/login", "login", phone, "password", PASSWORD).refused(401);
+    signedIn(phone, "Other-pass-1");
+    admin.put("/auth/admin/staff/" + UUID.randomUUID(), "fullName", "Nobody", "phone", newPhone(), "role", "packer", "active", true,
+        "reason", "x").refused(404);
+    admin.put("/auth/admin/staff/" + customer().id() + "/deactivate", "reason", "x").refused(404);
+  }
+
+  @Test
+  void onlyTheOwnerDecidesAboutAdmins() {
+    var operations = shop().operations();
+    var owner = shop().owner();
+    Object[] admin = {"fullName", "Second Admin", "phone", newPhone(), "password", PASSWORD, "role", "accounts_admin"};
+    operations.api().post("/auth/admin/create-staff", admin).refused(403);
+    UUID id = owner.api().post("/auth/admin/create-staff", admin).ok().id();
+    var ironer = staff(UserRole.ironer);
+    operations.api().put("/auth/admin/staff/" + ironer.id(), "fullName", ironer.name(), "phone", ironer.phone(),
+        "role", "operations_admin", "active", true, "reason", "x").refused(403);
+    for (UUID above : List.of(id, owner.id(), operations.id())) {
+      operations.api().put("/auth/admin/staff/" + above + "/deactivate", "reason", "x").refused(403);
+      operations.api().put("/auth/admin/staff/" + above + "/reset-password", "newPassword", PASSWORD, "reason", "x").refused(403);
+    }
+    assertThat(operations.api().get("/admin/staff").ok().text()).doesNotContain(id.toString()).contains(ironer.id().toString());
+    assertThat(owner.api().get("/admin/staff").ok().text()).contains(id.toString(), ironer.id().toString());
+
+    // The last way in would be closed
+    owner.api().put("/auth/admin/staff/" + owner.id() + "/deactivate", "reason", "x").refused(400);
+    owner.api().put("/auth/admin/staff/" + owner.id(), "fullName", owner.name(), "phone", owner.phone(), "email", owner.email(),
+        "role", "ironer", "active", true, "reason", "x").refused(400);
+  }
+
+  @Test
+  void aWasherIsOnlyAName() {
+    var admin = shop().operations().api();
+    UUID id = admin.post("/auth/admin/create-staff", "fullName", "Washer without a phone", "role", "washer").ok().id();
+    admin.put("/auth/admin/staff/" + id + "/reset-password", "newPassword", PASSWORD, "reason", "x").refused(400);
+    String phone = newPhone();
+    admin.put("/auth/admin/staff/" + id, "fullName", "Now an ironer", "role", "ironer", "active", true, "reason", "x").refused(400);
+    admin.put("/auth/admin/staff/" + id, "fullName", "Now an ironer", "phone", phone, "role", "ironer", "active", true, "reason", "New work").ok();
+    visitor().post("/auth/login", "login", phone, "password", PASSWORD).refused(401);
+    admin.put("/auth/admin/staff/" + id + "/reset-password", "newPassword", PASSWORD, "reason", "First sign-in").ok();
+    var person = signedIn(phone, PASSWORD);
+    admin.put("/auth/admin/staff/" + id, "fullName", "Washer again", "role", "washer", "active", true, "reason", "Old work").ok();
+    person.get("/users/me").refused(401);
+    visitor().post("/auth/login", "login", phone, "password", PASSWORD).refused(401);
+  }
+
+  @Test
+  void everyChangeOfAnAccountStaysInTheHistoryWithNameAndReason() {
+    var operations = shop().operations();
+    String phone = newPhone();
+    UUID id = operations.api().post("/auth/admin/create-staff", "fullName", "Private Name", "phone", phone, "password", PASSWORD,
+        "role", "ironer").ok().id();
+    operations.api().put("/auth/admin/staff/" + id, "fullName", "Other Name", "phone", newPhone(), "role", "packer", "active", false,
+        "reason", "Moved to packing, starts later").ok();
+    var history = db.queryForList("select * from change_log where subject_id = ? order by id", id.toString());
+    assertThat(history).extracting(entry -> entry.get("what")).containsExactly("created", "name", "phone", "role", "active");
+    assertThat(history).allSatisfy(entry -> {
+      assertThat(entry.get("changed_by")).isEqualTo(operations.id());
+      assertThat(entry.get("actor_role")).isEqualTo("operations_admin");
+      assertThat(entry.toString()).doesNotContain("Private Name", "Other Name", phone);
+    });
+    assertThat(history.get(3)).containsEntry("old_value", "ironer").containsEntry("new_value", "packer")
+        .containsEntry("reason", "Moved to packing, starts later");
+    assertThatThrownBy(() -> db.update("update change_log set reason = 'other' where subject_id = ?", id.toString()))
+        .hasMessageContaining("cannot be changed");
+  }
+
+  @Test
+  void theOperationsAdminSeesTheWorkAndNotTheMoney() {
+    var shop = shop();
+    shop.deliveredOrder(customer());
+    var forOperations = shop.operations().api().get("/admin/reports/summary?window=7").ok();
+    assertThat(forOperations.<Integer>read("$.orderCount")).isPositive();
+    assertThat(forOperations.text("$.grossRevenue")).isNull();
+    assertThat(forOperations.text("$.averageOrderValue")).isNull();
+    assertThat(shop.accounts().api().get("/admin/reports/summary?window=7").ok().text("$.averageOrderValue")).isNotNull();
   }
 
   @Test
   void theOfficeFindsOrdersCustomersAndNumbers() {
     var shop = shop();
-    var admin = shop.admin().api();
+    var admin = shop.operations().api();
     var customer = customer();
     UUID order = shop.deliveredOrder(customer);
     assertThat(admin.get("/admin/orders?status=delivered").ok().text()).contains(order.toString());
     assertThat(admin.get("/orders/search?status=delivered&from=" + Shop.day(-1) + "&minAmount=40&size=100").ok().text()).contains(order.toString());
-    assertThat(admin.get("/admin/customers?q=" + customer.phone()).ok().text()).contains(customer.id().toString());
+    for (String words : List.of("0" + customer.phone().substring(4), customer.phone().substring(6), customer.name().replace(" ", "%20"), customer.email())) {
+      assertThat(admin.get("/admin/customers?q=" + words).ok().text()).contains(customer.id().toString());
+    }
     var card = admin.get("/admin/customers/" + customer.id()).ok();
     assertThat(card.<Integer>read("$.orderCount")).isEqualTo(1);
     assertThat(card.money("$.totalSpent")).isEqualByComparingTo("40");
@@ -87,10 +169,10 @@ class OfficeTest extends ApiTest {
   void newsGoesToEverybodyOrToOneRole() {
     var shop = shop();
     var customer = customer();
-    shop.admin().api().post("/admin/notifications/broadcast", "title", "Closed on Friday", "body", "Eid holiday", "role", "customer").ok();
+    shop.accounts().api().post("/admin/notifications/broadcast", "title", "Closed on Friday", "body", "Eid holiday", "role", "customer").ok();
     var messages = customer.api().get("/notifications").ok();
     assertThat(messages.text()).contains("Closed on Friday");
-    assertThat(shop.washer().api().get("/notifications").ok().text()).doesNotContain("Closed on Friday");
+    assertThat(shop.shiftLead().api().get("/notifications").ok().text()).doesNotContain("Closed on Friday");
     String id = messages.<List<String>>read("$[?(@.title=='Closed on Friday')].id").get(0);
     assertThat(customer.api().put("/notifications/" + id + "/read").ok().<Boolean>read("$.read")).isTrue();
     customer().api().put("/notifications/" + id + "/read").refused(404);

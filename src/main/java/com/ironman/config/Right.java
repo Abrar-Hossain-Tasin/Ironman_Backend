@@ -1,0 +1,77 @@
+package com.ironman.config;
+
+import static com.ironman.model.UserRole.accounts_admin;
+import static com.ironman.model.UserRole.customer;
+import static com.ironman.model.UserRole.delivery_man;
+import static com.ironman.model.UserRole.ironer;
+import static com.ironman.model.UserRole.operations_admin;
+import static com.ironman.model.UserRole.owner;
+import static com.ironman.model.UserRole.packer;
+import static com.ironman.model.UserRole.shift_lead;
+import static com.ironman.model.UserRole.stain_expert;
+
+import com.ironman.model.UserRole;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Who may do what: the table of section 1 of REQUIREMENTS.md. Every address names one of these with
+ * {@link Needs}. The website gets the names of a person's rights and shows only what they may open.
+ *
+ * <p>This is the first check. Whether a record is the person's own is the second one, where it is
+ * loaded, for example in {@link com.ironman.service.OrderAccess}.
+ */
+public enum Right {
+  /** Everybody, also without signing in. */
+  OPEN,
+  /** The own account and the own messages. */
+  OWN_ACCOUNT(customer, delivery_man, shift_lead, stain_expert, ironer, packer, operations_admin, accounts_admin, owner),
+
+  /** Book, pay, review, report a problem. The only right that the owner does not have. */
+  BOOK(customer),
+  ASK_PRICE(customer, operations_admin, owner),
+  /** Customers only their own orders. */
+  SEE_ORDER(customer, operations_admin, accounts_admin, owner),
+  /** What is in an order and what is still due. Customers their own, delivery men their stops. */
+  SEE_PARCEL(customer, delivery_man, operations_admin, accounts_admin, owner),
+  SEE_ADDRESS(customer, delivery_man, operations_admin, owner),
+  /** Move or cancel before the pickup. Customers only their own orders. */
+  CHANGE_ORDER(customer, operations_admin, owner),
+  /** Where the delivery man of an order is now. */
+  FOLLOW_DELIVERY(customer, operations_admin, owner),
+
+  /** The own stops, and the money of the own stops. */
+  DELIVER(delivery_man, owner),
+  /** The own work in the shop. */
+  SHOP_WORK(shift_lead, stain_expert, ironer, packer, owner),
+
+  SEE_ALL_ORDERS(operations_admin, accounts_admin, owner),
+  /** Confirm orders, give out work, see where everybody is. */
+  PLAN_WORK(operations_admin, owner),
+  CUSTOMERS(operations_admin, owner),
+  CLAIMS(operations_admin, owner),
+  /** Never for an admin: that needs {@link #ADMIN_ACCOUNTS} as well. */
+  STAFF_ACCOUNTS(operations_admin, owner),
+  ADMIN_ACCOUNTS(owner),
+  PRICES(accounts_admin, owner),
+  CHECK_PAYMENTS(accounts_admin, owner),
+  REFUNDS(accounts_admin, owner),
+  COUPONS(owner),
+  REPORTS(operations_admin, accounts_admin, owner),
+  NEWS(operations_admin, accounts_admin, owner);
+
+  private final Set<UserRole> roles;
+
+  Right(UserRole... roles) {
+    this.roles = Set.of(roles);
+  }
+
+  public boolean allows(UserRole role) {
+    return this == OPEN || roles.contains(role);
+  }
+
+  public static List<Right> of(UserRole role) {
+    return Arrays.stream(values()).filter(right -> right.allows(role)).toList();
+  }
+}

@@ -1,6 +1,5 @@
 package com.ironman.config;
 
-import com.ironman.repository.UserRepository;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Arrays;
@@ -10,18 +9,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.AuthenticationProvider;
-import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
-import org.springframework.security.config.Customizer;
-import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
-import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -32,7 +23,6 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 @Configuration
 @EnableWebSecurity
-@EnableMethodSecurity
 @RequiredArgsConstructor
 public class SecurityConfig {
 
@@ -46,7 +36,6 @@ public class SecurityConfig {
   @Bean
   public SecurityFilterChain securityFilterChain(
           HttpSecurity http,
-          AuthenticationProvider authenticationProvider,
           JwtAuthenticationFilter jwtAuthenticationFilter,
           CsrfProtectionFilter csrfProtectionFilter,
           AuthRateLimitFilter authRateLimitFilter
@@ -57,20 +46,19 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(session ->
                     session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .authenticationProvider(authenticationProvider)
             .authorizeHttpRequests(auth -> auth
                     // The error answer belongs to a request that was already checked. Without this
                     // line every 403 and 500 turned into a 401, and the website signed people out.
                     .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                    // Permit all auth-related endpoints here so CORS headers are still applied
-                    .requestMatchers("/api/v1/auth/**", "/api/v1/health").permitAll()
+                    // The addresses that work without a sign-in. Permitted here, so CORS headers are still
+                    // applied. Who may use which of the others is said by @Needs, see RightsCheck.
+                    .requestMatchers("/api/v1/health", "/api/v1/services/**", "/api/v1/tracking/**").permitAll()
+                    .requestMatchers("/api/v1/auth/csrf", "/api/v1/auth/login", "/api/v1/auth/refresh",
+                            "/api/v1/auth/logout", "/api/v1/auth/phone-code", "/api/v1/auth/register",
+                            "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password").permitAll()
                     .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/payment-webhooks/**").permitAll()
-                    .requestMatchers("/api/v1/services/**", "/api/v1/tracking/**").permitAll()
                     // Allow preflight OPTIONS requests
                     .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()
-                    // Admin paths — require ADMIN role at the filter chain level (defence-in-depth
-                    // alongside the @PreAuthorize annotations on the controllers)
-                    .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                     .anyRequest().authenticated()
             )
             // Without an explicit AuthenticationEntryPoint Spring Security 6 falls back to
@@ -150,26 +138,6 @@ public class SecurityConfig {
     var reg = new FilterRegistrationBean<>(filter);
     reg.setEnabled(false);   
     return reg;
-  }
-
-  @Bean
-  public UserDetailsService userDetailsService(UserRepository userRepository) {
-    return username -> userRepository.findByEmailIgnoreCase(username)
-            .orElseThrow(() -> new UsernameNotFoundException("User not found"));
-  }
-
-  @Bean
-  public AuthenticationProvider authenticationProvider(
-          UserDetailsService userDetailsService, PasswordEncoder passwordEncoder) {
-    var provider = new DaoAuthenticationProvider(userDetailsService);
-    provider.setPasswordEncoder(passwordEncoder);
-    return provider;
-  }
-
-  @Bean
-  public AuthenticationManager authenticationManager(
-          AuthenticationConfiguration configuration) throws Exception {
-    return configuration.getAuthenticationManager();
   }
 
   @Bean

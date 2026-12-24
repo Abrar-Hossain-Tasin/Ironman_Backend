@@ -2,6 +2,8 @@ package com.ironman;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ironman.model.UserRole;
+import com.ironman.support.Api.Answer;
 import com.ironman.support.Person;
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse.BodyHandlers;
@@ -15,7 +17,7 @@ class LiveLocationTest extends ApiTest {
   void theCustomerSeesTheDeliveryManOnTheWay() throws Exception {
     var shop = shop();
     // A delivery man of his own, because everybody has only one place at a time
-    var delivery = staff(com.ironman.model.UserRole.delivery_man);
+    var delivery = staff(UserRole.delivery_man);
     var customer = customer();
     UUID order = shop.book(customer, shop.item(1, "Shirt", "Iron"));
     shop.status(order, "confirmed").ok();
@@ -25,7 +27,7 @@ class LiveLocationTest extends ApiTest {
     assertThat(customer.api().get("/location/orders/" + order).ok().money("$.latitude")).isEqualByComparingTo("23.78");
     customer().api().get("/location/orders/" + order).refused(404);
     send(shop.otherDelivery(), order, 23.0).refused(400);
-    assertThat(shop.admin().api().get("/location/all").ok().text()).contains(delivery.id().toString());
+    assertThat(shop.operations().api().get("/location/all").ok().text()).contains(delivery.id().toString());
 
     var stream = HttpClient.newHttpClient().sendAsync(
         customer.api().request("/location/orders/" + order + "/stream").header("Accept", "text/event-stream").build(),
@@ -39,7 +41,7 @@ class LiveLocationTest extends ApiTest {
     }
   }
 
-  private static com.ironman.support.Api.Answer send(Person delivery, UUID order, double latitude) {
+  private static Answer send(Person delivery, UUID order, double latitude) {
     return delivery.api().post("/delivery/location", "latitude", latitude, "longitude", 90.41, "accuracy", 12, "orderId", order);
   }
 

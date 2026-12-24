@@ -31,7 +31,6 @@ import com.ironman.model.PaymentWebhookStatus;
 import com.ironman.model.Refund;
 import com.ironman.model.RefundStatus;
 import com.ironman.model.User;
-import com.ironman.model.UserRole;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.OrderAssignmentRepository;
 import com.ironman.repository.PaymentAuditEventRepository;
@@ -56,6 +55,7 @@ public class PaymentService {
   private final PrincipalService principalService;
   private final PaymentRepository paymentRepository;
   private final LaundryOrderRepository orderRepository;
+  private final OrderAccess orderAccess;
   private final OrderAssignmentRepository assignmentRepository;
   private final NotificationService notificationService;
   private final RefundRepository refundRepository;
@@ -68,8 +68,7 @@ public class PaymentService {
   @Transactional
   public PaymentResponse record(PaymentRecordRequest request) {
     User collector = principalService.currentUser();
-    LaundryOrder order = orderRepository.findById(request.orderId())
-        .orElseThrow(() -> new NotFoundException("Order not found"));
+    LaundryOrder order = orderAccess.load(request.orderId());
     if (request.paymentType() != PaymentType.cod_pickup && request.paymentType() != PaymentType.cod_delivery) {
       throw new BadRequestException("Delivery staff can only confirm direct customer payments");
     }
@@ -97,11 +96,7 @@ public class PaymentService {
   @Transactional
   public PaymentResponse recordMerchantBkash(UUID orderId, BkashMerchantPaymentRequest request) {
     User customer = principalService.currentUser();
-    LaundryOrder order = orderRepository.findById(orderId)
-        .orElseThrow(() -> new NotFoundException("Order not found"));
-    if (customer.getRole() != UserRole.customer || !order.getCustomer().getId().equals(customer.getId())) {
-      throw new NotFoundException("Order not found");
-    }
+    LaundryOrder order = orderAccess.load(orderId);
 
     String transactionId = blankToNull(request.transactionId());
     if (transactionId == null) {
@@ -147,13 +142,7 @@ public class PaymentService {
 
   @Transactional(readOnly = true)
   public List<PaymentResponse> forOrderScoped(UUID orderId) {
-    User user = principalService.currentUser();
-    LaundryOrder order = orderRepository.findById(orderId)
-        .orElseThrow(() -> new NotFoundException("Order not found"));
-    if (user.getRole() == UserRole.customer && !order.getCustomer().getId().equals(user.getId())) {
-      throw new NotFoundException("Order not found");
-    }
-    return forOrder(orderId);
+    return forOrder(orderAccess.load(orderId).getId());
   }
 
   @Transactional(readOnly = true)
@@ -647,13 +636,7 @@ public class PaymentService {
   @Transactional
   public CodPaymentStatusResponse customerConfirmCodPayment(UUID orderId) {
     User customer = principalService.currentUser();
-    LaundryOrder order = orderRepository.findById(orderId)
-        .orElseThrow(() -> new NotFoundException("Order not found"));
-
-    if (customer.getRole() != UserRole.customer
-        || !order.getCustomer().getId().equals(customer.getId())) {
-      throw new NotFoundException("Order not found");
-    }
+    LaundryOrder order = orderAccess.load(orderId);
     if (order.getPaymentMethod() != PaymentMethod.cod) {
       throw new BadRequestException("Order is not cash on delivery");
     }
@@ -726,27 +709,7 @@ public class PaymentService {
 
   @Transactional(readOnly = true)
   public CodPaymentStatusResponse codPaymentStatus(UUID orderId) {
-    User user = principalService.currentUser();
-    LaundryOrder order = orderRepository.findById(orderId)
-        .orElseThrow(() -> new NotFoundException("Order not found"));
-
-    boolean allowed = switch (user.getRole()) {
-      case admin -> true;
-      case customer -> order.getCustomer().getId().equals(user.getId());
-      case delivery_man -> assignmentRepository
-          .existsByOrderIdAndAssignedToIdAndAssignmentTypeInAndStatusIn(
-              order.getId(),
-              user.getId(),
-              List.of(AssignmentType.delivery),
-              List.of(AssignmentStatus.pending, AssignmentStatus.accepted,
-                  AssignmentStatus.in_progress, AssignmentStatus.completed));
-      default -> false;
-    };
-    if (!allowed) {
-      throw new NotFoundException("Order not found");
-    }
-
-    return CodPaymentStatusResponse.from(order);
+    return CodPaymentStatusResponse.from(orderAccess.load(orderId));
   }
 
   private java.util.Optional<OrderAssignment> assignedDelivery(LaundryOrder order) {
@@ -854,14 +817,8 @@ public class PaymentService {
 
   @Transactional(readOnly = true)
   public List<RefundResponse> refundsForOrder(UUID orderId) {
-    User user = principalService.currentUser();
-    LaundryOrder order = orderRepository.findById(orderId)
-        .orElseThrow(() -> new NotFoundException("Order not found"));
-    if (user.getRole() == UserRole.customer
-        && !order.getCustomer().getId().equals(user.getId())) {
-      throw new NotFoundException("Order not found");
-    }
-    return refundRepository.findByOrderIdOrderByRequestedAtDesc(orderId).stream()
+    LaundryOrder order = orderAccess.load(orderId);
+    return refundRepository.findByOrderIdOrderByRequestedAtDesc(order.getId()).stream()
         .map(RefundResponse::from).toList();
   }
 

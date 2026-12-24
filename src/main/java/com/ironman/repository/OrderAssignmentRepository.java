@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface OrderAssignmentRepository extends JpaRepository<OrderAssignment, UUID> {
   List<OrderAssignment> findByAssignedToIdOrderByAssignedAtDesc(UUID userId);
+  List<OrderAssignment> findByOrderIdAndAssignedToId(UUID orderId, UUID userId);
 
   List<OrderAssignment> findByStatusOrderByAssignedAtDesc(AssignmentStatus status);
 

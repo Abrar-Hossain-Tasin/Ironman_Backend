@@ -2,10 +2,14 @@ package com.ironman.service;
 
 import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
+import com.ironman.config.RecentCounts;
+import com.ironman.config.Right;
+import com.ironman.config.TooManyRequestsException;
 import com.ironman.dto.order.OrderItemResponse;
 import com.ironman.dto.order.OrderItemRequest;
 import com.ironman.dto.order.OrderResponse;
 import com.ironman.dto.order.PlaceOrderRequest;
+import com.ironman.dto.order.PublicTrackingResponse;
 import com.ironman.dto.order.QuoteRequest;
 import com.ironman.dto.order.QuoteResponse;
 import com.ironman.dto.order.RescheduleRequest;
@@ -17,21 +21,21 @@ import com.ironman.model.OrderStatus;
 import com.ironman.model.OrderTracking;
 import com.ironman.model.PaymentStatus;
 import com.ironman.model.User;
-import com.ironman.model.UserRole;
 import com.ironman.repository.AddressRepository;
 import com.ironman.repository.ClothingTypeRepository;
-import com.ironman.repository.CustomerProfileRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.OrderItemRepository;
 import com.ironman.repository.OrderTrackingRepository;
 import com.ironman.repository.ServiceCategoryRepository;
 import com.ironman.repository.ServicePricingRepository;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -89,6 +93,9 @@ public class OrderService {
           Map.entry(OrderStatus.cancelled, Set.of())
   );
 
+  private static final int WRONG_DIGITS = 10;
+  private final RecentCounts wrongDigits = new RecentCounts(Duration.ofMinutes(15));
+
   private final PrincipalService principalService;
   private final LaundryOrderRepository orderRepository;
   private final OrderItemRepository orderItemRepository;
@@ -97,7 +104,7 @@ public class OrderService {
   private final ServicePricingRepository servicePricingRepository;
   private final ClothingTypeRepository clothingTypeRepository;
   private final ServiceCategoryRepository serviceCategoryRepository;
-  private final CustomerProfileRepository customerProfileRepository;
+  private final OrderAccess orderAccess;
   private final NotificationService notificationService;
   private final EmailService emailService;
   private final CouponService couponService;
@@ -105,9 +112,6 @@ public class OrderService {
   @Transactional
   public OrderResponse placeOrder(PlaceOrderRequest request) {
     User customer = principalService.currentUser();
-    if (customer.getRole() != UserRole.customer) {
-      throw new BadRequestException("Only customers can place orders");
-    }
 
     var pickupAddress = addressRepository
             .findByIdAndUserId(request.pickupAddressId(), customer.getId())
@@ -173,11 +177,6 @@ public class OrderService {
     couponService.recordRedemption(applied, order, customer);
     addTracking(order, OrderStatus.pending, "Order placed", customer);
 
-    customerProfileRepository.findByUserId(customer.getId()).ifPresent(profile -> {
-      profile.setTotalOrders(profile.getTotalOrders() + 1);
-      customerProfileRepository.save(profile);
-    });
-
     // In-app + email notification to admins
     final LaundryOrder savedOrder = order;
     notificationService.notifyAdmins(
@@ -242,7 +241,7 @@ public class OrderService {
   @Transactional(readOnly = true)
   public List<OrderResponse> listMineOrAll() {
     User user = principalService.currentUser();
-    List<LaundryOrder> orders = user.getRole() == UserRole.admin
+    List<LaundryOrder> orders = Right.SEE_ALL_ORDERS.allows(user.getRole())
             ? orderRepository.findAllByOrderByCreatedAtDesc()
             : orderRepository.findByCustomerIdOrderByCreatedAtDesc(user.getId());
     return orders.stream().map(this::toResponse).toList();
@@ -265,7 +264,7 @@ public class OrderService {
     User user = principalService.currentUser();
     org.springframework.data.jpa.domain.Specification<LaundryOrder> spec = (root, q, cb) -> {
       var preds = new java.util.ArrayList<jakarta.persistence.criteria.Predicate>();
-      if (user.getRole() == UserRole.customer) {
+      if (!Right.SEE_ALL_ORDERS.allows(user.getRole())) {
         preds.add(cb.equal(root.get("customer").get("id"), user.getId()));
       }
       if (status != null) {
@@ -304,12 +303,12 @@ public class OrderService {
 
   @Transactional(readOnly = true)
   public OrderResponse detail(UUID id) {
-    return toResponse(scopedOrder(id));
+    return toResponse(orderAccess.load(id));
   }
 
   @Transactional(readOnly = true)
   public List<OrderItemResponse> items(UUID id) {
-    LaundryOrder order = scopedOrder(id);
+    LaundryOrder order = orderAccess.load(id);
     return orderItemRepository.findByOrderId(order.getId()).stream()
             .map(OrderItemResponse::from)
             .toList();
@@ -317,25 +316,39 @@ public class OrderService {
 
   @Transactional(readOnly = true)
   public List<TrackingResponse> tracking(UUID id) {
-    LaundryOrder order = scopedOrder(id);
+    LaundryOrder order = orderAccess.load(id);
     return trackingRepository.findByOrderIdOrderByTimestampAsc(order.getId()).stream()
             .map(TrackingResponse::from)
             .toList();
   }
 
+  /**
+   * For somebody without a sign-in who knows the order number and the last four digits of the
+   * customer's phone number. Shows the status and nothing else.
+   */
   @Transactional(readOnly = true)
-  public List<TrackingResponse> publicTracking(String orderNumber) {
-    LaundryOrder order = orderRepository.findByOrderNumber(orderNumber)
-            .orElseThrow(() -> new NotFoundException("Order not found"));
+  public List<PublicTrackingResponse> publicTracking(String orderNumber, String lastDigits) {
+    String number = orderNumber.trim().toUpperCase(Locale.ROOT);
+    Duration wait = wrongDigits.waitTime(number, WRONG_DIGITS);
+    if (!wait.isZero()) {
+      throw new TooManyRequestsException("Too many tries for this order. Please wait a few minutes, or sign in.", wait);
+    }
+    String digits = PhoneNumbers.plainDigits(lastDigits);
+    LaundryOrder order = orderRepository.findByOrderNumber(number)
+            .filter(found -> digits.length() == 4 && found.getCustomer().getPhone().endsWith(digits))
+            .orElseThrow(() -> {
+              wrongDigits.add(number);
+              return new NotFoundException("There is no order with this number and these four digits.");
+            });
     return trackingRepository.findByOrderIdOrderByTimestampAsc(order.getId()).stream()
-            .map(TrackingResponse::from)
+            .map(PublicTrackingResponse::from)
             .toList();
   }
 
   @Transactional
   public OrderResponse reschedule(UUID id, RescheduleRequest request) {
     User actor = principalService.currentUser();
-    LaundryOrder order = scopedOrder(id);
+    LaundryOrder order = orderAccess.load(id);
 
     boolean changingPickup = request.preferredPickupDate() != null
         || request.preferredPickupTimeSlot() != null;
@@ -395,7 +408,7 @@ public class OrderService {
 
   @Transactional
   public OrderResponse cancel(UUID id) {
-    LaundryOrder order = scopedOrder(id);
+    LaundryOrder order = orderAccess.load(id);
     if (!Set.of(OrderStatus.pending, OrderStatus.confirmed, OrderStatus.pickup_assigned)
             .contains(order.getStatus())) {
       throw new BadRequestException("Order cannot be cancelled after pickup");
@@ -406,7 +419,7 @@ public class OrderService {
 
   @Transactional
   public OrderResponse updateStatus(UUID id, OrderStatus next, String reason) {
-    return updateStatus(scopedOrder(id), next, reason, principalService.currentUser());
+    return updateStatus(orderAccess.load(id), next, reason, principalService.currentUser());
   }
 
   @Transactional
@@ -485,17 +498,6 @@ public class OrderService {
     };
   }
 
-  private LaundryOrder scopedOrder(UUID id) {
-    User user = principalService.currentUser();
-    LaundryOrder order = orderRepository.findById(id)
-            .orElseThrow(() -> new NotFoundException("Order not found"));
-    if (user.getRole() == UserRole.customer
-            && !order.getCustomer().getId().equals(user.getId())) {
-      throw new NotFoundException("Order not found");
-    }
-    return order;
-  }
-
   private void validateTransition(OrderStatus current, OrderStatus next) {
     if (!ALLOWED_TRANSITIONS.getOrDefault(current, Set.of()).contains(next)) {
       throw new BadRequestException(
@@ -518,10 +520,11 @@ public class OrderService {
   }
 
   private OrderResponse toResponse(LaundryOrder order) {
+    boolean withAddress = Right.SEE_ADDRESS.allows(principalService.currentUser().getRole());
     return OrderResponse.from(order,
             orderItemRepository.findByOrderId(order.getId()).stream()
                     .map(OrderItemResponse::from)
-                    .toList());
+                    .toList(), withAddress);
   }
 
   private String nextOrderNumber() {

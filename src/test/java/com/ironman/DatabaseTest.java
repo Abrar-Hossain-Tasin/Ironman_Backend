@@ -24,7 +24,7 @@ class DatabaseTest extends ApiTest {
       "delete from orders", "delete from payments", "delete from order_tracking", "delete from users",
       "truncate payments cascade", "drop table payments", "alter table payments disable trigger all",
       "alter table payments drop constraint payments_pkey cascade", "create table app.extra (id int)",
-      "select * from flyway_schema_history", "set role ironman_owner"})
+      "select * from flyway_schema_history", "set role ironman_owner", "delete from change_log"})
   void aMistakeInTheBackendCannotDestroyHistory(String mistake) {
     assertThatThrownBy(() -> db.execute(mistake)).isInstanceOf(DataAccessException.class);
   }
@@ -33,7 +33,7 @@ class DatabaseTest extends ApiTest {
   void aRefusedRowIsNotShown() {
     var person = customer();
     assertThatThrownBy(() -> db.update("""
-        insert into users (full_name, email, phone, password_hash) values ('Second', ?, '01999999999', ?)""",
+        insert into users (full_name, email, phone, password_hash) values ('Second', ?, '+8801999999999', ?)""",
         person.email(), "secret-hash"))
         .hasMessageContaining("users_email")
         .satisfies(refused -> assertThat(everything(refused)).doesNotContain(person.email(), "secret-hash"));
@@ -41,10 +41,17 @@ class DatabaseTest extends ApiTest {
 
   @Test
   void whoIsSecondAtTheSameMomentGetsAnAnswerAndNoServerError() {
-    var states = IntStream.range(0, 8).parallel().mapToObj(i -> visitor().post("/auth/register", "fullName", "Same person",
-        "email", "same@test.local", "phone", "01655555555", "password", PASSWORD).status()).toList();
-    assertThat(states).allMatch(state -> List.of(200, 400, 409).contains(state));
-    assertThat(states).containsOnlyOnce(200);
+    var phones = IntStream.range(0, 8).mapToObj(i -> newPhone()).toList();
+    var codes = phones.stream().map(this::phoneCode).toList();
+    var sameAddress = IntStream.range(0, 8).parallel().mapToObj(i -> visitor().post("/auth/register", "fullName", "Same address",
+        "phone", phones.get(i), "code", codes.get(i), "email", "same@test.local", "password", PASSWORD).status()).toList();
+    assertThat(sameAddress).allMatch(state -> List.of(200, 400, 409).contains(state)).containsOnlyOnce(200);
+
+    String phone = newPhone();
+    String code = phoneCode(phone);
+    var twoTaps = IntStream.range(0, 8).parallel().mapToObj(i -> visitor().post("/auth/register", "fullName", "Two taps",
+        "phone", phone, "code", code, "password", PASSWORD).status()).toList();
+    assertThat(twoTaps).allMatch(state -> List.of(200, 400).contains(state)).containsOnlyOnce(200);
   }
 
   private static String everything(Throwable refused) {

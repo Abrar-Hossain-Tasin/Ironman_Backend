@@ -1,5 +1,7 @@
 package com.ironman.controller;
 
+import com.ironman.config.Needs;
+import com.ironman.config.Right;
 import com.ironman.dto.payment.PaymentAuditEventResponse;
 import com.ironman.dto.payment.PaymentReconciliationResponse;
 import com.ironman.dto.payment.PaymentResponse;
@@ -9,7 +11,6 @@ import com.ironman.service.PaymentService;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -18,10 +19,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-@PreAuthorize("hasRole('ADMIN')")
 @RestController
 @RequestMapping("/api/v1/payments")
 @RequiredArgsConstructor
+@Needs(Right.CHECK_PAYMENTS)
 public class PaymentsController {
   private final PaymentService paymentService;
 

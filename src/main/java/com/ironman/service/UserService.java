@@ -5,19 +5,22 @@ import com.ironman.config.NotFoundException;
 import com.ironman.dto.user.AddressRequest;
 import com.ironman.dto.user.AddressResponse;
 import com.ironman.dto.user.ChangePasswordRequest;
+import com.ironman.dto.user.SessionResponse;
 import com.ironman.dto.user.UpdateProfileRequest;
 import com.ironman.dto.user.UserSummary;
 import com.ironman.model.Address;
+import com.ironman.model.AuthCodePurpose;
 import com.ironman.model.User;
 import com.ironman.repository.AddressRepository;
-import com.ironman.repository.CustomerProfileRepository;
 import com.ironman.repository.UserRepository;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @RequiredArgsConstructor
@@ -25,21 +28,59 @@ public class UserService {
   private final PrincipalService principalService;
   private final UserRepository userRepository;
   private final AddressRepository addressRepository;
-  private final CustomerProfileRepository customerProfileRepository;
   private final PasswordEncoder passwordEncoder;
   private final EmailService emailService;
+  private final AuthService authService;
+  private final AuthCodeService authCodeService;
+  private final SessionService sessionService;
+  private final TransactionTemplate transaction;
 
   public UserSummary me() {
-    return UserSummary.from(principalService.currentUser());
+    return UserSummary.ofMyself(principalService.currentUser());
   }
 
-  @Transactional
+  /**
+   * Name, picture and language change at once. The phone number and the e-mail address sign in, so
+   * they need the password, and a new number also needs its code.
+   */
   public UserSummary updateMe(UpdateProfileRequest request) {
-    User user = principalService.currentUser();
-    user.setFullName(request.fullName());
-    user.setPhone(request.phone());
+    User me = principalService.currentUser();
+    String phone = request.phone() == null || request.phone().isBlank() ? null : PhoneNumbers.required(request.phone());
+    String email = AuthService.cleanEmail(request.email());
+    boolean newPhone = !Objects.equals(phone, me.getPhone());
+    boolean newEmail = !Objects.equals(email, me.getEmail());
+    if ((newPhone || newEmail) && (request.currentPassword() == null
+        || !passwordEncoder.matches(request.currentPassword(), me.getPasswordHash()))) {
+      throw new BadRequestException("Please type your password to change your phone number or e-mail address.");
+    }
+    if (newPhone && phone == null) {
+      throw new BadRequestException("The phone number cannot be empty.");
+    }
+    User changed = newPhone
+        ? authCodeService.ifRight(phone, AuthCodePurpose.phone_verification,
+            Objects.requireNonNullElse(request.phoneCode(), ""), () -> save(me.getId(), request, phone, email))
+        : transaction.execute(status -> save(me.getId(), request, phone, email));
+    return UserSummary.ofMyself(changed);
+  }
+
+  private User save(UUID id, UpdateProfileRequest request, String phone, String email) {
+    User user = userRepository.findById(id).orElseThrow();
+    if (!Objects.equals(phone, user.getPhone())) {
+      authService.requireFreePhone(phone, user);
+      user.setPhone(phone);
+      user.setPhoneVerified(true);
+    }
+    if (!Objects.equals(email, user.getEmail())) {
+      authService.requireFreeEmail(email, user);
+      user.setEmail(email);
+      user.setEmailVerified(false);
+    }
+    user.setFullName(request.fullName().trim());
     user.setProfilePictureUrl(request.profilePictureUrl());
-    return UserSummary.from(userRepository.save(user));
+    if (request.language() != null) {
+      user.setLanguage(request.language());
+    }
+    return user;
   }
 
   public List<AddressResponse> myAddresses() {
@@ -58,7 +99,6 @@ public class UserService {
     address = addressRepository.save(address);
     if (request.defaultAddress()) {
       setOnlyDefault(user.getId(), address.getId());
-      setProfileDefault(user.getId(), address);
     }
     return AddressResponse.from(address);
   }
@@ -72,7 +112,6 @@ public class UserService {
     address = addressRepository.save(address);
     if (request.defaultAddress()) {
       setOnlyDefault(user.getId(), address.getId());
-      setProfileDefault(user.getId(), address);
     }
     return AddressResponse.from(address);
   }
@@ -87,12 +126,12 @@ public class UserService {
 
   /**
    * Logged-in password change. Requires the current password to be supplied to
-   * prevent session-hijack pivots, and emails the user once the change lands so
-   * they have an audit trail if it wasn't them.
+   * prevent session-hijack pivots, ends the sign-ins on all other phones and browsers,
+   * and emails the user once the change lands so they have an audit trail if it wasn't them.
    */
   @Transactional
   public void changePassword(ChangePasswordRequest request) {
-    User user = principalService.currentUser();
+    User user = userRepository.findById(principalService.currentUser().getId()).orElseThrow();
     if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
       throw new BadRequestException("Current password is incorrect");
     }
@@ -100,8 +139,21 @@ public class UserService {
       throw new BadRequestException("New password must be different from current password");
     }
     user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
-    userRepository.save(user);
+    sessionService.endOthers(user.getId(), principalService.currentSessionId(), "password_changed");
     emailService.sendPasswordChanged(user.getEmail(), user.getFullName());
+  }
+
+  /** The phones and browsers on which this account is signed in. */
+  public List<SessionResponse> mySessions() {
+    UUID current = principalService.currentSessionId();
+    return sessionService.open(principalService.currentUser().getId()).stream()
+        .map(session -> SessionResponse.from(session, current))
+        .toList();
+  }
+
+  /** Signs out everywhere else. */
+  public int endOtherSessions() {
+    return sessionService.endOthers(principalService.currentUser().getId(), principalService.currentSessionId(), "signed_out");
   }
 
   private void apply(Address address, AddressRequest request) {
@@ -120,13 +172,6 @@ public class UserService {
     addressRepository.findByUserIdOrderByDefaultAddressDescCreatedAtDesc(userId).forEach(address -> {
       address.setDefaultAddress(address.getId().equals(selectedId));
       addressRepository.save(address);
-    });
-  }
-
-  private void setProfileDefault(UUID userId, Address address) {
-    customerProfileRepository.findByUserId(userId).ifPresent(profile -> {
-      profile.setDefaultAddress(address);
-      customerProfileRepository.save(profile);
     });
   }
 }

@@ -8,7 +8,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /** The people of the shop and the steps of an order. When the steps change, only this class has to follow. */
-public record Shop(Person admin, Person delivery, Person otherDelivery, Person washer, Person ironer, Person dryCleaner) {
+public record Shop(Person owner, Person operations, Person accounts, Person delivery, Person otherDelivery, Person shiftLead,
+                   Person stainExpert, Person ironer) {
 
   public static String day(int fromToday) {
     return LocalDate.now().plusDays(fromToday).toString();
@@ -27,7 +28,7 @@ public record Shop(Person admin, Person delivery, Person otherDelivery, Person w
   }
 
   private UUID named(String path, String name) {
-    List<String> ids = admin.api().get(path).ok().read("$[?(@.name=='" + name + "')].id");
+    List<String> ids = operations.api().get(path).ok().read("$[?(@.name=='" + name + "')].id");
     return UUID.fromString(ids.get(0));
   }
 
@@ -55,11 +56,11 @@ public record Shop(Person admin, Person delivery, Person otherDelivery, Person w
   }
 
   public Answer status(UUID order, String status) {
-    return admin.api().put("/admin/orders/" + order + "/status", "status", status, "reason", "Test");
+    return operations.api().put("/admin/orders/" + order + "/status", "status", status, "reason", "Test");
   }
 
   public Answer assign(UUID order, Person person, String task) {
-    return admin.api().post("/admin/orders/" + order + "/assign", "assignedTo", person.id(), "assignmentType", task);
+    return operations.api().post("/admin/orders/" + order + "/assign", "assignedTo", person.id(), "assignmentType", task);
   }
 
   /** Confirmed, and the delivery man is on the way. Gives the task. */

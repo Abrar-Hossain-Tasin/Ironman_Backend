@@ -1,5 +1,6 @@
 package com.ironman.service;
 
+import com.ironman.config.Right;
 import com.ironman.dto.common.ReportSummaryResponse;
 import com.ironman.dto.common.ReportSummaryResponse.CollectorRow;
 import com.ironman.dto.common.ReportSummaryResponse.DailyBucket;
@@ -40,6 +41,7 @@ public class ReportService {
   private static final Set<OrderStatus> FAILED =
       Set.of(OrderStatus.delivery_failed, OrderStatus.returned, OrderStatus.cancelled);
 
+  private final PrincipalService principalService;
   private final LaundryOrderRepository orderRepository;
   private final OrderItemRepository orderItemRepository;
   private final PaymentRepository paymentRepository;
@@ -125,9 +127,10 @@ public class ReportService {
       daily.add(new DailyBucket(d, count, rev));
     }
 
-    return new ReportSummaryResponse(
+    var summary = new ReportSummaryResponse(
         days, orderCount, delivered, failed, successPct,
         grossRevenue, refunded, net, aov,
         topServices, collectors, daily);
+    return Right.CHECK_PAYMENTS.allows(principalService.currentUser().getRole()) ? summary : summary.withoutMoney();
   }
 }

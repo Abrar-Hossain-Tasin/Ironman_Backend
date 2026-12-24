@@ -2,7 +2,10 @@ package com.ironman.repository;
 
 import com.ironman.model.User;
 import com.ironman.model.UserRole;
+import com.ironman.service.PhoneNumbers;
+import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -12,13 +15,20 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface UserRepository extends JpaRepository<User, UUID> {
-  Optional<User> findByEmailIgnoreCase(String email);
-
-  boolean existsByEmailIgnoreCase(String email);
-
+  Optional<User> findByPhone(String phone);
+  Optional<User> findByEmail(String email);
   List<User> findByRole(UserRole role);
+  List<User> findByRoleInOrderByFullName(Collection<UserRole> roles);
+  boolean existsByRole(UserRole role);
 
-  List<User> findByRoleIn(List<UserRole> roles);
+  /** By phone number, in any spelling, or by e-mail address. */
+  default Optional<User> findByLogin(String login) {
+    if (login.indexOf('@') >= 0) {
+      return findByEmail(login.trim().toLowerCase(Locale.ROOT));
+    }
+    String phone = PhoneNumbers.clean(login);
+    return phone == null ? Optional.empty() : findByPhone(phone);
+  }
 
   /**
    * Customer-list page with a free-text filter over name / email / phone.
@@ -35,7 +45,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
           + "order by u.createdAt desc")
   Page<User> searchByRole(@Param("role") UserRole role, @Param("q") String query, Pageable pageable);
 
+  /** A whole phone number is found in any spelling. */
   default Page<User> searchCustomers(String query, Pageable pageable) {
-    return searchByRole(UserRole.customer, query, pageable);
+    String phone = PhoneNumbers.clean(query);
+    return searchByRole(UserRole.customer, phone == null ? query : phone, pageable);
   }
 }
