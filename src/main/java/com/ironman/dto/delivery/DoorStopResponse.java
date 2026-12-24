@@ -7,6 +7,7 @@ import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.PaymentMethod;
 import com.ironman.model.Stop;
+import com.ironman.model.StopKind;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -14,8 +15,9 @@ import java.util.UUID;
 /**
  * Everything that a delivery man needs at one door.
  *
- * @param notes   what the office promised
- * @param numbers for the new total while he counts
+ * @param canBegin false: the parcel is still in the shop
+ * @param notes    what the office promised
+ * @param numbers  for the new total while he counts
  */
 public record DoorStopResponse(
     StopResponse stop,
@@ -24,6 +26,7 @@ public record DoorStopResponse(
     OrderStatus orderStatus,
     String bagNumber,
     int pieces,
+    boolean canBegin,
     List<Line> lines,
     String specialInstructions,
     List<String> notes,
@@ -54,6 +57,7 @@ public record DoorStopResponse(
         order.getStatus(),
         order.getBagNumber(),
         order.pieceCount(),
+        stop.getKind() == StopKind.pickup || order.hasLeftWith(stop),
         order.getItems().stream()
             .map(item -> new Line(item.getId(), item.getClothingType().getName(), item.getServiceCategory().getName(),
                 item.getQuantity(), order.countedAtTheDoor(item), item.getUnitPrice(), item.getFinish(), item.getNotes()))
