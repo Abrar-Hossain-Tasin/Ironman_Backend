@@ -65,6 +65,8 @@ public enum Right {
   PRICES(accounts_admin, owner),
   CHECK_PAYMENTS(accounts_admin, owner),
   REFUNDS(accounts_admin, owner),
+  /** Let a customer take the parcel and pay later. */
+  PAY_LATER(owner),
   COUPONS(owner),
   REPORTS(operations_admin, accounts_admin, owner),
   NEWS(operations_admin, accounts_admin, owner);

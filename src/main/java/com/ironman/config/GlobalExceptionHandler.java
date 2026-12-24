@@ -30,6 +30,7 @@ public class GlobalExceptionHandler {
       "day_is_off", "The shop is closed on this day. Please choose another one.",
       "coupon_is_used_up", "This coupon has been used up.",
       "bag_number_in_use", "Another order still has this bag number. Please look at the number on the bag again.",
+      "bkash_number_once", "This bKash number has been used already. Please look at the message of bKash again.",
       "slip_number_once", "This slip number has been used already. Please look at the slip again.");
 
   @ExceptionHandler(NotFoundException.class)

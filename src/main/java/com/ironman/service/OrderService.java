@@ -45,6 +45,7 @@ public class OrderService {
   private final OrderTrackingRepository trackingRepository;
   private final OrderNoteRepository noteRepository;
   private final OrderAccess orderAccess;
+  private final MoneyService moneyService;
 
   /**
    * Customers find their own orders, the office all of them. The newest first.
@@ -88,13 +89,13 @@ public class OrderService {
     };
     var found = orderRepository.findAll(wanted,
         PageRequest.of(Math.max(0, page), Math.max(1, Math.min(100, size)), Sort.by("createdAt").descending()));
-    return new OrderSearchResponse(shown(found.getContent()), found.getNumber(), found.getSize(), found.getTotalElements(),
+    return new OrderSearchResponse(moneyService.shown(found.getContent()), found.getNumber(), found.getSize(), found.getTotalElements(),
         found.getTotalPages());
   }
 
   @Transactional(readOnly = true)
   public OrderResponse detail(UUID id) {
-    return shown(List.of(orderAccess.load(id))).get(0);
+    return moneyService.shown(orderAccess.load(id));
   }
 
   @Transactional(readOnly = true)
@@ -150,10 +151,5 @@ public class OrderService {
     note.setWrittenBy(principalService.currentUser());
     note.setBody(body.trim());
     return OrderNoteResponse.from(noteRepository.save(note));
-  }
-
-  private List<OrderResponse> shown(List<LaundryOrder> orders) {
-    var role = principalService.currentUser().getRole();
-    return orders.stream().map(order -> OrderResponse.from(order, role)).toList();
   }
 }

@@ -15,10 +15,13 @@ import com.ironman.dto.order.RescheduleRequest;
 import com.ironman.dto.order.ReviewRequest;
 import com.ironman.dto.order.ReviewResponse;
 import com.ironman.dto.order.TrackingResponse;
+import com.ironman.dto.payment.BkashRequest;
+import com.ironman.dto.payment.PaymentResponse;
 import com.ironman.model.OrderStatus;
 import com.ironman.service.BookingService;
 import com.ironman.service.IssueService;
 import com.ironman.service.OrderService;
+import com.ironman.service.PaymentService;
 import com.ironman.service.ReviewService;
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
@@ -44,6 +47,7 @@ public class OrderController {
   private final BookingService bookingService;
   private final IssueService issueService;
   private final ReviewService reviewService;
+  private final PaymentService paymentService;
 
   @Needs(Right.ASK_PRICE)
   @PostMapping("/quote")
@@ -100,6 +104,18 @@ public class OrderController {
   @GetMapping("/{id}/items")
   public List<OrderItemResponse> items(@PathVariable UUID id) {
     return orderService.items(id);
+  }
+
+  @Needs(Right.SEE_ORDER)
+  @GetMapping("/{id}/payments")
+  public List<PaymentResponse> payments(@PathVariable UUID id) {
+    return paymentService.ofOrder(id);
+  }
+
+  @Needs(Right.BOOK)
+  @PostMapping("/{id}/payments/bkash")
+  public OrderResponse payWithBkash(@PathVariable UUID id, @Valid @RequestBody BkashRequest request) {
+    return paymentService.payWithBkash(id, request);
   }
 
   @Needs(Right.BOOK)

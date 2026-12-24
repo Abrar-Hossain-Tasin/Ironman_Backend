@@ -3,12 +3,14 @@ package com.ironman.service;
 import com.ironman.config.Right;
 import com.ironman.config.ShopTime;
 import com.ironman.dto.common.ReportSummaryResponse;
+import com.ironman.dto.common.ReportSummaryResponse.CollectorRow;
 import com.ironman.dto.common.ReportSummaryResponse.DailyBucket;
 import com.ironman.dto.common.ReportSummaryResponse.TopService;
 import com.ironman.model.OrderStatus;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.LaundryOrderRepository.OrdersOfAStatus;
 import com.ironman.repository.OrderItemRepository;
+import com.ironman.repository.PaymentRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -32,6 +34,7 @@ public class ReportService {
   private final PrincipalService principalService;
   private final LaundryOrderRepository orderRepository;
   private final OrderItemRepository orderItemRepository;
+  private final PaymentRepository paymentRepository;
 
   @Transactional(readOnly = true)
   public ReportSummaryResponse summary(int windowDays) {
@@ -50,15 +53,19 @@ public class ReportService {
 
     Map<LocalDate, Long> perDay = orderRepository.findMomentsSince(from).stream()
         .collect(Collectors.groupingBy(ShopTime::dayOf, Collectors.counting()));
+    Map<LocalDate, BigDecimal> income = paymentRepository.sumByDaySince(firstDay).stream()
+        .collect(Collectors.toMap(PaymentRepository.MoneyOfADay::getDay, PaymentRepository.MoneyOfADay::getTotal));
+    BigDecimal received = income.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
     List<DailyBucket> daily = firstDay.datesUntil(today.plusDays(1))
-        .map(day -> new DailyBucket(day, perDay.getOrDefault(day, 0L), BigDecimal.ZERO)).toList();
+        .map(day -> new DailyBucket(day, perDay.getOrDefault(day, 0L), income.getOrDefault(day, BigDecimal.ZERO))).toList();
     List<TopService> topServices = orderItemRepository.findTopServicesSince(from, Limit.of(5));
-
-    // The money comes back with the payments
+    List<CollectorRow> collectors = paymentRepository.sumCashByPersonSince(firstDay, Limit.of(5)).stream()
+        .map(row -> new CollectorRow(row.getName(), row.getTotal(), row.getCount())).toList();
+    // Nobody gets money back before part 4 of the change plan
     var summary = new ReportSummaryResponse(days, all, brought, cancelled, finished == 0 ? null : brought * 100.0 / finished,
-        BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+        received, BigDecimal.ZERO, received, paymentRepository.sumToCheck(),
         all == cancelled ? BigDecimal.ZERO : booked.divide(BigDecimal.valueOf(all - cancelled), 0, RoundingMode.HALF_UP),
-        topServices, List.of(), daily);
+        topServices, collectors, daily);
     return Right.CHECK_PAYMENTS.allows(principalService.currentUser().getRole()) ? summary : summary.withoutMoney();
   }
 

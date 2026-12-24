@@ -48,6 +48,7 @@ public class PieceService {
   private final UserRepository userRepository;
   private final BookingService bookingService;
   private final CouponService couponService;
+  private final MoneyService moneyService;
   private final StopService stopService;
   private final OrderSteps orderSteps;
   private final HistoryService historyService;
@@ -248,7 +249,7 @@ public class PieceService {
             request.agreedName().trim() + " said no in a call");
       });
     }
-    return OrderResponse.from(order, me.getRole());
+    return moneyService.shown(order);
   }
 
   private PriceRule.Bill billWithExtras(LaundryOrder order) {

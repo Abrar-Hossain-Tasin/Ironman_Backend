@@ -118,8 +118,7 @@ class DoorTest extends ApiTest {
     assertThat(db.queryForObject("select count(*) from pieces where order_id = ?", Integer.class, next)).isZero(); // nothing of it stays
     shop.receive(order).ok();
     man.post(nextPath, changed(shop.count(next, 60, 1), "bagNumber", "bag-a")).refused(409); // not opened yet
-    db.update("update order_parts set step = 'sorted' where order_id = ?", order);
-    db.update("update orders set status = 'sorted' where id = ?", order);
+    shop.open(order, 2, 1).ok();
     man.post(nextPath, changed(shop.count(next, 60, 1), "bagNumber", "bag-a")).ok();
   }
 

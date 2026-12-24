@@ -1,0 +1,221 @@
+package com.ironman.service;
+
+import com.ironman.config.BadRequestException;
+import com.ironman.config.NotFoundException;
+import com.ironman.config.ShopTime;
+import com.ironman.dto.order.OrderResponse;
+import com.ironman.dto.payment.BkashRequest;
+import com.ironman.dto.payment.OfficePaymentRequest;
+import com.ironman.dto.payment.PayLaterRequest;
+import com.ironman.dto.payment.PaymentResponse;
+import com.ironman.dto.payment.PaymentState;
+import com.ironman.dto.payment.PaymentsResponse;
+import com.ironman.model.LaundryOrder;
+import com.ironman.model.OrderStatus;
+import com.ironman.model.PaidWith;
+import com.ironman.model.Payment;
+import com.ironman.model.Stop;
+import com.ironman.model.User;
+import com.ironman.repository.LaundryOrderRepository;
+import com.ironman.repository.PaymentRepository;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Money from the customers: what came in, how, through whom, and if the office has found it at bKash. */
+@Service
+@RequiredArgsConstructor
+public class PaymentService {
+  private final PrincipalService principalService;
+  private final OrderAccess orderAccess;
+  private final LaundryOrderRepository orderRepository;
+  private final PaymentRepository paymentRepository;
+  private final MoneyService moneyService;
+  private final HistoryService historyService;
+  private final NotificationService notificationService;
+
+  // ── The customer ─────────────────────────────────────────────────────────────
+
+  @Transactional(readOnly = true)
+  public List<PaymentResponse> ofOrder(UUID orderId) {
+    return paymentRepository.findByOrderIdOrderByCollectedAtDesc(orderAccess.load(orderId).getId()).stream().map(PaymentResponse::from).toList();
+  }
+
+  /** The number is typed once. It counts for the amount that is due now, and the office looks it up. */
+  @Transactional
+  public OrderResponse payWithBkash(UUID orderId, BkashRequest request) {
+    LaundryOrder order = orderAccess.loadForUpdate(orderId);
+    BigDecimal due = moneyService.of(order).dueNow();
+    if (due.signum() <= 0) {
+      throw new BadRequestException("Nothing has to be paid for this order now.");
+    }
+    var payment = payment(order, PaidWith.bkash, due, order.getCustomer().getFullName());
+    payment.setPaymentReference(cleaned(request.transactionId()));
+    payment.setPayerPhone(request.payerPhone() == null || request.payerPhone().isBlank() ? null : request.payerPhone().trim());
+    paymentRepository.save(payment);
+    return moneyService.shown(order);
+  }
+
+  // ── The accounts admin ───────────────────────────────────────────────────────
+
+  @Transactional(readOnly = true)
+  public PaymentsResponse between(LocalDate from, LocalDate to) {
+    LocalDate last = to == null ? ShopTime.today() : to;
+    List<PaymentResponse> payments = paymentRepository.findBetween(from == null ? last : from, last).stream().map(PaymentResponse::from).toList();
+    return new PaymentsResponse(paymentRepository.findToCheck().stream().map(PaymentResponse::from).toList(), payments,
+        received(payments, PaidWith.cash), received(payments, PaidWith.bkash));
+  }
+
+  /** The number is in the list of bKash. If the amount there is another one, that amount counts. */
+  @Transactional
+  public PaymentResponse found(UUID id, BigDecimal amount) {
+    Payment payment = lock(id);
+    if (Boolean.TRUE.equals(payment.getBkashFound())) {
+      return PaymentResponse.from(payment); // a second tap
+    }
+    checkOpen(payment);
+    User me = principalService.currentUser();
+    if (amount != null && amount.compareTo(payment.getAmount()) != 0) {
+      payment = replace(payment, amount, me);
+    }
+    payment.lookedUp(true, me);
+    LaundryOrder order = payment.getOrder();
+    BigDecimal due = moneyService.of(order).dueNow();
+    notificationService.notifyUser(order.getCustomer(), "Payment received: " + order.getOrderNumber(),
+        MoneyService.text(payment.getAmount()) + " by bKash. Thank you." + (due.signum() > 0 ? " " + MoneyService.text(due) + " are still due." : ""),
+        "payment", order.getId());
+    return PaymentResponse.from(payment);
+  }
+
+  /** The amount is due again, and the office calls the customer. */
+  @Transactional
+  public PaymentResponse notFound(UUID id) {
+    Payment payment = lock(id);
+    if (Boolean.FALSE.equals(payment.getBkashFound())) {
+      return PaymentResponse.from(payment);
+    }
+    checkOpen(payment);
+    payment.lookedUp(false, principalService.currentUser());
+    LaundryOrder order = payment.getOrder();
+    String amount = MoneyService.text(payment.getAmount());
+    notificationService.notifyUser(order.getCustomer(), "We cannot find your bKash payment",
+        "The number " + payment.getPaymentReference() + " for " + order.getOrderNumber() + " is not in our list. Please look at the message of bKash again. "
+            + amount + " are due again.", "payment", order.getId());
+    notificationService.notifyAdmins("bKash not found: " + order.getOrderNumber(), "Please call " + order.getCustomer().getFullName() + ". The number "
+        + payment.getPaymentReference() + " is not in the list, and " + amount + " are due again.", "payment", order.getId());
+    order.parcelIsWith().ifPresent(man -> notificationService.notifyUser(man, "Please take money: " + order.getOrderNumber(),
+        "The bKash payment was not found. " + amount + " more are due.", "payment", order.getId()));
+    return PaymentResponse.from(payment);
+  }
+
+  /** Paid in the shop, or a number that the customer said in a call. A number is looked up like every other one. */
+  @Transactional
+  public OrderResponse writeDown(UUID orderId, OfficePaymentRequest request) {
+    LaundryOrder order = orderAccess.loadForUpdate(orderId);
+    BigDecimal due = moneyService.of(order).due();
+    if (request.amount().compareTo(due) > 0) {
+      throw new BadRequestException(due.signum() > 0 ? "Only " + MoneyService.text(due) + " are due." : "Nothing has to be paid for this order now.");
+    }
+    boolean withNumber = request.transactionId() != null && !request.transactionId().isBlank();
+    if (withNumber != (request.method() == PaidWith.bkash)) {
+      throw new BadRequestException("bKash needs its transaction number, and cash has none.");
+    }
+    var payment = payment(order, request.method(), request.amount(), request.paidBy().trim());
+    payment.setPaymentReference(withNumber ? cleaned(request.transactionId()) : null);
+    payment.setNotes(request.note() == null || request.note().isBlank() ? null : request.note().trim());
+    paymentRepository.save(payment);
+    if (request.method() == PaidWith.cash) {
+      notificationService.notifyUser(order.getCustomer(), "Payment received: " + order.getOrderNumber(),
+          MoneyService.text(request.amount()) + " in cash, from " + payment.getPaidByName() + ". Thank you.", "payment", order.getId());
+    }
+    return moneyService.shown(order);
+  }
+
+  // ── The owner ────────────────────────────────────────────────────────────────
+
+  /** With it the parcel is handed over although something is still due. */
+  @Transactional
+  public OrderResponse allowPayLater(UUID orderId, PayLaterRequest request) {
+    LaundryOrder order = orderAccess.loadForUpdate(orderId);
+    if (OrderStatus.OVER.contains(order.getStatus())) {
+      throw new BadRequestException("The parcel is not with us any more.");
+    }
+    boolean before = order.isPayLater();
+    order.setPayLaterAllowed(request.allowed());
+    order.setPayLaterBy(principalService.currentUser());
+    order.setPayLaterAt(Instant.now());
+    order.setPayLaterReason(request.reason().trim());
+    historyService.orderChanged(order.getId(), "order", order.getId(), "pay_later", before, request.allowed(), request.reason().trim());
+    order.parcelIsWith().ifPresent(man -> notificationService.notifyUser(man, order.getOrderNumber() + (request.allowed() ? ": may pay later" : ": has to pay now"),
+        request.allowed() ? "The owner allows it. You can hand over the parcel without the whole amount."
+            : "Please hand over the parcel only for the whole amount.", "payment", order.getId()));
+    return moneyService.shown(order);
+  }
+
+  // ── Used at the door ─────────────────────────────────────────────────────────
+
+  /** Cash stays with the delivery man until the evening. A bKash number is looked up by the office. */
+  void takenAtTheDoor(Stop stop, PaidWith method, BigDecimal amount, String transactionId, String paidBy, Instant when) {
+    if (amount.signum() == 0) {
+      return;
+    }
+    var payment = payment(stop.getOrder(), method, amount, paidBy);
+    payment.setStop(stop);
+    payment.setCashHolder(method == PaidWith.cash ? stop.getDeliveryMan() : null);
+    payment.setPaymentReference(method == PaidWith.bkash ? cleaned(transactionId) : null);
+    payment.setCollectedAt(when);
+    paymentRepository.save(payment);
+  }
+
+  // ── Small steps ──────────────────────────────────────────────────────────────
+
+  private Payment payment(LaundryOrder order, PaidWith method, BigDecimal amount, String paidBy) {
+    var payment = new Payment();
+    payment.setOrder(order);
+    payment.setMethod(method);
+    payment.setAmount(amount);
+    payment.setPaidByName(paidBy);
+    payment.setCollectedBy(principalService.currentUser());
+    return payment;
+  }
+
+  private Payment replace(Payment wrong, BigDecimal amount, User me) {
+    wrong.strikeOut(me, "bKash shows " + MoneyService.text(amount) + " instead of " + MoneyService.text(wrong.getAmount()));
+    paymentRepository.saveAndFlush(wrong); // first, because the number may be there only once
+    var right = payment(wrong.getOrder(), PaidWith.bkash, amount, wrong.getPaidByName());
+    right.setStop(wrong.getStop());
+    right.setCollectedBy(wrong.getCollectedBy());
+    right.setCollectedAt(wrong.getCollectedAt());
+    right.setPaymentReference(wrong.getPaymentReference());
+    right.setPayerPhone(wrong.getPayerPhone());
+    return paymentRepository.save(right);
+  }
+
+  /** First the order, so that nobody hands over a parcel while its payment is looked up. */
+  private Payment lock(UUID id) {
+    paymentRepository.findOrderOf(id).ifPresent(orderRepository::findForUpdate);
+    return paymentRepository.findById(id).filter(payment -> payment.getMethod() == PaidWith.bkash)
+        .orElseThrow(() -> new NotFoundException("Payment not found"));
+  }
+
+  private static void checkOpen(Payment payment) {
+    if (payment.getBkashFound() != null || payment.getStruckAt() != null) {
+      throw new BadRequestException("Somebody was faster. This number has an answer already.");
+    }
+  }
+
+  private static BigDecimal received(List<PaymentResponse> payments, PaidWith method) {
+    return payments.stream().filter(payment -> payment.method() == method && payment.state() == PaymentState.received)
+        .map(PaymentResponse::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+  }
+
+  private static String cleaned(String transactionId) {
+    return transactionId.trim().toUpperCase(Locale.ROOT);
+  }
+}

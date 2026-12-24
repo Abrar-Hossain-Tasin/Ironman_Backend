@@ -1,6 +1,7 @@
 package com.ironman.dto.delivery;
 
 import com.ironman.dto.order.StopResponse;
+import com.ironman.dto.payment.Money;
 import com.ironman.model.DiscountType;
 import com.ironman.model.Finish;
 import com.ironman.model.LaundryOrder;
@@ -18,6 +19,8 @@ import java.util.UUID;
  * @param canBegin false: the parcel is still in the shop
  * @param notes    what the office promised
  * @param numbers  for the new total while he counts
+ * @param due      what he has to take for the parcel
+ * @param payLater the owner lets the customer pay later
  */
 public record DoorStopResponse(
     StopResponse stop,
@@ -32,7 +35,10 @@ public record DoorStopResponse(
     List<String> notes,
     PaymentMethod paymentMethod,
     BigDecimal total,
-    Numbers numbers
+    Numbers numbers,
+    BigDecimal paid,
+    BigDecimal due,
+    boolean payLater
 ) {
   /** @param counted empty before the pickup */
   public record Line(UUID itemId, String clothing, String service, int quantity, Integer counted, BigDecimal unitPrice, Finish finish,
@@ -48,7 +54,7 @@ public record DoorStopResponse(
     }
   }
 
-  public static DoorStopResponse from(Stop stop, List<String> notes, Coupon coupon) {
+  public static DoorStopResponse from(Stop stop, List<String> notes, Coupon coupon, Money money) {
     LaundryOrder order = stop.getOrder();
     return new DoorStopResponse(
         StopResponse.from(stop, true),
@@ -67,7 +73,10 @@ public record DoorStopResponse(
         order.getPaymentMethod(),
         order.getTotalAmount(),
         new Numbers(order.getSettings().getDeliveryCharge(), order.getSettings().getFreeDeliveryFrom(), order.getExtraTripCharge(),
-            order.getCreditAmount(), order.getServicesTotal(), order.getDiscountAmount(), coupon)
+            order.getCreditAmount(), order.getServicesTotal(), order.getDiscountAmount(), coupon),
+        money.paid(),
+        money.dueNow().max(BigDecimal.ZERO),
+        order.isPayLater()
     );
   }
 }

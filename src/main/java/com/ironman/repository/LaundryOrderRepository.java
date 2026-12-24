@@ -52,6 +52,13 @@ public interface LaundryOrderRepository
       and s.state = com.ironman.model.StopState.done and s.order.status = ?2 order by s.finishedAt""")
   List<LaundryOrder> findCollectedBy(UUID deliveryMan, OrderStatus status);
 
+  /** Nobody took these parcels, and this delivery man still has them. */
+  @Query("""
+      select distinct p.order from Piece p where p.deliveryStop.deliveryMan.id = ?1
+      and p.deliveryStop.state in (com.ironman.model.StopState.nobody_home, com.ironman.model.StopState.not_paid)
+      and p.order.status = com.ironman.model.OrderStatus.out_for_delivery""")
+  List<LaundryOrder> findParcelsToBringBack(UUID deliveryMan);
+
   /** Asked last, because all bookings of a day wait for each other here until the one before is saved. */
   @Query(value = "select next_number('order')", nativeQuery = true)
   String nextNumber();

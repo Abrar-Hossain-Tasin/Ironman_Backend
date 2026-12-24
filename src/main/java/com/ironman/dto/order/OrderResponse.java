@@ -1,6 +1,7 @@
 package com.ironman.dto.order;
 
 import com.ironman.config.Right;
+import com.ironman.dto.payment.Money;
 import com.ironman.dto.user.UserSummary;
 import com.ironman.model.AgreedHow;
 import com.ironman.model.LaundryOrder;
@@ -14,6 +15,7 @@ import com.ironman.model.PieceCount;
 import com.ironman.model.PieceMark;
 import com.ironman.model.StopKind;
 import com.ironman.model.StopState;
+import com.ironman.model.User;
 import com.ironman.model.UserRole;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -26,6 +28,8 @@ import java.util.UUID;
  *
  * @param pickup      the newest visit of its kind. The ones before it are in missedVisits
  * @param count       what both sides agreed on at the door
+ * @param payLater    why the owner allows it. Only for the office
+ * @param parcelWith  who has it, while it is out
  * @param nextPickupCost and the next one: what one more trip costs, after the missed ones
  * @param serviceDays so many days lie between pickup and return at least
  * @param canMovePickup and the next two: decided here once, so that no page offers what the backend would refuse
@@ -57,6 +61,9 @@ public record OrderResponse(
     String couponCode,
     BigDecimal creditAmount,
     BigDecimal totalAmount,
+    Money money,
+    String payLater,
+    String parcelWith,
     List<OrderItemResponse> items,
     boolean canMovePickup,
     boolean canMoveDelivery,
@@ -93,8 +100,9 @@ public record OrderResponse(
     }
   }
 
-  public static OrderResponse from(LaundryOrder order, UserRole viewer) {
+  public static OrderResponse from(LaundryOrder order, UserRole viewer, Money money) {
     boolean withPlace = Right.SEE_ADDRESS.allows(viewer);
+    boolean forOffice = Right.SEE_ALL_ORDERS.allows(viewer);
     return new OrderResponse(
         order.getId(),
         order.getOrderNumber(),
@@ -108,7 +116,7 @@ public record OrderResponse(
         Count.from(order.shopCount()),
         (int) order.getPieces().stream().filter(piece -> piece.getMark() == PieceMark.waiting).count(),
         order.getPieces().stream().filter(piece -> piece.getMark() == PieceMark.missing)
-            .map(piece -> Missing.from(piece, Right.SEE_ALL_ORDERS.allows(viewer))).toList(),
+            .map(piece -> Missing.from(piece, forOffice)).toList(),
         order.getPromisedDay(),
         order.serviceDays(),
         order.getSpecialInstructions(),
@@ -123,6 +131,9 @@ public record OrderResponse(
         order.getCouponCode(),
         order.getCreditAmount(),
         order.getTotalAmount(),
+        money,
+        forOffice && order.isPayLater() ? order.getPayLaterReason() : null,
+        order.parcelIsWith().map(User::getFullName).orElse(null),
         order.getItems().stream().map(OrderItemResponse::from).toList(),
         order.canMove(StopKind.pickup),
         order.canMove(StopKind.delivery),

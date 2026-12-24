@@ -149,6 +149,58 @@ public record Shop(Person owner, Person operations, Person accounts, Person deli
     return who.api().post("/shop/parts/" + part + "/check", "arrived", pieces.subList(0, pieces.size() - without), "ready", ready);
   }
 
+  /** Books, collects, opens, washes, irons and checks. The parcel stands in the shop. */
+  @SafeVarargs
+  public final UUID packed(Person customer, Map<String, Object>... items) {
+    UUID order = inTheShop(customer, items);
+    open(order, Arrays.stream(items).mapToInt(item -> (int) item.get("quantity")).toArray()).ok();
+    pack(order);
+    return order;
+  }
+
+  /** Every part of an opened order goes on until the packer has said that it is ready. */
+  public void pack(UUID order) {
+    List<String> parts = seenByOffice(order).read("$.parts[*].id");
+    for (String part : parts) {
+      String step = step(order, part);
+      while (!step.equals("final_check") && !step.equals("ready")) {
+        next(UUID.fromString(part), step).ok();
+        step = step(order, part);
+      }
+      if (step.equals("final_check")) {
+        ready(UUID.fromString(part)).ok();
+      }
+    }
+  }
+
+  private String step(UUID order, String part) {
+    List<String> steps = seenByOffice(order).read("$.parts[?(@.id=='" + part + "')].step");
+    return steps.get(0);
+  }
+
+  public UUID wayBack(UUID order) {
+    return UUID.fromString(seenByOffice(order).text("$.delivery.id"));
+  }
+
+  /** The packer gives the parcel to the delivery man, and both have read this amount. */
+  public Answer handOut(UUID order, Number due) {
+    return packer.api().post("/shop/orders/" + order + "/hand-out", "due", due, "bagCount", 1);
+  }
+
+  /** At the door of the customer. */
+  public Answer handOver(UUID order, Number due, Number cash, Number bkash, String transactionId) {
+    return delivery.api().post("/delivery/stops/" + wayBack(order) + "/handover", "tap", tap(0), "due", due, "cash", cash, "bkash", bkash,
+        "transactionId", transactionId, "receivedBy", "Neighbour Mina", "latitude", 23.75, "longitude", 90.39);
+  }
+
+  /** One ironed shirt, brought back and paid: 20 + 40 = 60 taka in cash. */
+  public UUID deliveredOrder(Person customer) {
+    UUID order = packed(customer, item(1, "Shirt", "Iron"));
+    handOut(order, 60).ok();
+    handOver(order, 60, 60, null, null).ok();
+    return order;
+  }
+
   public Answer seenByOffice(UUID order) {
     return operations.api().get("/orders/" + order).ok();
   }

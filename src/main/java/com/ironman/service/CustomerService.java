@@ -30,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class CustomerService {
-  private final PrincipalService principalService;
+  private final MoneyService moneyService;
   private final UserRepository userRepository;
   private final LaundryOrderRepository orderRepository;
   private final OrderIssueRepository issueRepository;
@@ -62,9 +62,7 @@ public class CustomerService {
   public CustomerDetailResponse detail(UUID id) {
     User user = userRepository.findById(id).filter(found -> found.getRole() == UserRole.customer)
         .orElseThrow(() -> new NotFoundException("Customer not found"));
-    UserRole viewer = principalService.currentUser().getRole();
-    List<OrderResponse> orders = orderRepository.findByCustomerIdOrderByCreatedAtDesc(id).stream()
-        .map(order -> OrderResponse.from(order, viewer)).toList();
+    List<OrderResponse> orders = moneyService.shown(orderRepository.findByCustomerIdOrderByCreatedAtDesc(id));
     List<IssueResponse> issues = issueRepository.findByReportedByIdOrderByCreatedAtDesc(id).stream().map(IssueResponse::from).toList();
     return new CustomerDetailResponse(user.getId(), user.getFullName(), user.getEmail(), user.getPhone(), user.isActive(),
         user.isEmailVerified(), user.getCreatedAt(),

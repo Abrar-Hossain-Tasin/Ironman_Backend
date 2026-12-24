@@ -43,7 +43,17 @@ public class NotificationService {
 
   @Transactional
   public void notifyAdmins(String title, String body, String type, UUID referenceId) {
-    userRepository.findByRoleInOrderByFullName(List.of(UserRole.operations_admin, UserRole.owner)).stream()
+    notifyRoles(List.of(UserRole.operations_admin, UserRole.owner), title, body, type, referenceId);
+  }
+
+  /** About money that the accounts admin has to do something with. */
+  @Transactional
+  public void notifyAccounts(String title, String body, String type, UUID referenceId) {
+    notifyRoles(List.of(UserRole.accounts_admin, UserRole.owner), title, body, type, referenceId);
+  }
+
+  private void notifyRoles(List<UserRole> roles, String title, String body, String type, UUID referenceId) {
+    userRepository.findByRoleInOrderByFullName(roles).stream()
             .filter(User::isActive)
             .forEach(admin -> notifyUser(admin, title, body, type, referenceId));
   }

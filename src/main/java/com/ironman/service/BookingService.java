@@ -49,6 +49,7 @@ public class BookingService {
   private final SlotService slotService;
   private final SettingsService settingsService;
   private final CouponService couponService;
+  private final MoneyService moneyService;
   private final HistoryService historyService;
   private final NotificationService notificationService;
   private final EmailService emailService;
@@ -111,7 +112,7 @@ public class BookingService {
         customer.getFullName() + " booked for BDT " + order.getTotalAmount() + ". Pickup " + StopService.timeOf(pickup) + ".",
         "order_created", order.getId());
     emailService.sendOrderPlaced(customer.getEmail(), customer.getFullName(), order.getOrderNumber(), order.getTotalAmount().toPlainString());
-    return OrderResponse.from(order, customer.getRole());
+    return moneyService.shown(order);
   }
 
   /** Another time or address for the pickup, the return or both. */
@@ -139,7 +140,7 @@ public class BookingService {
           "Pickup: " + StopService.timeOf(order.visit(StopKind.pickup)) + ". Return: " + StopService.timeOf(order.visit(StopKind.delivery)) + ".",
           "order_status", order.getId());
     }
-    return OrderResponse.from(order, who.getRole());
+    return moneyService.shown(order);
   }
 
   private void moveVisit(LaundryOrder order, StopKind kind, RescheduleRequest.Visit wish, User who, String reason) {
@@ -241,13 +242,18 @@ public class BookingService {
     order.setCancelReason(cleaned(reason));
     orderSteps.to(order, OrderStatus.cancelled, who, Instant.now(), reason);
     couponService.giveBack(order);
+    BigDecimal paid = moneyService.of(order).paid();
+    if (paid.signum() > 0) {
+      notificationService.notifyAccounts("Money to give back: " + order.getOrderNumber(),
+          MoneyService.text(paid) + " were paid with bKash before the order was cancelled.", "payment", order.getId());
+    }
     if (who.getId().equals(order.getCustomer().getId())) {
       notificationService.notifyAdmins("Cancelled: " + order.getOrderNumber(), "The customer cancelled before the pickup.", "order_status", order.getId());
     } else {
       notificationService.notifyUser(order.getCustomer(), "Order " + order.getOrderNumber() + " is cancelled",
-          "Nothing has to be paid.", "order_status", order.getId());
+          paid.signum() > 0 ? "Your " + MoneyService.text(paid) + " come back within 5 working days." : "Nothing has to be paid.", "order_status", order.getId());
     }
-    return OrderResponse.from(order, who.getRole());
+    return moneyService.shown(order);
   }
 
   // ── The parts of an order ────────────────────────────────────────────────────

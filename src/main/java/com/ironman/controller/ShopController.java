@@ -5,10 +5,14 @@ import com.ironman.config.Right;
 import com.ironman.dto.shop.BagResponse;
 import com.ironman.dto.shop.BoardResponse;
 import com.ironman.dto.shop.CheckRequest;
+import com.ironman.dto.shop.HandOutRequest;
 import com.ironman.dto.shop.IronerRequest;
 import com.ironman.dto.shop.OpenBagRequest;
+import com.ironman.dto.shop.ParcelResponse;
 import com.ironman.dto.shop.ShopOrderResponse;
 import com.ironman.dto.shop.StepRequest;
+import com.ironman.dto.shop.TakeBackRequest;
+import com.ironman.service.ParcelService;
 import com.ironman.service.PieceService;
 import com.ironman.service.ShopFloorService;
 import jakarta.validation.Valid;
@@ -30,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ShopController {
   private final ShopFloorService shopFloorService;
   private final PieceService pieceService;
+  private final ParcelService parcelService;
 
   // ── The shift lead ───────────────────────────────────────────────────────────
 
@@ -117,5 +122,24 @@ public class ShopController {
   @PostMapping("/pieces/{id}/found")
   public ShopOrderResponse found(@PathVariable UUID id) {
     return pieceService.found(id);
+  }
+
+  /** Packed parcels, in the shop and with the delivery men. */
+  @Needs(Right.PACK)
+  @GetMapping("/parcels")
+  public List<ParcelResponse> parcels() {
+    return parcelService.parcels();
+  }
+
+  @Needs(Right.PACK)
+  @PostMapping("/orders/{id}/hand-out")
+  public ParcelResponse handOut(@PathVariable UUID id, @Valid @RequestBody HandOutRequest request) {
+    return parcelService.handOut(id, request);
+  }
+
+  @Needs(Right.PACK)
+  @PostMapping("/orders/{id}/take-back")
+  public ParcelResponse takeBack(@PathVariable UUID id, @Valid @RequestBody TakeBackRequest request) {
+    return parcelService.takeBack(id, request);
   }
 }

@@ -22,6 +22,8 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -101,6 +103,20 @@ public class LaundryOrder {
 
   @Column(name = "coupon_code", length = 64)
   private String couponCode;
+
+  /** Only the owner allows it. Empty: nobody has asked. */
+  @Column(name = "pay_later_allowed")
+  private Boolean payLaterAllowed;
+
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "pay_later_by")
+  private User payLaterBy;
+
+  @Column(name = "pay_later_at")
+  private Instant payLaterAt;
+
+  @Column(name = "pay_later_reason")
+  private String payLaterReason;
 
   @Column(name = "picked_up_at")
   private Instant pickedUpAt;
@@ -184,6 +200,27 @@ public class LaundryOrder {
   /** The parcel went out for this visit and is not back in the shop. */
   public boolean hasLeftWith(Stop visit) {
     return pieces.stream().anyMatch(piece -> piece.getDeliveryStop() != null && piece.getDeliveryStop().getId().equals(visit.getId()));
+  }
+
+  /** The visit with which the parcel left the shop, until it is back or handed over. */
+  public Optional<Stop> parcelVisit() {
+    return status != OrderStatus.out_for_delivery ? Optional.empty()
+        : pieces.stream().map(Piece::getDeliveryStop).filter(Objects::nonNull).findFirst();
+  }
+
+  public Optional<User> parcelIsWith() {
+    return parcelVisit().map(Stop::getDeliveryMan);
+  }
+
+  /** Not in the parcel, or before it is packed: missing. Nobody pays for it at the door. */
+  public BigDecimal priceOfWhatIsNotBroughtBack() {
+    boolean left = pieces.stream().anyMatch(piece -> piece.getDeliveryStop() != null);
+    return pieces.stream().filter(piece -> left ? piece.getDeliveryStop() == null : !piece.isHere())
+        .map(Piece::getPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
+  }
+
+  public boolean isPayLater() {
+    return Boolean.TRUE.equals(payLaterAllowed);
   }
 
   /** What was booked, and from the count at the door on what there really is. */

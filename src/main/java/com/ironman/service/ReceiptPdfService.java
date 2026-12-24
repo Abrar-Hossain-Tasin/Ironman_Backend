@@ -1,0 +1,344 @@
+package com.ironman.service;
+
+import com.ironman.config.BrandingProperties;
+import com.ironman.config.ShopTime;
+import com.ironman.dto.order.OrderItemResponse;
+import com.ironman.dto.payment.PaymentState;
+import com.ironman.dto.payment.Receipt;
+import com.ironman.model.PaidWith;
+import com.lowagie.text.Document;
+import com.lowagie.text.Element;
+import com.lowagie.text.Font;
+import com.lowagie.text.FontFactory;
+import com.lowagie.text.Image;
+import com.lowagie.text.PageSize;
+import com.lowagie.text.Paragraph;
+import com.lowagie.text.Phrase;
+import com.lowagie.text.Rectangle;
+import com.lowagie.text.pdf.PdfContentByte;
+import com.lowagie.text.pdf.PdfGState;
+import com.lowagie.text.pdf.PdfPCell;
+import com.lowagie.text.pdf.PdfPTable;
+import com.lowagie.text.pdf.PdfPageEventHelper;
+import com.lowagie.text.pdf.PdfWriter;
+import java.awt.Color;
+import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+
+/** The receipt as a PDF, in the colours of the shop. */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ReceiptPdfService {
+
+  private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", Locale.ENGLISH);
+
+  private final BrandingProperties branding;
+
+  public byte[] render(Receipt receipt) {
+    Color accent = parseColor(branding.getThemeColor(), new Color(0xF5, 0xA6, 0x23));
+    Document document = new Document(PageSize.A4, 36, 36, 110, 70);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    PdfWriter writer = PdfWriter.getInstance(document, out);
+    writer.setPageEvent(new BrandedPageEvent(accent, receipt.isPaid()));
+    document.open();
+    addTitleBlock(document, receipt);
+    addCustomerAndOrderBlock(document, receipt);
+    addPaymentTable(document, receipt, accent);
+    addThankYouBlock(document);
+    document.close();
+    return out.toByteArray();
+  }
+
+  // ── Sections ──────────────────────────────────────────────────────────────
+
+  private void addTitleBlock(Document document, Receipt receipt) {
+    Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16, Color.DARK_GRAY);
+    Font metaFont = FontFactory.getFont(FontFactory.HELVETICA, 10, Color.DARK_GRAY);
+    Paragraph title = new Paragraph("Receipt", titleFont);
+    title.setSpacingBefore(4f);
+    title.setSpacingAfter(2f);
+    document.add(title);
+    Paragraph meta = new Paragraph("Receipt number: " + receipt.number() + "    |    Issued: " + moment(receipt.issuedAt()), metaFont);
+    meta.setSpacingAfter(14f);
+    document.add(meta);
+  }
+
+  private void addCustomerAndOrderBlock(Document document, Receipt receipt) {
+    PdfPTable table = twoColumn();
+    sectionHeader(table, "Customer and order");
+    row(table, "Customer", safe(receipt.customer()));
+    row(table, "Phone", safe(receipt.phone()));
+    if (receipt.email() != null) {
+      row(table, "E-mail", receipt.email());
+    }
+    row(table, "Order", receipt.orderNumber());
+    row(table, "Booked", moment(receipt.bookedAt()));
+    row(table, "Address", receipt.address());
+    if (receipt.deliveredAt() != null) {
+      row(table, "Delivered", moment(receipt.deliveredAt()) + ", by " + receipt.broughtBy() + " to " + receipt.receivedBy());
+    }
+    document.add(table);
+  }
+
+  private void addPaymentTable(Document document, Receipt receipt, Color accent) {
+    Font headerFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 10, Color.WHITE);
+    Font cellFont = FontFactory.getFont(FontFactory.HELVETICA, 10, Color.DARK_GRAY);
+    PdfPTable table = new PdfPTable(new float[]{4.5f, 1.5f, 2f, 2f});
+    table.setWidthPercentage(100);
+    table.setSpacingBefore(14f);
+    table.setSpacingAfter(10f);
+    addHeaderCell(table, "Description", headerFont, accent);
+    addHeaderCell(table, "Pieces", headerFont, accent);
+    addHeaderCell(table, "Price (BDT)", headerFont, accent);
+    addHeaderCell(table, "Amount (BDT)", headerFont, accent);
+    for (OrderItemResponse line : receipt.lines()) {
+      addBodyCell(table, line.clothingTypeName() + ", " + line.serviceCategoryName(), cellFont, Element.ALIGN_LEFT);
+      addBodyCell(table, String.valueOf(line.pieces() == null ? line.quantity() : line.pieces()), cellFont, Element.ALIGN_CENTER);
+      addBodyCell(table, format(line.unitPrice()), cellFont, Element.ALIGN_RIGHT);
+      addBodyCell(table, format(line.subtotal()), cellFont, Element.ALIGN_RIGHT);
+    }
+    summaryRow(table, "Work", format(receipt.services()), cellFont);
+    summaryRow(table, "Pickup and return", format(receipt.deliveryCharge()), cellFont);
+    optionalRow(table, "Extra trips", receipt.extraTrips(), "", cellFont);
+    optionalRow(table, "Discount", receipt.discount(), "-", cellFont);
+    optionalRow(table, "Credit", receipt.credit(), "-", cellFont);
+    totalRow(table, "TOTAL (BDT)", format(receipt.total()), accent);
+    receipt.payments().forEach(payment -> summaryRow(table, (payment.method() == PaidWith.cash ? "Cash" : "bKash " + payment.transactionId())
+        + ", " + moment(payment.collectedAt()) + ", from " + payment.paidBy()
+        + (payment.state() == PaymentState.to_check ? ", not checked yet" : ""), format(payment.amount()), cellFont));
+    optionalRow(table, "Given back", receipt.money().refunded(), "-", cellFont);
+    BigDecimal due = receipt.money().due();
+    totalRow(table, due.signum() < 0 ? "YOU GET BACK (BDT)" : "STILL DUE (BDT)", format(due.abs()), accent);
+    document.add(table);
+  }
+
+  private void addThankYouBlock(Document document) {
+    Font thanksFont = FontFactory.getFont(FontFactory.HELVETICA_OBLIQUE, 11, Color.DARK_GRAY);
+    Font fine = FontFactory.getFont(FontFactory.HELVETICA, 8, Color.GRAY);
+    Paragraph thanks = new Paragraph("Thank you for choosing " + branding.getName() + ".", thanksFont);
+    thanks.setSpacingBefore(16f);
+    thanks.setAlignment(Element.ALIGN_CENTER);
+    document.add(thanks);
+    Paragraph terms = new Paragraph("This receipt is valid without a signature. Questions: " + safe(branding.getContactEmail()), fine);
+    terms.setAlignment(Element.ALIGN_CENTER);
+    terms.setSpacingBefore(4f);
+    document.add(terms);
+  }
+
+  // ── Page event: header bar, footer bar, logo, watermark ───────────────────
+
+  private class BrandedPageEvent extends PdfPageEventHelper {
+    private final Color accent;
+    private final boolean paid;
+
+    BrandedPageEvent(Color accent, boolean paid) {
+      this.accent = accent;
+      this.paid = paid;
+    }
+
+    @Override
+    public void onEndPage(PdfWriter writer, Document document) {
+      PdfContentByte cb = writer.getDirectContent();
+      Rectangle page = document.getPageSize();
+
+      cb.saveState();
+      cb.setColorFill(accent);
+      cb.rectangle(0, page.getTop() - 70, page.getWidth(), 70);
+      cb.fill();
+      cb.restoreState();
+
+      cb.saveState();
+      cb.setColorFill(accent);
+      cb.rectangle(0, 0, page.getWidth(), 32);
+      cb.fill();
+      cb.restoreState();
+
+      Font brandFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 18, Color.WHITE);
+      Font taglineFont = FontFactory.getFont(FontFactory.HELVETICA_OBLIQUE, 9, Color.WHITE);
+      Phrase brand = new Phrase(safe(branding.getName()), brandFont);
+      com.lowagie.text.pdf.ColumnText.showTextAligned(
+          cb, Element.ALIGN_LEFT, brand,
+          document.leftMargin() + 60, page.getTop() - 35, 0);
+      if (branding.getTagline() != null && !branding.getTagline().isBlank()) {
+        com.lowagie.text.pdf.ColumnText.showTextAligned(
+            cb, Element.ALIGN_LEFT, new Phrase(branding.getTagline(), taglineFont),
+            document.leftMargin() + 60, page.getTop() - 50, 0);
+      }
+
+      drawLogo(cb, page, document);
+
+      Font footerFont = FontFactory.getFont(FontFactory.HELVETICA, 8, Color.WHITE);
+      String footer = String.join(" • ",
+          stripBlank(branding.getCompanyAddress()),
+          stripBlank(branding.getContactPhone()),
+          stripBlank(branding.getContactEmail()),
+          stripBlank(branding.getWebsite()));
+      com.lowagie.text.pdf.ColumnText.showTextAligned(
+          cb, Element.ALIGN_CENTER, new Phrase(footer, footerFont),
+          page.getWidth() / 2f, 12, 0);
+
+      if (paid) {
+        drawPaidWatermark(cb, page);
+      }
+    }
+
+    private void drawLogo(PdfContentByte cb, Rectangle page, Document document) {
+      String url = branding.getLogoUrl();
+      if (url == null || url.isBlank()) {
+        return;
+      }
+      try {
+        Image logo = Image.getInstance(new java.net.URL(url));
+        logo.scaleToFit(48, 48);
+        logo.setAbsolutePosition(
+            document.leftMargin(), page.getTop() - 60);
+        cb.addImage(logo);
+      } catch (Exception ex) {
+        log.warn("Failed to embed receipt logo from {}: {}", url, ex.getMessage());
+      }
+    }
+
+    private void drawPaidWatermark(PdfContentByte cb, Rectangle page) {
+      cb.saveState();
+      PdfGState gs = new PdfGState();
+      gs.setFillOpacity(0.18f);
+      cb.setGState(gs);
+      Font watermarkFont = FontFactory.getFont(
+          FontFactory.HELVETICA_BOLD, 120, new Color(0x2E, 0x8B, 0x57));
+      Phrase watermark = new Phrase("PAID", watermarkFont);
+      com.lowagie.text.pdf.ColumnText.showTextAligned(
+          cb, Element.ALIGN_CENTER, watermark,
+          page.getWidth() / 2f, page.getHeight() / 2f - 60, 30);
+      cb.restoreState();
+    }
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+
+  private PdfPTable twoColumn() {
+    PdfPTable table = new PdfPTable(new float[]{2f, 5f});
+    table.setWidthPercentage(100);
+    table.setSpacingBefore(6f);
+    table.setSpacingAfter(2f);
+    return table;
+  }
+
+  private void sectionHeader(PdfPTable table, String text) {
+    Font font = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 11, Color.DARK_GRAY);
+    PdfPCell cell = new PdfPCell(new Phrase(text, font));
+    cell.setColspan(2);
+    cell.setBorder(Rectangle.BOTTOM);
+    cell.setBorderColor(new Color(0xCC, 0xCC, 0xCC));
+    cell.setBorderWidthBottom(0.8f);
+    cell.setPaddingTop(8f);
+    cell.setPaddingBottom(4f);
+    table.addCell(cell);
+  }
+
+  private void row(PdfPTable table, String label, String value) {
+    Font labelFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, Color.GRAY);
+    Font valueFont = FontFactory.getFont(FontFactory.HELVETICA, 10, Color.DARK_GRAY);
+    PdfPCell labelCell = new PdfPCell(new Phrase(label, labelFont));
+    PdfPCell valueCell = new PdfPCell(new Phrase(value == null ? "—" : value, valueFont));
+    labelCell.setBorder(Rectangle.NO_BORDER);
+    valueCell.setBorder(Rectangle.NO_BORDER);
+    labelCell.setPaddingTop(3f);
+    valueCell.setPaddingTop(3f);
+    table.addCell(labelCell);
+    table.addCell(valueCell);
+  }
+
+  private void addHeaderCell(PdfPTable table, String text, Font font, Color accent) {
+    PdfPCell cell = new PdfPCell(new Phrase(text, font));
+    cell.setBackgroundColor(accent);
+    cell.setHorizontalAlignment(Element.ALIGN_CENTER);
+    cell.setPadding(6f);
+    cell.setBorderColor(accent);
+    table.addCell(cell);
+  }
+
+  private void addBodyCell(PdfPTable table, String text, Font font, int align) {
+    PdfPCell cell = new PdfPCell(new Phrase(text, font));
+    cell.setHorizontalAlignment(align);
+    cell.setPadding(5f);
+    cell.setBorderColor(new Color(0xE0, 0xE0, 0xE0));
+    table.addCell(cell);
+  }
+
+  private void summaryRow(PdfPTable table, String label, String value, Font font) {
+    PdfPCell labelCell = new PdfPCell(new Phrase(label, font));
+    labelCell.setColspan(3);
+    labelCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
+    labelCell.setPadding(5f);
+    labelCell.setBorderColor(new Color(0xE0, 0xE0, 0xE0));
+    PdfPCell valueCell = new PdfPCell(new Phrase(value, font));
+    valueCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
+    valueCell.setPadding(5f);
+    valueCell.setBorderColor(new Color(0xE0, 0xE0, 0xE0));
+    table.addCell(labelCell);
+    table.addCell(valueCell);
+  }
+
+  private void totalRow(PdfPTable table, String label, String value, Color accent) {
+    PdfPCell labelCell = new PdfPCell();
+    labelCell.setColspan(3);
+    labelCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
+    labelCell.setBackgroundColor(accent);
+    labelCell.setPadding(7f);
+    labelCell.setBorderColor(accent);
+    Font white = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 11, Color.WHITE);
+    labelCell.setPhrase(new Phrase(label, white));
+    PdfPCell valueCell = new PdfPCell(new Phrase(value, white));
+    valueCell.setBackgroundColor(accent);
+    valueCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
+    valueCell.setPadding(7f);
+    valueCell.setBorderColor(accent);
+    table.addCell(labelCell);
+    table.addCell(valueCell);
+  }
+
+  private void optionalRow(PdfPTable table, String label, BigDecimal amount, String sign, Font font) {
+    if (amount.signum() != 0) {
+      summaryRow(table, label, sign + format(amount), font);
+    }
+  }
+
+  private static String moment(Instant when) {
+    return DATE_TIME.format(when.atZone(ShopTime.ZONE));
+  }
+
+  private static Color parseColor(String hex, Color fallback) {
+    if (hex == null || hex.isBlank()) {
+      return fallback;
+    }
+    String s = hex.trim();
+    if (s.startsWith("#")) {
+      s = s.substring(1);
+    }
+    try {
+      return new Color(Integer.parseInt(s, 16));
+    } catch (NumberFormatException ex) {
+      return fallback;
+    }
+  }
+
+  private static String format(BigDecimal value) {
+    return (value == null ? BigDecimal.ZERO : value).setScale(2, java.math.RoundingMode.HALF_UP)
+        .toPlainString();
+  }
+
+  private static String safe(String value) {
+    return (value == null || value.isBlank()) ? "—" : value;
+  }
+
+  private static String stripBlank(String value) {
+    return (value == null || value.isBlank()) ? "" : value;
+  }
+}

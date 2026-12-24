@@ -4,6 +4,7 @@ import com.ironman.config.Needs;
 import com.ironman.config.Right;
 import com.ironman.dto.delivery.CountRequest;
 import com.ironman.dto.delivery.DoorStopResponse;
+import com.ironman.dto.delivery.HandoverRequest;
 import com.ironman.dto.delivery.MyDayResponse;
 import com.ironman.dto.delivery.NobodyHomeRequest;
 import com.ironman.dto.delivery.TapRequest;
@@ -61,6 +62,16 @@ public class DeliveryController {
   @PostMapping("/stops/{id}/count")
   public DoorStopResponse count(@PathVariable UUID id, @Valid @RequestBody CountRequest request) {
     return doorService.count(id, request);
+  }
+
+  @PostMapping("/stops/{id}/handover")
+  public DoorStopResponse handOver(@PathVariable UUID id, @Valid @RequestBody HandoverRequest request) {
+    return doorService.handOver(id, request);
+  }
+
+  @PostMapping("/stops/{id}/not-paid")
+  public DoorStopResponse notPaid(@PathVariable UUID id, @Valid @RequestBody TapRequest request) {
+    return doorService.notPaid(id, request);
   }
 
   /** Where the delivery man is now. */

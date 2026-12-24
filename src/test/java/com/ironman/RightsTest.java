@@ -57,6 +57,7 @@ class RightsTest extends ApiTest {
         GET /services/numbers
         GET /services/slots
         GET /tracking/{orderNumber}
+        POST /payment-webhooks/{provider}/settlements
         """);
     TABLE.put(EVERYBODY_SIGNED_IN, """
         POST /auth/send-verification
@@ -77,6 +78,7 @@ class RightsTest extends ApiTest {
         DELETE /users/me/addresses/{id}
         GET /coupons/active
         POST /orders
+        POST /orders/{id}/payments/bkash
         POST /orders/{id}/issues
         GET /orders/issues/mine
         POST /orders/{id}/review
@@ -93,6 +95,9 @@ class RightsTest extends ApiTest {
         GET /orders/{id}/tracking
         GET /orders/{id}/issues
         GET /orders/{id}/review
+        GET /orders/{id}/payments
+        GET /orders/{id}/receipt
+        POST /orders/{id}/send-receipt
         """);
     TABLE.put(Set.of(customer, delivery_man, operations_admin, accounts_admin, owner), """
         GET /orders/{id}
@@ -106,6 +111,8 @@ class RightsTest extends ApiTest {
         POST /delivery/stops/{id}/arrived
         POST /delivery/stops/{id}/nobody-home
         POST /delivery/stops/{id}/count
+        POST /delivery/stops/{id}/handover
+        POST /delivery/stops/{id}/not-paid
         POST /location/me
         """);
     TABLE.put(Set.of(shift_lead, owner), """
@@ -126,6 +133,9 @@ class RightsTest extends ApiTest {
         POST /shop/parts/{id}/check
         POST /shop/pieces/{id}/missing
         POST /shop/pieces/{id}/found
+        GET /shop/parcels
+        POST /shop/orders/{id}/hand-out
+        POST /shop/orders/{id}/take-back
         """);
     TABLE.put(Set.of(operations_admin, accounts_admin, owner), """
         GET /admin/orders/{id}/notes
@@ -157,9 +167,14 @@ class RightsTest extends ApiTest {
         POST /admin/pricing
         GET /admin/pricing/history
         PUT /admin/pricing/{id}/end
+        GET /payments
+        PUT /payments/{id}/verify
+        PUT /payments/{id}/not-found
+        POST /payments/orders/{orderId}
         """);
     TABLE.put(Set.of(owner), """
         GET /auth/admin/staff/{id}/history
+        PUT /admin/orders/{id}/pay-later
         GET /admin/coupons
         POST /admin/coupons
         PUT /admin/coupons/{id}

@@ -106,8 +106,8 @@ public class OrderSteps {
     }
   }
 
-  /** Nobody opened the door. An order that should be collected waits for a new time again. */
-  void nobodyHome(Stop visit, User who, Instant when) {
+  /** Nobody opened the door, or the parcel was not paid. An order that should be collected waits for a new time again. */
+  void missed(Stop visit, User who, Instant when) {
     if (visit.getKind() == StopKind.pickup) {
       visit.getOrder().setStatus(booked);
     }

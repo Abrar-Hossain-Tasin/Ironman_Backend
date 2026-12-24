@@ -5,15 +5,18 @@ import com.ironman.config.NotFoundException;
 import com.ironman.config.ShopTime;
 import com.ironman.dto.delivery.CountRequest;
 import com.ironman.dto.delivery.DoorStopResponse;
+import com.ironman.dto.delivery.HandoverRequest;
 import com.ironman.dto.delivery.MyDayResponse;
 import com.ironman.dto.delivery.NobodyHomeRequest;
 import com.ironman.dto.delivery.TapRequest;
+import com.ironman.dto.payment.Money;
 import com.ironman.model.AgreedHow;
 import com.ironman.model.CountKind;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderItem;
 import com.ironman.model.OrderNote;
 import com.ironman.model.OrderStatus;
+import com.ironman.model.PaidWith;
 import com.ironman.model.Piece;
 import com.ironman.model.PieceCount;
 import com.ironman.model.Stop;
@@ -58,6 +61,8 @@ public class DoorService {
   private final BookingService bookingService;
   private final CouponService couponService;
   private final OrderSteps orderSteps;
+  private final MoneyService moneyService;
+  private final PaymentService paymentService;
   private final NotificationService notificationService;
 
   /** @param wanted a later day. Empty: today, with everything that is left over */
@@ -69,9 +74,11 @@ public class DoorService {
     LocalDate day = later ? wanted : today;
     var stops = stopRepository.findOfDeliveryMan(me.getId(), later ? day : LocalDate.EPOCH, day, StopState.NOT_FINISHED,
         ShopTime.startOf(later ? day.plusDays(1) : today));
+    var money = moneyService.of(stops.stream().map(Stop::getOrder).toList());
     return new MyDayResponse(day,
-        stops.stream().filter(DoorService::hasSomethingToDo).map(this::shown).toList(),
-        orderRepository.findCollectedBy(me.getId(), OrderStatus.picked_up).stream().map(MyDayResponse.Bag::from).toList());
+        stops.stream().filter(DoorService::hasSomethingToDo).map(stop -> shown(stop, money.get(stop.getOrder().getId()))).toList(),
+        orderRepository.findCollectedBy(me.getId(), OrderStatus.picked_up).stream().map(MyDayResponse.Bag::from).toList(),
+        orderRepository.findParcelsToBringBack(me.getId()).stream().map(MyDayResponse.Parcel::from).toList());
   }
 
   @Transactional(readOnly = true)
@@ -140,7 +147,7 @@ public class DoorService {
     stop.setShopAtFault(wasOutsideTheWindow(stop, when));
     finish(stop, when, request.latitude(), request.longitude());
     LaundryOrder order = stop.getOrder();
-    orderSteps.nobodyHome(stop, stop.getDeliveryMan(), when);
+    orderSteps.missed(stop, stop.getDeliveryMan(), when);
 
     boolean pickup = stop.getKind() == StopKind.pickup;
     notificationService.notifyUser(order.getCustomer(), "Nobody was home",
@@ -221,6 +228,81 @@ public class DoorService {
     return shown(stop);
   }
 
+  /** The parcel is given only for the whole amount, or if the owner allowed to pay later. Every taka is saved at once, with both names. */
+  @Transactional
+  public DoorStopResponse handOver(UUID id, HandoverRequest request) {
+    Stop stop = lockMine(id);
+    if (!phoneActions.isNew(request.tap(), "handover", stop)) {
+      return shown(stop);
+    }
+    if (isOpen(stop).getKind() != StopKind.delivery) {
+      throw new BadRequestException("Here clothes are collected. Nothing is handed over.");
+    }
+    LaundryOrder order = stop.getOrder();
+    BigDecimal due = moneyService.of(order).dueNow().max(BigDecimal.ZERO);
+    if (due.compareTo(request.due()) != 0) {
+      throw new BadRequestException("The amount is " + MoneyService.text(due) + " now. Please load the page again and tell the customer.");
+    }
+    BigDecimal cash = orZero(request.cash());
+    BigDecimal bkash = orZero(request.bkash());
+    BigDecimal rest = due.subtract(cash).subtract(bkash);
+    if (rest.signum() < 0) {
+      throw new BadRequestException("Only " + MoneyService.text(due) + " are due.");
+    }
+    if (rest.signum() > 0 && !order.isPayLater()) {
+      throw new BadRequestException(MoneyService.text(rest) + " are still due. The parcel is given only for the whole amount.");
+    }
+    if (isEmpty(request.transactionId()) != (bkash.signum() == 0)) {
+      throw new BadRequestException("bKash needs its transaction number, and cash has none.");
+    }
+    User me = stop.getDeliveryMan();
+    String receiver = request.receivedBy().trim();
+    Instant when = notBefore(stop.getArrivedAt() == null ? stop.getOnTheWayAt() : stop.getArrivedAt(), request.tap().when());
+    paymentService.takenAtTheDoor(stop, PaidWith.cash, cash, null, receiver, when);
+    paymentService.takenAtTheDoor(stop, PaidWith.bkash, bkash, request.transactionId(), receiver, when);
+    if (stop.getArrivedAt() == null) {
+      stop.setArrivedAt(when);
+    }
+    stop.setState(StopState.done);
+    stop.setReceivedByName(receiver);
+    finish(stop, when, request.latitude(), request.longitude());
+    orderSteps.to(order, OrderStatus.delivered, me, when, null);
+
+    String paid = (cash.signum() > 0 ? " " + MoneyService.text(cash) + " paid in cash." : "")
+        + (bkash.signum() > 0 ? " " + MoneyService.text(bkash) + " with bKash, we look up the number." : "")
+        + (rest.signum() > 0 ? " " + MoneyService.text(rest) + " are still due." : "");
+    notificationService.notifyUser(order.getCustomer(), "Delivered: " + order.getOrderNumber(),
+        me.getFullName() + " gave the parcel to " + receiver + "." + paid + " Your receipt is on the page of the order.", "order_status", order.getId());
+    return shown(stop);
+  }
+
+  /** The customer cannot pay the whole amount. The parcel goes back to the shop, and the customer chooses a new time. */
+  @Transactional
+  public DoorStopResponse notPaid(UUID id, TapRequest request) {
+    Stop stop = lockMine(id);
+    if (!phoneActions.isNew(request.tap(), "not_paid", stop)) {
+      return shown(stop);
+    }
+    LaundryOrder order = isOpen(stop).getOrder();
+    BigDecimal due = moneyService.of(order).dueNow();
+    if (stop.getKind() != StopKind.delivery || due.signum() <= 0) {
+      throw new BadRequestException("Nothing has to be paid here.");
+    }
+    Instant when = notBefore(stop.getArrivedAt() == null ? stop.getOnTheWayAt() : stop.getArrivedAt(), request.tap().when());
+    if (stop.getArrivedAt() == null) {
+      stop.setArrivedAt(when);
+    }
+    stop.setState(StopState.not_paid);
+    finish(stop, when, null, null);
+    orderSteps.missed(stop, stop.getDeliveryMan(), when);
+    notificationService.notifyUser(order.getCustomer(), "Your parcel goes back to the shop: " + order.getOrderNumber(),
+        MoneyService.text(due) + " have to be paid first, in cash or with bKash. Please choose a new time"
+            + (order.nextTripCost(StopKind.delivery).signum() == 0 ? ", it is free." : "."), "order_status", order.getId());
+    notificationService.notifyAdmins("Not paid: " + order.getOrderNumber(),
+        MoneyService.text(due) + " were not there. " + stop.getDeliveryMan().getFullName() + " brings the parcel back to the shop.", "order_status", order.getId());
+    return shown(stop);
+  }
+
   // ── Small steps ──────────────────────────────────────────────────────────────
 
   private Map<OrderItem, Integer> countedLines(LaundryOrder order, CountRequest request) {
@@ -290,9 +372,13 @@ public class DoorService {
   }
 
   private DoorStopResponse shown(Stop stop) {
+    return shown(stop, moneyService.of(stop.getOrder()));
+  }
+
+  private DoorStopResponse shown(Stop stop, Money money) {
     UUID order = stop.getOrder().getId();
     return DoorStopResponse.from(stop, noteRepository.findByOrderIdOrderByCreatedAtDesc(order).stream().map(OrderNote::getBody).toList(),
-        couponService.ofOrder(stop.getOrder()).map(DoorStopResponse.Coupon::from).orElse(null));
+        couponService.ofOrder(stop.getOrder()).map(DoorStopResponse.Coupon::from).orElse(null), money);
   }
 
   private static Instant notBefore(Instant earliest, Instant when) {
@@ -301,6 +387,10 @@ public class DoorService {
 
   private static Instant earlier(Instant one, Instant other) {
     return one.isBefore(other) ? one : other;
+  }
+
+  private static BigDecimal orZero(BigDecimal amount) {
+    return amount == null ? BigDecimal.ZERO : amount;
   }
 
   private static boolean isEmpty(String text) {

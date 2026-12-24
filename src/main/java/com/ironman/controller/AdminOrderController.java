@@ -7,7 +7,9 @@ import com.ironman.dto.order.ExtraPiecesResponse;
 import com.ironman.dto.order.OrderNoteRequest;
 import com.ironman.dto.order.OrderNoteResponse;
 import com.ironman.dto.order.OrderResponse;
+import com.ironman.dto.payment.PayLaterRequest;
 import com.ironman.service.OrderService;
+import com.ironman.service.PaymentService;
 import com.ironman.service.PieceService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -16,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminOrderController {
   private final OrderService orderService;
   private final PieceService pieceService;
+  private final PaymentService paymentService;
 
   @Needs(Right.SEE_ALL_ORDERS)
   @GetMapping("/{id}/notes")
@@ -51,5 +55,11 @@ public class AdminOrderController {
   @PostMapping("/{id}/extra-pieces")
   public OrderResponse answerExtraPieces(@PathVariable UUID id, @Valid @RequestBody ExtraPiecesRequest request) {
     return pieceService.answerExtras(id, request);
+  }
+
+  @Needs(Right.PAY_LATER)
+  @PutMapping("/{id}/pay-later")
+  public OrderResponse payLater(@PathVariable UUID id, @Valid @RequestBody PayLaterRequest request) {
+    return paymentService.allowPayLater(id, request);
   }
 }
