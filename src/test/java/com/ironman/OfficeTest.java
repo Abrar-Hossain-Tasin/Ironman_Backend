@@ -79,7 +79,8 @@ class OfficeTest extends ApiTest {
   void onlyTheOwnerDecidesAboutAdmins() {
     var operations = shop().operations();
     var owner = shop().owner();
-    Object[] admin = {"fullName", "Second Admin", "phone", newPhone(), "password", PASSWORD, "role", "accounts_admin"};
+    Object[] admin = {"fullName", "Second Admin", "phone", newPhone(), "password", PASSWORD, "role", "accounts_admin",
+        "ownPassword", PASSWORD};
     operations.api().post("/auth/admin/create-staff", admin).refused(403);
     UUID id = owner.api().post("/auth/admin/create-staff", admin).ok().id();
     var ironer = staff(UserRole.ironer);
@@ -96,6 +97,48 @@ class OfficeTest extends ApiTest {
     owner.api().put("/auth/admin/staff/" + owner.id() + "/deactivate", "reason", "x").refused(400);
     owner.api().put("/auth/admin/staff/" + owner.id(), "fullName", owner.name(), "phone", owner.phone(), "email", owner.email(),
         "role", "ironer", "active", true, "reason", "x").refused(400);
+  }
+
+  @Test
+  void anOwnersPhoneThatLiesAboutMakesNoAdmin() {
+    var owner = staff(UserRole.owner);
+    var ironer = staff(UserRole.ironer);
+    var other = staff(UserRole.accounts_admin);
+    for (String typed : new String[] {null, "Wrong-pass-1"}) {
+      owner.api().post("/auth/admin/create-staff", "fullName", "Thief", "phone", newPhone(), "password", PASSWORD, "role", "owner",
+          "ownPassword", typed).refused(400);
+      owner.api().put("/auth/admin/staff/" + ironer.id(), "fullName", ironer.name(), "phone", ironer.phone(), "role", "owner",
+          "active", true, "reason", "x", "ownPassword", typed).refused(400);
+      owner.api().put("/auth/admin/staff/" + owner.id(), "fullName", owner.name(), "phone", newPhone(), "role", "owner",
+          "active", true, "reason", "x", "ownPassword", typed).refused(400);
+      owner.api().put("/auth/admin/staff/" + other.id() + "/reset-password", "newPassword", "Thiefs-pass-1", "reason", "x",
+          "ownPassword", typed).refused(400);
+    }
+    owner.api().put("/auth/admin/staff/" + ironer.id(), "fullName", ironer.name(), "phone", ironer.phone(), "role", "operations_admin",
+        "active", true, "reason", "New work", "ownPassword", PASSWORD).ok();
+    owner.api().put("/auth/admin/staff/" + other.id() + "/reset-password", "newPassword", "Other-pass-1", "reason", "Forgot it",
+        "ownPassword", PASSWORD).ok();
+    owner.api().put("/auth/admin/staff/" + other.id() + "/deactivate", "reason", "Left").ok(); // stopping somebody is quick
+    owner.api().put("/auth/admin/staff/" + other.id() + "/activate", "reason", "Came back").refused(400);
+    owner.api().put("/auth/admin/staff/" + other.id() + "/activate", "reason", "Came back", "ownPassword", PASSWORD).ok();
+  }
+
+  @Test
+  void theOwnerReadsWhoChangedAnAccountAndWhereItWasSignedIn() {
+    var ironer = staff(UserRole.ironer);
+    var operations = shop().operations();
+    operations.api().put("/auth/admin/staff/" + ironer.id(), "fullName", ironer.name(), "phone", ironer.phone(), "email", ironer.email(),
+        "role", "packer", "active", true, "reason", "Better at packing").ok();
+    operations.api().put("/auth/admin/staff/" + ironer.id() + "/deactivate", "reason", "Left the shop").ok();
+
+    var history = shop().owner().api().get("/auth/admin/staff/" + ironer.id() + "/history").ok();
+    assertThat(history.<List<String>>read("$.changes[*].what")).containsExactly("active", "role");
+    assertThat(history.<List<String>>read("$.changes[*].changedBy")).containsOnly(operations.name());
+    assertThat(history.<List<String>>read("$.changes[*].reason")).containsExactly("Left the shop", "Better at packing");
+    assertThat(history.text("$.changes[1].oldValue")).isEqualTo("ironer");
+    assertThat(history.<List<String>>read("$.signIns[*].endReason")).containsExactly("switched_off");
+    assertThat(history.text("$.signIns[0].lastUsedAt")).isNotNull();
+    shop().owner().api().get("/auth/admin/staff/" + customer().id() + "/history").refused(404);
   }
 
   @Test

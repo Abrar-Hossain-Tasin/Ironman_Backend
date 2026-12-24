@@ -17,6 +17,7 @@ import com.ironman.dto.auth.UpdateStaffRequest;
 import com.ironman.dto.auth.VerifyEmailRequest;
 import com.ironman.dto.common.ApiMessage;
 import com.ironman.dto.common.ReasonRequest;
+import com.ironman.dto.user.AccountHistoryResponse;
 import com.ironman.dto.user.UserSummary;
 import com.ironman.service.AuthService;
 import com.ironman.service.SessionService;
@@ -136,7 +137,7 @@ public class AuthController {
   @PutMapping("/admin/staff/{id}/activate")
   @Needs(Right.STAFF_ACCOUNTS)
   public UserSummary activateStaff(@PathVariable UUID id, @Valid @RequestBody ReasonRequest request) {
-    return staffService.setActive(id, true, request.reason());
+    return staffService.setActive(id, true, request);
   }
 
   /**
@@ -146,7 +147,13 @@ public class AuthController {
   @PutMapping("/admin/staff/{id}/deactivate")
   @Needs(Right.STAFF_ACCOUNTS)
   public UserSummary deactivateStaff(@PathVariable UUID id, @Valid @RequestBody ReasonRequest request) {
-    return staffService.setActive(id, false, request.reason());
+    return staffService.setActive(id, false, request);
+  }
+
+  @GetMapping("/admin/staff/{id}/history")
+  @Needs(Right.ACCOUNT_HISTORY)
+  public AccountHistoryResponse staffHistory(@PathVariable UUID id) {
+    return staffService.history(id);
   }
 
   @PutMapping("/admin/staff/{id}/reset-password")

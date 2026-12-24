@@ -41,8 +41,10 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
   @Override
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
-    boolean tracking = request.getRequestURI().startsWith(TRACKING);
-    String path = tracking ? TRACKING : request.getRequestURI();
+    // Not getRequestURI: there "login" could be written "%6Cogin", and would not be counted.
+    String address = request.getServletPath();
+    boolean tracking = address.startsWith(TRACKING);
+    String path = tracking ? TRACKING : address;
     Integer limit = LIMITS.get(path);
     if (limit == null || !(tracking ? "GET" : "POST").equalsIgnoreCase(request.getMethod())) {
       chain.doFilter(request, response);

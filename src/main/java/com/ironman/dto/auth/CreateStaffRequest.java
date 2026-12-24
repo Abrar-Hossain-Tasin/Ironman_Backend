@@ -13,5 +13,7 @@ public record CreateStaffRequest(
     String phone,
     @NewPassword String password,
     @NotNull UserRole role,
-    String reason
+    String reason,
+    /** Of the person who does it, only needed for the account of an admin. */
+    String ownPassword
 ) {}

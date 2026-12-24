@@ -54,6 +54,8 @@ public enum Right {
   /** Never for an admin: that needs {@link #ADMIN_ACCOUNTS} as well. */
   STAFF_ACCOUNTS(operations_admin, owner),
   ADMIN_ACCOUNTS(owner),
+  /** Who changed an account, when and why, and where the person was signed in. */
+  ACCOUNT_HISTORY(owner),
   PRICES(accounts_admin, owner),
   CHECK_PAYMENTS(accounts_admin, owner),
   REFUNDS(accounts_admin, owner),

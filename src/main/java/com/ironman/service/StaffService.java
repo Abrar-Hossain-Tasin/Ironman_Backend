@@ -6,10 +6,13 @@ import com.ironman.config.Right;
 import com.ironman.dto.auth.CreateStaffRequest;
 import com.ironman.dto.auth.ResetStaffPasswordRequest;
 import com.ironman.dto.auth.UpdateStaffRequest;
+import com.ironman.dto.common.ReasonRequest;
+import com.ironman.dto.user.AccountHistoryResponse;
 import com.ironman.dto.user.UserSummary;
 import com.ironman.model.User;
 import com.ironman.model.UserRole;
 import com.ironman.repository.UserRepository;
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +36,7 @@ public class StaffService {
   @Transactional
   public UserSummary create(CreateStaffRequest request) {
     requireMayManage(request.role());
+    requireOwnPassword(request.ownPassword(), request.role());
     var user = new User();
     Contact contact = checkedContact(user, request.role(), request.phone(), request.email());
     user.setCreatedBy(principalService.currentUser().getId());
@@ -54,6 +58,7 @@ public class StaffService {
   public UserSummary update(UUID id, UpdateStaffRequest request) {
     User user = staffAccount(id);
     requireMayManage(request.role());
+    requireOwnPassword(request.ownPassword(), user.getRole(), request.role());
     if (isMyself(user) && request.role() != user.getRole()) {
       throw new BadRequestException("Nobody changes the own role. Ask the owner.");
     }
@@ -76,9 +81,12 @@ public class StaffService {
 
   /** Switching off ends every sign-in at once. The account and its history stay. */
   @Transactional
-  public UserSummary setActive(UUID id, boolean active, String reason) {
+  public UserSummary setActive(UUID id, boolean active, ReasonRequest request) {
     User user = staffAccount(id);
-    switchTo(user, active, reason);
+    if (active) {
+      requireOwnPassword(request.ownPassword(), user.getRole());
+    }
+    switchTo(user, active, request.reason());
     return UserSummary.from(user);
   }
 
@@ -89,10 +97,18 @@ public class StaffService {
     if (user.getRole() == UserRole.washer) {
       throw new BadRequestException("A washer has no screen and needs no password.");
     }
+    requireOwnPassword(request.ownPassword(), user.getRole());
     user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
     sessionService.endAll(id, "password_changed");
     historyService.accountChanged(id, "password", null, null, request.reason());
     emailService.sendPasswordChanged(user.getEmail(), user.getFullName());
+  }
+
+  /** Who changed the account, and where the person was signed in. */
+  @Transactional(readOnly = true)
+  public AccountHistoryResponse history(UUID id) {
+    staffAccount(id);
+    return new AccountHistoryResponse(sessionService.lastOnes(id), historyService.ofAccount(id));
   }
 
   private void switchTo(User user, boolean active, String reason) {
@@ -123,6 +139,13 @@ public class StaffService {
     }
     if (role.isAdmin() && !Right.ADMIN_ACCOUNTS.allows(principalService.currentUser().getRole())) {
       throw new AccessDeniedException("Only the owner may make or change an admin.");
+    }
+  }
+
+  /** An owner's phone that lies about is not enough to make one more owner, or to take over an admin's account. */
+  private void requireOwnPassword(String typed, UserRole... roles) {
+    if (Arrays.stream(roles).anyMatch(UserRole::isAdmin)) {
+      authService.requirePassword(principalService.currentUser(), typed, "Please type your own password. An admin's account needs it.");
     }
   }
 

@@ -168,6 +168,7 @@ class RightsTest extends ApiTest {
         PUT /admin/refunds/{id}/fail
         """);
     TABLE.put(Set.of(owner), """
+        GET /auth/admin/staff/{id}/history
         GET /admin/coupons
         POST /admin/coupons
         PUT /admin/coupons/{id}

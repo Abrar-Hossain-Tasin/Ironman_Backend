@@ -5,5 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 
 public record ResetStaffPasswordRequest(
     @NotBlank @NewPassword String newPassword,
-    @NotBlank String reason
+    @NotBlank String reason,
+    /** Of the person who does it, only needed for the account of an admin. */
+    String ownPassword
 ) {}

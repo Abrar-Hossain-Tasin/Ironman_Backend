@@ -21,17 +21,14 @@ public class CsrfProtectionFilter extends OncePerRequestFilter {
     String method = request.getMethod();
     if (SAFE_METHODS.contains(method.toUpperCase())) return true;
 
-    String path = normalizedPath(request);
-    return !path.startsWith("/api/v1/")
-        || path.equals("/api/v1/auth/csrf")
-        || path.equals("/api/v1/payment-webhooks")
-        || path.startsWith("/api/v1/payment-webhooks/");
+    String path = request.getServletPath(); // as the controllers see it, with no letters written as %61
+    return path.equals("/api/v1/auth/csrf") || path.startsWith("/api/v1/payment-webhooks/");
   }
 
   @Override
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws ServletException, IOException {
-    String path = normalizedPath(request);
+    String path = request.getServletPath();
     boolean hasCookieAuth = hasCookie(request, AuthCookieService.ACCESS_COOKIE)
         || hasCookie(request, AuthCookieService.REFRESH_COOKIE);
     boolean authStateEndpoint = path.startsWith("/api/v1/auth/");
@@ -50,15 +47,6 @@ public class CsrfProtectionFilter extends OncePerRequestFilter {
     }
 
     filterChain.doFilter(request, response);
-  }
-
-  private String normalizedPath(HttpServletRequest request) {
-    String path = request.getRequestURI();
-    String contextPath = request.getContextPath();
-    if (contextPath != null && !contextPath.isBlank() && path.startsWith(contextPath)) {
-      return path.substring(contextPath.length());
-    }
-    return path;
   }
 
   private boolean hasBearerToken(HttpServletRequest request) {

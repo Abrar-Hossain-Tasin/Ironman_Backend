@@ -15,5 +15,7 @@ public record UpdateStaffRequest(
     String phone,
     @NotNull UserRole role,
     boolean active,
-    @NotBlank String reason
+    @NotBlank String reason,
+    /** Of the person who does it, only needed for the account of an admin. */
+    String ownPassword
 ) {}

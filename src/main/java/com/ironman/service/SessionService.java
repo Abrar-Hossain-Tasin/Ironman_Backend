@@ -3,6 +3,7 @@ package com.ironman.service;
 import com.ironman.config.JwtService;
 import com.ironman.config.UnauthorizedException;
 import com.ironman.dto.auth.AuthResponse;
+import com.ironman.dto.user.AccountHistoryResponse;
 import com.ironman.dto.user.UserSummary;
 import com.ironman.model.User;
 import com.ironman.model.UserSession;
@@ -116,6 +117,15 @@ public class SessionService {
   @Transactional(readOnly = true)
   public List<UserSession> open(UUID user) {
     return sessions.findOpen(user, Instant.now());
+  }
+
+  /** Also those that have ended. */
+  @Transactional(readOnly = true)
+  public List<AccountHistoryResponse.SignIn> lastOnes(UUID user) {
+    return sessions.findTop20ByUserIdOrderByLastUsedAtDesc(user).stream()
+        .map(session -> new AccountHistoryResponse.SignIn(session.getDevice(), session.getStartedAt(), session.getLastUsedAt(),
+            session.getEndedAt(), session.getEndReason()))
+        .toList();
   }
 
   private AuthResponse tokens(UserSession session, String token) {

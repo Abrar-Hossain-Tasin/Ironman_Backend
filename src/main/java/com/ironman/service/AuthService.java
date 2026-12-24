@@ -19,6 +19,7 @@ import com.ironman.model.UserRole;
 import com.ironman.repository.UserRepository;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -54,30 +55,45 @@ public class AuthService {
     this.smsService = smsService;
     this.branding = branding;
     this.showCodes = showCodes;
-    this.nobodysPassword = passwordEncoder.encode("nobody");
+    this.nobodysPassword = passwordEncoder.encode(UUID.randomUUID().toString());
   }
 
   public AuthResponse login(LoginRequest request, String device) {
     User user = userRepository.findByLogin(request.login())
         .filter(found -> found.getPasswordHash() != null)
         .orElse(null);
-    // Counted for the account, wherever the tries come from. Somebody who is signed in stays signed in.
-    String account = user == null ? request.login().trim().toLowerCase(Locale.ROOT) : user.getId().toString();
+    boolean right = user == null
+        ? isRight(request.login().trim().toLowerCase(Locale.ROOT), request.password(), nobodysPassword)
+        : isRight(user.getId().toString(), request.password(), user.getPasswordHash());
+    if (!right) {
+      throw new UnauthorizedException("Wrong phone number, e-mail address or password.");
+    }
+    if (!user.isActive()) {
+      throw new UnauthorizedException("This account is switched off. Please call the shop.");
+    }
+    return sessionService.start(user, device);
+  }
+
+  /** For changes that need the password once more. On a phone that lies about it cannot be guessed either. */
+  void requirePassword(User user, String typed, String otherwise) {
+    if (typed == null || !isRight(user.getId().toString(), typed, user.getPasswordHash())) {
+      throw new BadRequestException(otherwise);
+    }
+  }
+
+  /** Counted for the account, wherever the tries come from. Somebody who is signed in stays signed in. */
+  private boolean isRight(String account, String typed, String hash) {
     Duration wait = wrongPasswords.waitTime(account, WRONG_PASSWORDS);
     if (!wait.isZero()) {
       throw new TooManyRequestsException("Too many wrong passwords. Please wait "
           + Math.max(1, wait.toMinutes()) + " minutes, or choose a new password.", wait);
     }
-    boolean right = passwordEncoder.matches(request.password(), user == null ? nobodysPassword : user.getPasswordHash());
-    if (user == null || !right) {
+    if (!passwordEncoder.matches(typed, hash)) {
       wrongPasswords.add(account);
-      throw new UnauthorizedException("Wrong phone number, e-mail address or password.");
+      return false;
     }
     wrongPasswords.forget(account);
-    if (!user.isActive()) {
-      throw new UnauthorizedException("This account is switched off. Please call the shop.");
-    }
-    return sessionService.start(user, device);
+    return true;
   }
 
   // ── Phone number: signing up, or changing the own number ─────────────────
@@ -159,7 +175,9 @@ public class AuthService {
         .filter(found -> found.isActive() && found.getPasswordHash() != null)
         .filter(found -> byPhone ? found.isPhoneVerified() : found.isEmailVerified())
         .orElse(null);
-    if (user != null) {
+    if (user == null) {
+      passwordEncoder.encode("nobody"); // takes as long as a code, so the time does not tell it either
+    } else {
       try {
         code = authCodeService.issue(login, AuthCodePurpose.password_reset, user.getId());
         if (byPhone) {

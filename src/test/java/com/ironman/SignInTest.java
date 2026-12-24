@@ -9,6 +9,8 @@ import com.ironman.model.User;
 import com.ironman.model.UserRole;
 import com.ironman.repository.AuthCodeRepository;
 import com.ironman.service.AuthCodeService;
+import java.net.URI;
+import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.util.List;
 import java.util.stream.IntStream;
@@ -110,6 +112,32 @@ class SignInTest extends ApiTest {
     String code = resetCode(customer.phone());
     visitor().post("/auth/reset-password", "login", customer.phone(), "code", code, "newPassword", "New-pass-22").ok();
     signedIn(customer.phone(), "New-pass-22");
+  }
+
+  @Test
+  void onAPhoneThatIsSignedInThePasswordCannotBeGuessedEither() {
+    var customer = customer();
+    for (int i = 0; i < 5; i++) {
+      customer.api().put("/users/me/password", "currentPassword", "guess-" + i, "newPassword", "New-pass-22").refused(400);
+      customer.api().put("/users/me", "fullName", "x", "phone", newPhone(), "phoneCode", "123456", "currentPassword", "guess-" + i)
+          .refused(400);
+    }
+    customer.api().put("/users/me/password", "currentPassword", PASSWORD, "newPassword", "New-pass-22").refused(429);
+    customer.api().get("/users/me").ok();
+  }
+
+  @Test
+  void anAddressInAnotherSpellingIsCheckedTheSameWay() {
+    var stranger = visitor();
+    for (int i = 0; i < 10; i++) {
+      stranger.post("/auth/%6Cogin", "login", newPhone(), "password", PASSWORD).refused(401); // %6C is an l
+    }
+    stranger.post("/auth/%6Cogin", "login", newPhone(), "password", PASSWORD).refused(429);
+
+    var api = customer().api();
+    var plain = api.request("/users/me/sessions").DELETE().build(); // without the security token
+    var other = URI.create(plain.uri().toString().replace("/api/", "/%61pi/"));
+    api.send(HttpRequest.newBuilder(plain, (name, value) -> true).uri(other)).refused(403);
   }
 
   @Test

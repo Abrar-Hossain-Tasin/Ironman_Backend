@@ -25,6 +25,9 @@ public interface UserSessionRepository extends JpaRepository<UserSession, UUID> 
       + "order by s.lastUsedAt desc")
   List<UserSession> findOpen(@Param("user") UUID user, @Param("now") Instant now);
 
+  /** Also those that have ended. They are kept for a month. */
+  List<UserSession> findTop20ByUserIdOrderByLastUsedAtDesc(UUID user);
+
   /** Ends the open sign-ins of a person, all but one. */
   @Modifying(flushAutomatically = true)
   @Query("update UserSession s set s.endedAt = :now, s.endReason = :reason "

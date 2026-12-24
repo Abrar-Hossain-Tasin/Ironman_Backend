@@ -49,12 +49,12 @@ public class UserService {
     String email = AuthService.cleanEmail(request.email());
     boolean newPhone = !Objects.equals(phone, me.getPhone());
     boolean newEmail = !Objects.equals(email, me.getEmail());
-    if ((newPhone || newEmail) && (request.currentPassword() == null
-        || !passwordEncoder.matches(request.currentPassword(), me.getPasswordHash()))) {
-      throw new BadRequestException("Please type your password to change your phone number or e-mail address.");
-    }
     if (newPhone && phone == null) {
       throw new BadRequestException("The phone number cannot be empty.");
+    }
+    if (newPhone || newEmail) {
+      authService.requirePassword(me, request.currentPassword(),
+          "Please type your password to change your phone number or e-mail address.");
     }
     User changed = newPhone
         ? authCodeService.ifRight(phone, AuthCodePurpose.phone_verification,
@@ -132,9 +132,7 @@ public class UserService {
   @Transactional
   public void changePassword(ChangePasswordRequest request) {
     User user = userRepository.findById(principalService.currentUser().getId()).orElseThrow();
-    if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
-      throw new BadRequestException("Current password is incorrect");
-    }
+    authService.requirePassword(user, request.currentPassword(), "Current password is incorrect");
     if (passwordEncoder.matches(request.newPassword(), user.getPasswordHash())) {
       throw new BadRequestException("New password must be different from current password");
     }

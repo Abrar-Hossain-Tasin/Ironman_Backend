@@ -1,8 +1,14 @@
 package com.ironman.service;
 
+import com.ironman.dto.user.AccountHistoryResponse;
 import com.ironman.model.ChangeLogEntry;
 import com.ironman.model.User;
 import com.ironman.repository.ChangeLogRepository;
+import com.ironman.repository.UserRepository;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -14,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class HistoryService {
   private final ChangeLogRepository changes;
+  private final UserRepository userRepository;
   private final PrincipalService principalService;
 
   /**
@@ -35,5 +42,18 @@ public class HistoryService {
     entry.setNewValue(newValue == null ? null : newValue.toString());
     entry.setReason(reason);
     changes.save(entry);
+  }
+
+  /** The newest first, with the names of today. */
+  @Transactional(readOnly = true)
+  public List<AccountHistoryResponse.Change> ofAccount(UUID account) {
+    var entries = changes.findTop50BySubjectAndSubjectIdOrderByIdDesc("account", account.toString());
+    Map<UUID, String> names = new HashMap<>();
+    userRepository.findAllById(entries.stream().map(ChangeLogEntry::getChangedBy).filter(Objects::nonNull).distinct().toList())
+        .forEach(user -> names.put(user.getId(), user.getFullName()));
+    return entries.stream()
+        .map(entry -> new AccountHistoryResponse.Change(entry.getChangedAt(), names.getOrDefault(entry.getChangedBy(), "The system"),
+            entry.getWhat(), entry.getOldValue(), entry.getNewValue(), entry.getReason()))
+        .toList();
   }
 }
