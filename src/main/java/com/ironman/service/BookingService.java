@@ -188,6 +188,10 @@ public class BookingService {
     }
     if (askTheUsualMan) {
       stopService.offerToUsualMan(visit);
+      User now = visit.getDeliveryMan();
+      if (before != null && (now == null || !now.getId().equals(before.getId()))) {
+        historyService.orderChanged(order.getId(), "stop", visit.getId(), "delivery_man", before.getFullName(), now == null ? null : now.getFullName(), why);
+      }
     }
     stopService.showInOrder(visit, null);
     stopService.tellAboutMovedVisit(visit, before, timeBefore);

@@ -3,9 +3,11 @@ package com.ironman.support;
 import com.ironman.config.BrandingProperties;
 import com.ironman.service.EmailService;
 import com.ironman.service.EmailTemplateService;
+import com.ironman.service.PushService;
 import com.ironman.service.SmsService;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Pattern;
@@ -26,10 +28,15 @@ public class Outbox {
   private final List<Mail> mails = new CopyOnWriteArrayList<>();
   private final List<Sms> messages = new CopyOnWriteArrayList<>();
   private final Set<String> broken = ConcurrentHashMap.newKeySet();
+  private final List<AppMessage> inTheApp = new CopyOnWriteArrayList<>();
+  private final Set<UUID> haveTheApp = ConcurrentHashMap.newKeySet();
+  private final Set<UUID> gone = ConcurrentHashMap.newKeySet();
 
   public record Mail(String to, String subject, String body, byte[] attachment) {}
 
   public record Sms(String to, String text) {}
+
+  public record AppMessage(UUID person, String title, String body, UUID order) {}
 
   @Bean
   @Primary
@@ -54,6 +61,46 @@ public class Outbox {
         messages.add(new Sms(phone, message));
       }
     };
+  }
+
+  /** Like without Firebase, only a few people of one test have the app. */
+  @Bean
+  @Primary
+  PushService appMessagesAreKept() {
+    return new PushService() {
+      @Override
+      public boolean works() {
+        return false;
+      }
+
+      @Override
+      public boolean reaches(UUID person) {
+        return haveTheApp.contains(person);
+      }
+
+      @Override
+      public void send(UUID person, String title, String body, UUID order) {
+        if (gone.remove(person)) {
+          haveTheApp.remove(person);
+          throw new NoPhoneException();
+        }
+        inTheApp.add(new AppMessage(person, title, body, order));
+      }
+    };
+  }
+
+  /** This person signs in with the app and allows messages. */
+  public void hasTheApp(UUID person) {
+    haveTheApp.add(person);
+  }
+
+  /** The app was deleted, and we do not know it yet. */
+  public void deletesTheApp(UUID person) {
+    gone.add(person);
+  }
+
+  public List<AppMessage> inTheAppOf(UUID person) {
+    return inTheApp.stream().filter(message -> message.person().equals(person)).toList();
   }
 
   @Bean

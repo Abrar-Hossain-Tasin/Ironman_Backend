@@ -18,7 +18,12 @@ public class NoOpPushService implements PushService {
   }
 
   @Override
+  public boolean reaches(UUID person) {
+    return false;
+  }
+
+  @Override
   public void send(UUID person, String title, String body, UUID order) {
-    log.info("App message not sent, there is no app yet ({} characters)", body.length());
+    log.info("App message not sent, Firebase is not switched on ({} characters)", body.length());
   }
 }

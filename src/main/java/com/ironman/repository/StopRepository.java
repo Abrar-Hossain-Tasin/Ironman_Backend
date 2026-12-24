@@ -63,6 +63,8 @@ public interface StopRepository extends JpaRepository<Stop, UUID> {
   @Query("select s.id from Stop s where s.deliveryMan.id = ?1 and s.state = ?2 order by s.order.id")
   List<UUID> findIdsByDeliveryManIdAndState(UUID deliveryMan, StopState state);
 
+  long countByDeliveryManIdAndStateInAndDayLessThanEqual(UUID deliveryMan, Collection<StopState> states, LocalDate day);
+
   @Query("select distinct s.order.id from Stop s where s.id in ?1 order by s.order.id")
   List<UUID> findOrdersOf(Collection<UUID> stops);
 

@@ -15,6 +15,7 @@ import com.ironman.model.UserRole;
 import com.ironman.repository.NotificationRepository;
 import com.ironman.repository.OutboxMessageRepository;
 import com.ironman.repository.UserRepository;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +34,7 @@ public class NotificationService {
   private final PrincipalService principalService;
   private final BrandingProperties branding;
   private final ApplicationEventPublisher events;
+  private final PushService pushService;
 
   /**
    * Saved together with the change that it tells about. {@link MessageSender} sends it afterwards.
@@ -50,6 +52,17 @@ public class NotificationService {
     notification.setReferenceId(order == null ? null : order.getId());
     notificationRepository.save(notification);
 
+    write(user, kind, order, kind + ":" + (about == null ? UUID.randomUUID() : about) + ":" + user.getId(), title, body,
+        kind.getUsefulFor() == null ? null : Instant.now().plus(kind.getUsefulFor()));
+  }
+
+  /** The app is not on any phone of this person any more, so the same message goes like to everybody without the app. */
+  void sendAnotherWay(OutboxMessage old) {
+    String key = old.getDedupeKey();
+    write(old.getUser(), old.getKind(), old.getOrder(), key.substring(0, key.lastIndexOf(':')), old.getTitle(), old.getBody(), old.getDropAfter());
+  }
+
+  private void write(User user, MessageKind kind, LaundryOrder order, String key, String title, String body, Instant dropAfter) {
     MessageWay way = wayTo(user, kind, order);
     if (way == null) {
       return;
@@ -63,20 +76,25 @@ public class NotificationService {
     message.setSendTo(way == MessageWay.push ? null : way == MessageWay.email ? user.getEmail() : user.getPhone());
     message.setTitle(onlyText ? null : title);
     message.setBody(onlyText ? (way == MessageWay.sms ? branding.getName() + ": " : "") + title + ". " + body : body);
-    message.setDedupeKey(kind + ":" + (about == null ? UUID.randomUUID() : about) + ":" + user.getId() + ":" + way);
-    message.setDropAfter(kind.getUsefulFor() == null ? null : message.getCreatedAt().plus(kind.getUsefulFor()));
+    message.setDedupeKey(key + ":" + way);
+    message.setDropAfter(dropAfter);
     outbox.save(message);
     events.publishEvent(new MessageSender.NewMessages());
   }
 
   /**
-   * Customers get an SMS only for what they have to know at once, or a call if they want that. The rest comes by e-mail.
-   * The people who work here get it in the app. As long as that does not exist, by e-mail if there is an address.
+   * Who has the app gets it there, and it costs nothing. Customers without it get an SMS only for what they have to know at
+   * once, or a call if they want that. The rest comes by e-mail.
    */
-  private static MessageWay wayTo(User user, MessageKind kind, LaundryOrder order) {
+  private MessageWay wayTo(User user, MessageKind kind, LaundryOrder order) {
     boolean byPhone = user.getRole() == UserRole.customer && kind.isSms() && user.getPhone() != null;
     if (byPhone && order != null && wantsCalls(order)) {
       return kind == MessageKind.on_the_way ? null : MessageWay.call; // the delivery man calls when he is near
+    }
+    // Who has stolen a password reads the messages in the app too
+    boolean aboutTheAccount = kind == MessageKind.account && user.getEmail() != null;
+    if (!aboutTheAccount && pushService.reaches(user.getId())) {
+      return MessageWay.push;
     }
     if (byPhone) {
       return MessageWay.sms;
@@ -84,7 +102,8 @@ public class NotificationService {
     if (user.getEmail() != null) {
       return MessageWay.email;
     }
-    return user.getRole() == UserRole.customer ? null : MessageWay.push;
+    // Without Firebase the test sender takes it, so that the office can read what would go out
+    return user.getRole() == UserRole.customer || pushService.works() ? null : MessageWay.push;
   }
 
   private static boolean wantsCalls(LaundryOrder order) {

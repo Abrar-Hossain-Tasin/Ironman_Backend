@@ -30,6 +30,9 @@ public final class Api {
   private final String address;
   private final Map<String, String> cookies = new TreeMap<>();
   private String securityToken;
+  /** Set, if this is the app and not a browser. It shows a token instead of cookies. */
+  private String appVersion;
+  private String token;
 
   public Api(int port) {
     this("http://127.0.0.1:" + port + "/api/v1");
@@ -81,6 +84,16 @@ public final class Api {
     return Configuration.defaultConfiguration().jsonProvider().toJson(value);
   }
 
+  public Api asApp(String version) {
+    appVersion = version;
+    return this;
+  }
+
+  public Api withToken(String shortToken) {
+    token = shortToken;
+    return this;
+  }
+
   public Map<String, String> cookies() {
     return cookies;
   }
@@ -90,15 +103,17 @@ public final class Api {
     var copy = new Api(base);
     copy.cookies.putAll(cookies);
     copy.securityToken = securityToken;
+    copy.appVersion = appVersion;
+    copy.token = token;
     return copy;
   }
 
   public Answer send(String method, String path, Map<String, Object> body) {
-    if (!method.equals("GET") && securityToken == null) {
+    if (!method.equals("GET") && securityToken == null && appVersion == null) {
       securityToken = get("/auth/csrf").ok().text("$.csrfToken");
     }
     var request = request(path).header("Content-Type", "application/json");
-    if (!method.equals("GET")) {
+    if (!method.equals("GET") && securityToken != null) {
       request.header("X-CSRF-Token", securityToken);
     }
     return send(request.method(method,
@@ -109,6 +124,12 @@ public final class Api {
   public HttpRequest.Builder request(String path) {
     var request = HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(20))
         .header("X-Forwarded-For", address);
+    if (appVersion != null) {
+      request.header("X-App-Version", appVersion);
+    }
+    if (token != null) {
+      request.header("Authorization", "Bearer " + token);
+    }
     if (!cookies.isEmpty()) {
       request.header("Cookie", String.join("; ",
           cookies.entrySet().stream().map(cookie -> cookie.getKey() + "=" + cookie.getValue()).toList()));

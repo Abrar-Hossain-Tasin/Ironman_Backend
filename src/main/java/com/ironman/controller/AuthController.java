@@ -13,6 +13,7 @@ import com.ironman.dto.auth.PhoneCodeRequest;
 import com.ironman.dto.auth.RegisterRequest;
 import com.ironman.dto.auth.ResetPasswordRequest;
 import com.ironman.dto.auth.ResetStaffPasswordRequest;
+import com.ironman.dto.auth.SignInPlace;
 import com.ironman.dto.auth.UpdateStaffRequest;
 import com.ironman.dto.auth.VerifyEmailRequest;
 import com.ironman.dto.common.ApiMessage;
@@ -58,20 +59,20 @@ public class AuthController {
   public AuthResponse register(@Valid @RequestBody RegisterRequest request,
                                @RequestHeader(name = HttpHeaders.USER_AGENT, required = false) String userAgent,
                                HttpServletResponse response) {
-    return writeAuthResponse(response, authService.register(request, device(userAgent)));
+    return writeAuthResponse(response, authService.register(request, SignInPlace.website(device(userAgent))));
   }
 
   @PostMapping("/login")
   public AuthResponse login(@Valid @RequestBody LoginRequest request,
                             @RequestHeader(name = HttpHeaders.USER_AGENT, required = false) String userAgent,
                             HttpServletResponse response) {
-    return writeAuthResponse(response, authService.login(request, device(userAgent)));
+    return writeAuthResponse(response, authService.login(request, SignInPlace.website(device(userAgent))));
   }
 
   @PostMapping("/refresh")
   public AuthResponse refresh(@CookieValue(name = AuthCookieService.REFRESH_COOKIE, required = false) String refreshCookie,
                               HttpServletResponse response) {
-    return writeAuthResponse(response, sessionService.renew(refreshCookie));
+    return writeAuthResponse(response, sessionService.renew(refreshCookie, null));
   }
 
   @GetMapping("/csrf")

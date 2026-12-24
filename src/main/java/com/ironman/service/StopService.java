@@ -5,6 +5,7 @@ import com.ironman.config.NotFoundException;
 import com.ironman.config.ShopTime;
 import com.ironman.dto.order.GiveStopsRequest;
 import com.ironman.dto.order.PlanResponse;
+import com.ironman.model.ChangeLogEntry;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.MessageKind;
 import com.ironman.model.OrderStatus;
@@ -13,6 +14,7 @@ import com.ironman.model.StopKind;
 import com.ironman.model.StopState;
 import com.ironman.model.User;
 import com.ironman.model.UserRole;
+import com.ironman.repository.ChangeLogRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.StopRepository;
 import com.ironman.repository.UserRepository;
@@ -26,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +49,8 @@ public class StopService {
   private final UserRepository userRepository;
   private final OrderSteps orderSteps;
   private final HistoryService historyService;
+  private final ChangeLogRepository changes;
+  private final PhoneService phoneService;
   private final NotificationService notificationService;
 
   // ── The page of the office ───────────────────────────────────────────────────
@@ -53,11 +58,13 @@ public class StopService {
   @Transactional(readOnly = true)
   public PlanResponse plan(LocalDate day) {
     LocalDate shown = day == null ? ShopTime.today() : day;
+    List<User> men = userRepository.findByRoleInOrderByFullName(List.of(UserRole.delivery_man)).stream().filter(User::isActive).toList();
+    var heard = phoneService.lastHeardFrom(men.stream().map(User::getId).toList());
     return new PlanResponse(shown,
         stopRepository.findOfDay(shown).stream().map(PlanResponse.Row::from).toList(),
         stopRepository.findLeftOver(ShopTime.today(), StopState.NOT_FINISHED).stream().map(PlanResponse.Row::from).toList(),
-        userRepository.findByRoleInOrderByFullName(List.of(UserRole.delivery_man)).stream().filter(User::isActive)
-            .map(man -> new PlanResponse.Person(man.getId(), man.getFullName())).toList());
+        men.stream().map(man -> new PlanResponse.Person(man.getId(), man.getFullName(),
+            heard.containsKey(man.getId()) ? heard.get(man.getId()).getLastUsedAt() : null)).toList());
   }
 
   /** Gives visits to a delivery man. Whoever had them does not have them any more, and both get one message. */
@@ -112,6 +119,40 @@ public class StopService {
     // About the way back they hear the evening before, from DeliveryNews
     given.stream().filter(stop -> stop.getKind() == StopKind.pickup).forEach(stop -> notificationService.notifyUser(stop.getOrder().getCustomer(),
         MessageKind.pickup_planned, stop.getOrder(), null, "We collect your clothes: " + stop.getOrder().getOrderNumber(), visitText(stop) + "."));
+  }
+
+  // ── Used by phones without internet ──────────────────────────────────────────
+
+  /** Since when he does not have this visit any more. Empty, if he never had it. */
+  @Transactional(readOnly = true)
+  public Optional<Instant> lostAt(Stop stop, User man) {
+    return changes.findFirstBySubjectAndSubjectIdAndWhatAndOldValueOrderByIdDesc("stop", stop.getId().toString(), "delivery_man", man.getFullName())
+        .map(ChangeLogEntry::getChangedAt);
+  }
+
+  /**
+   * He was already busy with this visit when it was given to somebody else, only nobody could know it. So it is his again,
+   * if the other one has not done anything yet.
+   */
+  @Transactional
+  public void takeBack(UUID id, User man, Instant when) {
+    stopRepository.findOrdersOf(List.of(id)).forEach(orderRepository::findForUpdate);
+    Stop stop = stopRepository.findById(id).orElse(null);
+    if (stop == null || isSame(stop.getDeliveryMan(), man) || stop.getState() != StopState.open && stop.getState() != StopState.planned
+        || stop.getOrder().hasLeftWith(stop) || lostAt(stop, man).filter(lost -> lost.isAfter(when)).isEmpty()) {
+      return;
+    }
+    User other = stop.getDeliveryMan();
+    stop.setDeliveryMan(man);
+    stop.setState(StopState.planned);
+    showInOrder(stop, man);
+    historyService.orderChanged(stop.getOrder().getId(), "stop", id, "delivery_man", other == null ? null : other.getFullName(), man.getFullName(),
+        "He was already there, but his phone had no internet");
+    if (other != null) {
+      tell(other, News.NOT_YOURS, List.of(stop), null);
+    }
+    notificationService.notifyAdmins(MessageKind.visits, stop.getOrder(), null, "The visit is with " + man.getFullName() + " again: " + stop.getOrder().getOrderNumber(),
+        "He was already busy with it when it was moved, but his phone had no internet.");
   }
 
   // ── Used by the booking ──────────────────────────────────────────────────────

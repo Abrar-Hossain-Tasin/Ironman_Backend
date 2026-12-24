@@ -3,6 +3,7 @@ package com.ironman.service;
 import com.ironman.model.MessageState;
 import com.ironman.repository.AuthCodeRepository;
 import com.ironman.repository.OutboxMessageRepository;
+import com.ironman.repository.PhoneActionRepository;
 import com.ironman.repository.UserSessionRepository;
 import java.time.Duration;
 import java.time.Instant;
@@ -19,6 +20,7 @@ public class NightlyCleanup {
   private final AuthCodeRepository codes;
   private final UserSessionRepository sessions;
   private final OutboxMessageRepository messages;
+  private final PhoneActionRepository phoneActions;
 
   @Scheduled(cron = "0 30 3 * * *", zone = "${app.timezone}")
   @Transactional
@@ -26,5 +28,7 @@ public class NightlyCleanup {
     codes.deleteByCreatedAtBefore(Instant.now().minus(Duration.ofDays(7)));
     messages.deleteOld(Instant.now().minus(Duration.ofDays(90)), List.of(MessageState.waiting, MessageState.failed));
     sessions.deleteOld(Instant.now().minus(Duration.ofDays(30)));
+    // A phone that was off for two months would send its taps a second time. The state of the visit refuses them then
+    phoneActions.deleteOld(Instant.now().minus(Duration.ofDays(60)), Instant.now().minus(Duration.ofDays(30)));
   }
 }

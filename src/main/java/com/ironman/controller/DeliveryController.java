@@ -11,6 +11,7 @@ import com.ironman.dto.delivery.TapRequest;
 import com.ironman.dto.location.LocationResponse;
 import com.ironman.dto.location.LocationUpdateRequest;
 import com.ironman.service.DoorService;
+import com.ironman.service.LateTapService;
 import com.ironman.service.LocationService;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class DeliveryController {
   private final LocationService locationService;
   private final DoorService doorService;
+  private final LateTapService lateTaps;
 
   /** @param day a later day. Empty: today, with everything that is left over */
   @GetMapping("/stops")
@@ -46,32 +48,32 @@ public class DeliveryController {
 
   @PostMapping("/stops/{id}/on-my-way")
   public DoorStopResponse onMyWay(@PathVariable UUID id, @Valid @RequestBody TapRequest request) {
-    return doorService.onMyWay(id, request);
+    return lateTaps.take("on_my_way", id, request.tap(), request, () -> doorService.onMyWay(id, request));
   }
 
   @PostMapping("/stops/{id}/arrived")
   public DoorStopResponse arrived(@PathVariable UUID id, @Valid @RequestBody TapRequest request) {
-    return doorService.arrived(id, request);
+    return lateTaps.take("arrived", id, request.tap(), request, () -> doorService.arrived(id, request));
   }
 
   @PostMapping("/stops/{id}/nobody-home")
   public DoorStopResponse nobodyHome(@PathVariable UUID id, @Valid @RequestBody NobodyHomeRequest request) {
-    return doorService.nobodyHome(id, request);
+    return lateTaps.take("nobody_home", id, request.tap(), request, () -> doorService.nobodyHome(id, request));
   }
 
   @PostMapping("/stops/{id}/count")
   public DoorStopResponse count(@PathVariable UUID id, @Valid @RequestBody CountRequest request) {
-    return doorService.count(id, request);
+    return lateTaps.take("door_count", id, request.tap(), request, () -> doorService.count(id, request));
   }
 
   @PostMapping("/stops/{id}/handover")
   public DoorStopResponse handOver(@PathVariable UUID id, @Valid @RequestBody HandoverRequest request) {
-    return doorService.handOver(id, request);
+    return lateTaps.take("handover", id, request.tap(), request, () -> doorService.handOver(id, request));
   }
 
   @PostMapping("/stops/{id}/not-paid")
   public DoorStopResponse notPaid(@PathVariable UUID id, @Valid @RequestBody TapRequest request) {
-    return doorService.notPaid(id, request);
+    return lateTaps.take("not_paid", id, request.tap(), request, () -> doorService.notPaid(id, request));
   }
 
   /** Where the delivery man is now. */

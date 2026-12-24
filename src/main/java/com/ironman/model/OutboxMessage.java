@@ -108,6 +108,12 @@ public class OutboxMessage {
     done(null);
   }
 
+  /** It goes on another way instead. */
+  public void isReplaced(String why) {
+    state = MessageState.dropped;
+    lastError = why;
+  }
+
   public void isNotSent(String error, Instant now) {
     lastError = error;
     if (attempts > AGAIN_AFTER.size()) {

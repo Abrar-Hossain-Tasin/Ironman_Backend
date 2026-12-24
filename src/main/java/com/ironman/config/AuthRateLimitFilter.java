@@ -28,6 +28,8 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
   private static final Map<String, Integer> LIMITS = Map.of(
       TRACKING, 20,
       "/api/v1/auth/login", 10,
+      "/api/v1/auth/app/login", 10,
+      "/api/v1/auth/app/register", 5,
       "/api/v1/auth/phone-code", 3,
       "/api/v1/auth/register", 5,
       "/api/v1/auth/forgot-password", 3,

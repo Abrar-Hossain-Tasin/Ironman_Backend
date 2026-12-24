@@ -141,6 +141,10 @@ public class UserService {
         .toList();
   }
 
+  public void savePushToken(String token) {
+    sessionService.savePushToken(principalService.currentSessionId(), token);
+  }
+
   /** Signs out everywhere else. */
   public int endOtherSessions() {
     return sessionService.endOthers(principalService.currentUser().getId(), principalService.currentSessionId(), "signed_out");

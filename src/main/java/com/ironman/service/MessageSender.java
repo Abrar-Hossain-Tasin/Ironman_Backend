@@ -38,6 +38,7 @@ public class MessageSender {
   private final SmsService smsService;
   private final EmailService emailService;
   private final PushService pushService;
+  private final NotificationService notificationService;
   private final BrandingProperties branding;
   private final ReentrantLock sending = new ReentrantLock();
   private volatile boolean more;
@@ -95,6 +96,7 @@ public class MessageSender {
 
   private void send(Letter letter) {
     String error = null;
+    boolean noPhone = false;
     try {
       switch (letter.way()) {
         case sms -> smsService.send(letter.to(), letter.body());
@@ -102,14 +104,21 @@ public class MessageSender {
         case push -> pushService.send(letter.person(), letter.title(), letter.body(), letter.order());
         case call -> throw new IllegalStateException("People make the calls");
       }
+    } catch (PushService.NoPhoneException ex) {
+      noPhone = true;
+      error = ex.getMessage();
     } catch (RuntimeException ex) {
       error = ex.getClass().getSimpleName() + (ex.getMessage() == null ? "" : ": " + ex.getMessage());
       // The log is no place for phone numbers, addresses and texts
       log.warn("Message {} was not sent: {}", letter.id(), ex.getClass().getSimpleName());
     }
     String problem = error == null ? null : error.substring(0, Math.min(error.length(), 300));
+    boolean anotherWay = noPhone;
     transaction.executeWithoutResult(work -> messages.findById(letter.id()).ifPresent(message -> {
-      if (problem == null) {
+      if (anotherWay) {
+        message.isReplaced(problem);
+        notificationService.sendAnotherWay(message);
+      } else if (problem == null) {
         message.isSent(isLive(letter.way()));
       } else {
         message.isNotSent(problem, Instant.now());

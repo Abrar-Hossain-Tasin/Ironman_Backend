@@ -91,6 +91,10 @@ app:
     refresh-token-days: ${JWT_REFRESH_TOKEN_DAYS:14}
   cors:
     allowed-origins: ${ALLOWED_ORIGINS:http://localhost:3000}
+    # The pages inside the Android and the iPhone app. It is the same for everybody
+    app-origins: https://localhost,capacitor://localhost
+  # An older app gets "please update"
+  oldest-app-version: ${OLDEST_APP_VERSION:0.1.0}
   # Makes the first account of a new database, while there is no owner. Phone number or e-mail address
   first-owner:
     login: ${FIRST_OWNER_LOGIN:}
@@ -112,6 +116,9 @@ app:
     codes-a-day: ${SMS_CODES_A_DAY:100}
   push:
     enabled: ${PUSH_ENABLED:false}
+    # The key of a service account of the shop's Firebase project: the path of the file, never the file itself
+    key-file: ${PUSH_KEY_FILE:}
+    url: https://fcm.googleapis.com
   messages:
     # Whether a live system may start although SMS, app messages or e-mails are only written down
     test-senders: ${ALLOW_TEST_SENDERS:false}

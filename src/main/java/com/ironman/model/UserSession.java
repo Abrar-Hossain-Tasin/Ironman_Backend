@@ -44,6 +44,14 @@ public class UserSession {
   @Column(nullable = false)
   private String client = "website";
 
+  /** Which app is on the phone. Empty for the website. */
+  @Column(name = "app_version")
+  private String appVersion;
+
+  /** Where messages for this phone go to. */
+  @Column(name = "push_token")
+  private String pushToken;
+
   /** For people, for example "Chrome, Android". */
   private String device;
 
@@ -62,6 +70,10 @@ public class UserSession {
   /** signed_out, password_changed, switched_off or replaced. */
   @Column(name = "end_reason")
   private String endReason;
+
+  public boolean isApp() {
+    return client.equals("app");
+  }
 
   public boolean isOpen() {
     return endedAt == null && expiresAt.isAfter(Instant.now());

@@ -106,6 +106,9 @@ public class DoorService {
       stop.setState(StopState.on_the_way);
       stop.setOnTheWayAt(when);
       showOnTheWay(stop, when);
+      if (when.isBefore(Instant.now().minus(MessageKind.on_the_way.getUsefulFor()))) {
+        return shown(stop); // hours later nobody needs that message
+      }
       notificationService.notifyUser(stop.getOrder().getCustomer(), MessageKind.on_the_way, stop.getOrder(), null,
           me.getFullName() + " is on the way to you",
           (stop.getKind() == StopKind.pickup ? "To collect the clothes of " : "To bring back ") + stop.getOrder().getOrderNumber() + ".");
@@ -186,8 +189,14 @@ public class DoorService {
     var bill = PriceRule.bill(services, order.getSettings(), order.getExtraTripCharge(), couponService.recount(order, services),
         order.getCreditAmount());
     if (bill.total().compareTo(request.total()) != 0) {
-      throw new BadRequestException("The total is " + bill.total().stripTrailingZeros().toPlainString()
-          + " taka. Please load the page again and show it to the customer.");
+      if (request.tap().cameLate()) {
+        // The clothes are with him, and the customer has said yes to the other amount. The office calls
+        phoneActions.lookAtIt(request.tap(), request, "The customer said yes to " + MoneyService.text(request.total())
+            + ", but it is " + MoneyService.text(bill.total()) + ".");
+      } else {
+        throw new BadRequestException("The total is " + bill.total().stripTrailingZeros().toPlainString()
+            + " taka. Please load the page again and show it to the customer.");
+      }
     }
     Instant when = notBefore(stop.getArrivedAt() == null ? stop.getOnTheWayAt() : stop.getArrivedAt(), request.tap().when());
     User me = stop.getDeliveryMan();
@@ -198,7 +207,7 @@ public class DoorService {
     count.setCountedBy(me);
     count.setAgreedName(request.agreedName().trim());
     count.setAgreedHow(request.agreedHow());
-    count.setAgreedTotal(bill.total());
+    count.setAgreedTotal(request.total());
     count.setSlipNumber(isEmpty(request.slipNumber()) ? null : request.slipNumber().trim().toUpperCase(Locale.ROOT));
     count.setCountedAt(when);
     counted.forEach((item, quantity) -> count.getLines().add(new PieceCount.Line(item, quantity)));
@@ -239,20 +248,33 @@ public class DoorService {
     }
     LaundryOrder order = stop.getOrder();
     BigDecimal due = moneyService.of(order).dueNow().max(BigDecimal.ZERO);
-    if (due.compareTo(request.due()) != 0) {
+    boolean late = request.tap().cameLate();
+    if (due.compareTo(request.due()) != 0 && !late) {
       throw new BadRequestException("The amount is " + MoneyService.text(due) + " now. Please load the page again and tell the customer.");
     }
     BigDecimal cash = orZero(request.cash());
     BigDecimal bkash = orZero(request.bkash());
+    if (isEmpty(request.transactionId()) != (bkash.signum() == 0)) {
+      throw new BadRequestException("bKash needs its transaction number, and cash has none.");
+    }
+    boolean usedBefore = late && bkash.signum() > 0 && paymentService.isKnown(request.transactionId());
+    if (usedBefore) {
+      bkash = BigDecimal.ZERO;
+    }
     BigDecimal rest = due.subtract(cash).subtract(bkash);
-    if (rest.signum() < 0) {
+    if (rest.signum() < 0 && !late) {
       throw new BadRequestException("Only " + MoneyService.text(due) + " are due.");
     }
     if (rest.signum() > 0 && !order.isPayLater()) {
-      throw new BadRequestException(MoneyService.text(rest) + " are still due. The parcel is given only for the whole amount.");
+      if (!late) {
+        throw new BadRequestException(MoneyService.text(rest) + " are still due. The parcel is given only for the whole amount.");
+      }
+      stop.setLessPaidReason(usedBefore ? "The bKash number was used before" : "His phone had no internet and showed another amount");
     }
-    if (isEmpty(request.transactionId()) != (bkash.signum() == 0)) {
-      throw new BadRequestException("bKash needs its transaction number, and cash has none.");
+    if (rest.signum() != 0 && late) {
+      // The parcel is gone. What really came is written down, and the office talks to the customer
+      phoneActions.lookAtIt(request.tap(), request, usedBefore ? "The bKash number " + request.transactionId().trim() + " was used before."
+          : "The phone showed " + MoneyService.text(request.due()) + ", but " + MoneyService.text(due) + " were due.");
     }
     User me = stop.getDeliveryMan();
     String receiver = request.receivedBy().trim();

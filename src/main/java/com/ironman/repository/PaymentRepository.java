@@ -25,9 +25,11 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
       and (p.bkashFound is null or p.bkashFound = true) and p.struckAt is null""")
   boolean isKnown(String transactionId);
 
-  /** bKash numbers that nobody has looked up yet. The oldest first. */
+  /** bKash numbers that nobody has looked up yet, and cash that a phone reported for a step that did not fit. The oldest first. */
   @EntityGraph(attributePaths = {"order", "order.customer", "collectedBy"})
-  @Query("select p from Payment p where p.method = com.ironman.model.PaidWith.bkash and p.bkashFound is null and p.struckAt is null order by p.collectedAt")
+  @Query("""
+      select p from Payment p where p.verifiedAt is null and p.struckAt is null
+      and (p.method = com.ironman.model.PaidWith.bkash or p.toCheck is not null) order by p.collectedAt""")
   List<Payment> findToCheck();
 
   @EntityGraph(attributePaths = {"order", "order.customer", "collectedBy", "verifiedBy"})

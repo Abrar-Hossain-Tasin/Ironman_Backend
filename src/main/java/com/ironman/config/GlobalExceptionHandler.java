@@ -19,8 +19,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-  /** PostgreSQL's error numbers for unique, foreign key, not null and check begin like this. */
-  private static final String BROKEN_RULE = "23";
   /** Two people wanted the same two things in different order. One of them has to try again. */
   private static final String DEADLOCK = "40P01";
   /** What a rule means for the person. All other rules get the general text. */
@@ -41,6 +39,14 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(BadRequestException.class)
   ProblemDetail badRequest(BadRequestException ex) {
     return problem(HttpStatus.BAD_REQUEST, "Invalid request", ex.getMessage());
+  }
+
+  /** The phone stops sending it, shows it in red, and the office has it on its list. */
+  @ExceptionHandler(KeptTapException.class)
+  ProblemDetail keptForTheOffice(KeptTapException ex) {
+    var problem = problem(HttpStatus.CONFLICT, "Not possible any more", ex.getMessage());
+    problem.setProperty("kept", true);
+    return problem;
   }
 
   @ExceptionHandler(UnauthorizedException.class)
@@ -87,7 +93,7 @@ public class GlobalExceptionHandler {
   ProblemDetail databaseRule(RuntimeException ex) {
     for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
       if (cause instanceof PSQLException refused && refused.getServerErrorMessage() != null
-          && (refused.getSQLState().startsWith(BROKEN_RULE) || refused.getSQLState().equals(DEADLOCK))) {
+          && (refused.getSQLState().startsWith(DatabaseRules.BROKEN_RULE) || refused.getSQLState().equals(DEADLOCK))) {
         String rule = refused.getServerErrorMessage().getConstraint();
         var problem = problem(HttpStatus.CONFLICT, "Not possible", RULES.getOrDefault(rule == null ? "" : rule,
             "This is not possible, or somebody else was faster. Load the page again and check."));

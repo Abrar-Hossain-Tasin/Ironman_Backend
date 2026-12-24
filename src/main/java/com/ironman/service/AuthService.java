@@ -12,6 +12,7 @@ import com.ironman.dto.auth.LoginRequest;
 import com.ironman.dto.auth.PhoneCodeRequest;
 import com.ironman.dto.auth.RegisterRequest;
 import com.ironman.dto.auth.ResetPasswordRequest;
+import com.ironman.dto.auth.SignInPlace;
 import com.ironman.dto.auth.VerifyEmailRequest;
 import com.ironman.model.AuthCodePurpose;
 import com.ironman.model.MessageKind;
@@ -61,7 +62,7 @@ public class AuthService {
     this.nobodysPassword = passwordEncoder.encode(UUID.randomUUID().toString());
   }
 
-  public AuthResponse login(LoginRequest request, String device) {
+  public AuthResponse login(LoginRequest request, SignInPlace place) {
     User user = userRepository.findByLogin(request.login())
         .filter(found -> found.getPasswordHash() != null)
         .orElse(null);
@@ -74,7 +75,7 @@ public class AuthService {
     if (!user.isActive()) {
       throw new UnauthorizedException("This account is switched off. Please call the shop.");
     }
-    return sessionService.start(user, device);
+    return sessionService.start(user, place);
   }
 
   /** For changes that need the password once more. On a phone that lies about it cannot be guessed either. */
@@ -110,7 +111,7 @@ public class AuthService {
     return new CodeSentResponse("We have sent you a code by SMS.", showCodes ? code : null);
   }
 
-  public AuthResponse register(RegisterRequest request, String device) {
+  public AuthResponse register(RegisterRequest request, SignInPlace place) {
     String phone = PhoneNumbers.required(request.phone());
     String email = cleanEmail(request.email());
     return authCodeService.ifRight(phone, AuthCodePurpose.phone_verification, request.code(), () -> {
@@ -130,7 +131,7 @@ public class AuthService {
       User saved = userRepository.save(user);
       notificationService.notifyUser(saved, MessageKind.account, null, null, "Welcome to " + branding.getName(),
           "Your account is ready. You can book a pickup, and see at any time where your clothes are.");
-      return sessionService.start(saved, device);
+      return sessionService.start(saved, place);
     });
   }
 

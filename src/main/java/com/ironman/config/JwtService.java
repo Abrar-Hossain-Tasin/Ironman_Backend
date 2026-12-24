@@ -33,6 +33,10 @@ public class JwtService {
     this.accessTokenMinutes = accessTokenMinutes;
   }
 
+  public long accessTokenMinutes() {
+    return accessTokenMinutes;
+  }
+
   public String generateAccessToken(UUID sessionId) {
     return Jwts.builder()
         .subject(sessionId.toString())

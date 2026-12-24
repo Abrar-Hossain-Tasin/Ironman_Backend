@@ -95,6 +95,10 @@ public class Payment {
   @Column(updatable = false)
   private String notes;
 
+  /** Cash that came with a step that did not fit: why the office must look at it. */
+  @Column(name = "to_check", updatable = false)
+  private String toCheck;
+
   @Column(name = "struck_at")
   private Instant struckAt;
 
@@ -110,6 +114,12 @@ public class Payment {
 
   public void lookedUp(boolean found, User who) {
     bkashFound = found;
+    verifiedBy = who;
+    verifiedAt = Instant.now();
+  }
+
+  /** Somebody has asked, and the marked cash is right. */
+  public void confirmCash(User who) {
     verifiedBy = who;
     verifiedAt = Instant.now();
   }

@@ -82,6 +82,13 @@ public class PaymentService {
     }
     checkOpen(payment);
     User me = principalService.currentUser();
+    if (payment.getMethod() == PaidWith.cash) {
+      if (amount != null && amount.compareTo(payment.getAmount()) != 0) {
+        throw new BadRequestException("If the amount is wrong, strike it out and write the right one down on the page of the order.");
+      }
+      payment.confirmCash(me);
+      return PaymentResponse.from(payment);
+    }
     if (amount != null && amount.compareTo(payment.getAmount()) != 0) {
       payment = replace(payment, amount, me);
     }
@@ -101,6 +108,10 @@ public class PaymentService {
       return PaymentResponse.from(payment);
     }
     checkOpen(payment);
+    if (payment.getMethod() == PaidWith.cash) {
+      payment.strikeOut(principalService.currentUser(), "This cash was not there: " + payment.getToCheck());
+      return PaymentResponse.from(payment);
+    }
     payment.lookedUp(false, principalService.currentUser());
     LaundryOrder order = payment.getOrder();
     String amount = MoneyService.text(payment.getAmount());
@@ -175,6 +186,21 @@ public class PaymentService {
 
   // ── Small steps ──────────────────────────────────────────────────────────────
 
+  /** A phone without internet took it for a step that is not possible any more. The money is there, so it is written down. */
+  void cashToCheck(Stop stop, BigDecimal amount, String paidBy, Instant when, String why) {
+    var payment = payment(stop.getOrder(), PaidWith.cash, amount, paidBy);
+    payment.setStop(stop);
+    payment.setCashHolder(principalService.currentUser());
+    payment.setCollectedAt(when);
+    payment.setToCheck(why);
+    paymentRepository.save(payment);
+  }
+
+  /** A number can pay only once. At the door nobody without internet can know that it was used before. */
+  boolean isKnown(String transactionId) {
+    return paymentRepository.isKnown(cleaned(transactionId));
+  }
+
   private Payment payment(LaundryOrder order, PaidWith method, BigDecimal amount, String paidBy) {
     var payment = new Payment();
     payment.setOrder(order);
@@ -200,13 +226,13 @@ public class PaymentService {
   /** First the order, so that nobody hands over a parcel while its payment is looked up. */
   private Payment lock(UUID id) {
     paymentRepository.findOrderOf(id).ifPresent(orderRepository::findForUpdate);
-    return paymentRepository.findById(id).filter(payment -> payment.getMethod() == PaidWith.bkash)
+    return paymentRepository.findById(id).filter(payment -> payment.getMethod() == PaidWith.bkash || payment.getToCheck() != null)
         .orElseThrow(() -> new NotFoundException("Payment not found"));
   }
 
   private static void checkOpen(Payment payment) {
-    if (payment.getBkashFound() != null || payment.getStruckAt() != null) {
-      throw new BadRequestException("Somebody was faster. This number has an answer already.");
+    if (payment.getVerifiedAt() != null || payment.getStruckAt() != null) {
+      throw new BadRequestException("Somebody was faster. This payment has an answer already.");
     }
   }
 

@@ -33,8 +33,11 @@ public class CsrfProtectionFilter extends OncePerRequestFilter {
         || hasCookie(request, AuthCookieService.REFRESH_COOKIE);
     boolean authStateEndpoint = path.startsWith("/api/v1/auth/");
     boolean bearerOnlyClient = hasBearerToken(request) && !hasCookieAuth;
+    // Another website cannot send this header, because the browser asks us first (see the CORS rules in SecurityConfig).
+    // And without a cookie there is no sign-in that somebody could misuse.
+    boolean fromTheApp = request.getHeader(AppVersion.HEADER) != null && !hasCookieAuth;
 
-    if (bearerOnlyClient && !authStateEndpoint) {
+    if (fromTheApp || bearerOnlyClient && !authStateEndpoint) {
       filterChain.doFilter(request, response);
       return;
     }

@@ -19,7 +19,6 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 @Configuration
 @EnableWebSecurity
@@ -28,6 +27,10 @@ public class SecurityConfig {
 
   @Value("${app.cors.allowed-origins}")
   private String allowedOrigins;
+
+  /** The pages of the app say that they come from here. They show who they are with a token, never with cookies. */
+  @Value("${app.cors.app-origins}")
+  private List<String> appOrigins;
 
   // 1. REMOVED WebSecurityCustomizer ignoring() 
   // Bypassing the security chain also bypasses CORS headers. 
@@ -38,7 +41,8 @@ public class SecurityConfig {
           HttpSecurity http,
           JwtAuthenticationFilter jwtAuthenticationFilter,
           CsrfProtectionFilter csrfProtectionFilter,
-          AuthRateLimitFilter authRateLimitFilter
+          AuthRateLimitFilter authRateLimitFilter,
+          AppVersion appVersion
   ) throws Exception {
     return http
             // 2. MUST BE FIRST: Enable CORS with the source defined below
@@ -55,7 +59,7 @@ public class SecurityConfig {
                     .requestMatchers("/api/v1/health", "/api/v1/services/**", "/api/v1/tracking/**").permitAll()
                     .requestMatchers("/api/v1/auth/csrf", "/api/v1/auth/login", "/api/v1/auth/refresh",
                             "/api/v1/auth/logout", "/api/v1/auth/phone-code", "/api/v1/auth/register",
-                            "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password").permitAll()
+                            "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password", "/api/v1/auth/app/**").permitAll()
                     .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/payment-webhooks/**").permitAll()
                     // Allow preflight OPTIONS requests
                     .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()
@@ -71,6 +75,7 @@ public class SecurityConfig {
             )
             // Rate-limit auth endpoints before the JWT filter so we don't waste
             // crypto cycles on bots flooding the login route.
+            .addFilterBefore(appVersion, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(authRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(csrfProtectionFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
@@ -97,6 +102,13 @@ public class SecurityConfig {
   }
 
   @Bean
+  public FilterRegistrationBean<AppVersion> appVersionRegistration(AppVersion filter) {
+    var reg = new FilterRegistrationBean<>(filter);
+    reg.setEnabled(false);
+    return reg;
+  }
+
+  @Bean
   public CorsConfigurationSource corsConfigurationSource() {
     var configuration = new CorsConfiguration();
 
@@ -117,7 +129,8 @@ public class SecurityConfig {
             "Accept",
             "X-Requested-With",
             "Cache-Control",
-            AuthCookieService.CSRF_HEADER
+            AuthCookieService.CSRF_HEADER,
+            AppVersion.HEADER
     ));
 
     // Expose the Retry-After header so the frontend can show "try again in N seconds"
@@ -127,9 +140,13 @@ public class SecurityConfig {
     configuration.setAllowCredentials(true);
     configuration.setMaxAge(3600L); // Cache preflight for 1 hour
 
-    var source = new UrlBasedCorsConfigurationSource();
-    source.registerCorsConfiguration("/**", configuration);
-    return source;
+    // Anybody can run a page at https://localhost, so cookies are never taken from there
+    var app = new CorsConfiguration(configuration);
+    app.setAllowedOriginPatterns(null);
+    app.setAllowedOrigins(appOrigins);
+    app.setAllowCredentials(false);
+
+    return request -> appOrigins.contains(request.getHeader("Origin")) ? app : configuration;
   }
 
   @Bean

@@ -6,6 +6,7 @@ import com.ironman.dto.common.ApiMessage;
 import com.ironman.dto.user.AddressRequest;
 import com.ironman.dto.user.AddressResponse;
 import com.ironman.dto.user.ChangePasswordRequest;
+import com.ironman.dto.user.PushTokenRequest;
 import com.ironman.dto.user.SessionResponse;
 import com.ironman.dto.user.UpdateProfileRequest;
 import com.ironman.dto.user.UserSummary;
@@ -50,6 +51,13 @@ public class UserController {
   public ApiMessage endOtherSessions() {
     int ended = userService.endOtherSessions();
     return new ApiMessage(ended == 0 ? "You were not signed in anywhere else." : "Signed out everywhere else.");
+  }
+
+  /** Where messages for this phone go to. Only the app has such an address. */
+  @PostMapping("/me/push-token")
+  public ApiMessage pushToken(@Valid @RequestBody PushTokenRequest request) {
+    userService.savePushToken(request.token());
+    return new ApiMessage("Saved");
   }
 
   @GetMapping("/me/addresses")

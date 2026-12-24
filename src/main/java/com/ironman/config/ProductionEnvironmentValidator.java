@@ -26,6 +26,7 @@ public final class ProductionEnvironmentValidator {
     requireSentryIfEnabled(environment, errors);
     requireMailIfEnabled(environment, errors);
     requireRealSenders(environment, errors);
+    requireKeyOfFirebase(environment, errors);
     if (Boolean.parseBoolean(environment.getProperty("app.auth.show-codes", "false"))) {
       errors.add("SHOW_CODES must be false in production. Anybody could take over any account with it.");
     }
@@ -117,6 +118,12 @@ public final class ProductionEnvironmentValidator {
         errors.add(name + " must be true in production, or ALLOW_TEST_SENDERS if nobody shall get messages on this way yet.");
       }
     });
+  }
+
+  private static void requireKeyOfFirebase(Environment environment, List<String> errors) {
+    if (Boolean.parseBoolean(environment.getProperty("app.push.enabled", "false")) && property(environment, "app.push.key-file").isBlank()) {
+      errors.add("PUSH_KEY_FILE must be set in production when PUSH_ENABLED is true.");
+    }
   }
 
   private static void requireMailIfEnabled(Environment environment, List<String> errors) {

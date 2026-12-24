@@ -49,6 +49,10 @@ class RightsTest extends ApiTest {
         POST /auth/register
         POST /auth/forgot-password
         POST /auth/reset-password
+        POST /auth/app/login
+        POST /auth/app/register
+        POST /auth/app/refresh
+        POST /auth/app/logout
         GET /services/categories
         GET /services/clothing-types
         GET /services/areas
@@ -62,6 +66,7 @@ class RightsTest extends ApiTest {
     TABLE.put(EVERYBODY_SIGNED_IN, """
         POST /auth/send-verification
         POST /auth/verify-email
+        POST /users/me/push-token
         GET /users/me
         PUT /users/me
         PUT /users/me/password
@@ -148,6 +153,8 @@ class RightsTest extends ApiTest {
         GET /admin/orders/{id}/extra-pieces
         POST /admin/orders/{id}/extra-pieces
         GET /admin/stops
+        GET /admin/phones
+        PUT /admin/phones/taps/{id}/settle
         PUT /admin/stops/delivery-man
         GET /admin/audit/order-tracking
         GET /location/all

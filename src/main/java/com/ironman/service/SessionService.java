@@ -1,8 +1,10 @@
 package com.ironman.service;
 
 import com.ironman.config.JwtService;
+import com.ironman.config.BadRequestException;
 import com.ironman.config.UnauthorizedException;
 import com.ironman.dto.auth.AuthResponse;
+import com.ironman.dto.auth.SignInPlace;
 import com.ironman.dto.user.AccountHistoryResponse;
 import com.ironman.dto.user.UserSummary;
 import com.ironman.model.User;
@@ -31,6 +33,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class SessionService {
   /** The long token before stays valid this long, because on weak internet the answer can get lost. */
   static final Duration OLD_TOKEN_STAYS = Duration.ofMinutes(2);
+  /**
+   * In the app longer: a delivery man whose last answer got lost may have no internet for hours, and must not be signed out
+   * with taps waiting on his phone. It ends at the latest when the phone uses the new token.
+   */
+  static final Duration OLD_TOKEN_STAYS_IN_THE_APP = Duration.ofDays(1);
+  /** The office sees when a phone was last heard from, but not every request has to write that down. */
+  private static final Duration HEARD_FROM = Duration.ofMinutes(1);
   private static final UUID NONE = new UUID(0, 0);
 
   private final UserSessionRepository sessions;
@@ -46,23 +55,32 @@ public class SessionService {
   }
 
   @Transactional
-  public AuthResponse start(User user, String device) {
+  public AuthResponse start(User user, SignInPlace place) {
     byte[] bytes = new byte[32];
     random.nextBytes(bytes);
     String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     var session = new UserSession();
     session.setUser(user);
     session.setTokenHash(hash(token));
-    session.setDevice(device);
+    session.setClient(place.client());
+    session.setDevice(place.device());
+    session.setAppVersion(place.appVersion());
     session.setExpiresAt(Instant.now().plus(lifetime));
     return tokens(sessions.save(session), token);
   }
 
   /** Whose request this is. Empty, if the sign-in has ended or the account is switched off. */
-  @Transactional(readOnly = true)
+  @Transactional
   public Optional<UserSession> signedIn(String accessToken) {
     return jwtService.sessionId(accessToken).flatMap(sessions::findWithUser)
-        .filter(session -> session.isOpen() && session.getUser().isActive());
+        .filter(session -> session.isOpen() && session.getUser().isActive())
+        .map(session -> {
+          Instant now = Instant.now();
+          if (session.isApp() && session.getLastUsedAt().isBefore(now.minus(HEARD_FROM))) {
+            sessions.heardFrom(session.getId(), now);
+          }
+          return session;
+        });
   }
 
   /**
@@ -70,7 +88,7 @@ public class SessionService {
    * phone that asks twice, or two pages at the same moment, get the same.
    */
   @Transactional
-  public AuthResponse renew(String token) {
+  public AuthResponse renew(String token, String appVersion) {
     if (token == null || token.isBlank()) {
       throw signInAgain();
     }
@@ -84,10 +102,13 @@ public class SessionService {
       session.setOldTokenHash(hash);
       session.setTokenHash(hash(next));
       session.setTokenSince(now);
-    } else if (session.getTokenSince().plus(OLD_TOKEN_STAYS).isBefore(now)) {
+    } else if (session.getTokenSince().plus(session.isApp() ? OLD_TOKEN_STAYS_IN_THE_APP : OLD_TOKEN_STAYS).isBefore(now)) {
       throw signInAgain();
     }
     session.setLastUsedAt(now);
+    if (appVersion != null) {
+      session.setAppVersion(appVersion);
+    }
     session.setExpiresAt(now.plus(lifetime));
     return tokens(session, next);
   }
@@ -102,6 +123,18 @@ public class SessionService {
           session.setEndedAt(Instant.now());
           session.setEndReason("signed_out");
         });
+  }
+
+  /** A phone has one address, whoever is signed in on it. So nobody gets the messages of the person before. */
+  @Transactional
+  public void savePushToken(UUID id, String token) {
+    UserSession session = sessions.findById(id).filter(UserSession::isApp)
+        .orElseThrow(() -> new BadRequestException("Only the app gets messages."));
+    String address = token == null || token.isBlank() ? null : token.trim();
+    if (address != null) {
+      sessions.forgetPushToken(address);
+    }
+    session.setPushToken(address);
   }
 
   @Transactional

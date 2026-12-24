@@ -59,6 +59,28 @@ class MessageTest extends ApiTest {
   }
 
   /** One SMS has room for 160 signs, or 153 if there are more of them. Signs outside the simple alphabet make it much shorter. */
+  /** CU-11: in the app and free of charge. Who deletes the app gets an SMS again. */
+  @Test
+  void whoHasTheAppGetsItThereAndNoSms() {
+    var shop = shop();
+    var customer = customer();
+    outbox.hasTheApp(customer.id());
+    outbox.hasTheApp(shop.delivery().id());
+    UUID order = shop.book(customer, shop.item(5, "Shirt", "Iron"));
+    waitUntil(() -> outbox.inTheAppOf(shop.delivery().id()).size() == 1);
+    shop.delivery().api().post("/delivery/stops/" + shop.pickup(order) + "/on-my-way", "tap", Shop.tap(0)).ok();
+    waitUntil(() -> outbox.inTheAppOf(customer.id()).size() == 2);
+    assertThat(outbox.inTheAppOf(customer.id())).allMatch(message -> message.order().equals(order));
+    assertThat(outbox.smsTo(customer.phone())).hasSize(1); // the code from signing up
+
+    outbox.deletesTheApp(customer.id());
+    shop.delivery().api().post("/delivery/stops/" + shop.pickup(order) + "/count", shop.count(order, 140, 5)).ok();
+    waitUntil(() -> outbox.smsTo(customer.phone()).size() == 2);
+    assertThat(outbox.smsTo(customer.phone()).get(1).text()).contains("5 pieces, BDT 140");
+    assertThat(count("order_id = ? and kind = 'count' and user_id = '" + customer.id() + "' and channel = 'push' and state = 'dropped'", order)).isEqualTo(1);
+    assertThat(count("order_id = ? and kind = 'count' and user_id = '" + customer.id() + "' and channel = 'sms' and state = 'done'", order)).isEqualTo(1);
+  }
+
   @Test
   void noSmsIsLongerThanTwo() {
     var shop = shop();

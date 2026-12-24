@@ -4,6 +4,7 @@ import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.Stop;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -16,7 +17,8 @@ import java.util.UUID;
  */
 public record PlanResponse(LocalDate day, List<Row> stops, List<Row> leftOver, List<Person> deliveryMen) {
 
-  public record Person(UUID id, String name) {}
+  /** @param lastHeardFrom when his app asked for something the last time. Without internet he does not know about changes */
+  public record Person(UUID id, String name, Instant lastHeardFrom) {}
 
   public record Row(StopResponse stop, UUID orderId, String orderNumber, OrderStatus orderStatus, String customer, int pieces,
                     String bagNumber, BigDecimal total) {

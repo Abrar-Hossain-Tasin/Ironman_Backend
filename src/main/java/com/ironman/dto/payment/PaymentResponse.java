@@ -35,12 +35,15 @@ public record PaymentResponse(
         payment.getMethod(), payment.getAmount(), stateOf(payment), payment.getPaidByName(), payment.getCollectedBy().getFullName(),
         payment.getPaymentReference(), payment.getPayerPhone(), payment.getCollectedAt(),
         payment.getVerifiedBy() == null ? null : payment.getVerifiedBy().getFullName(), payment.getVerifiedAt(),
-        payment.getStruckReason() == null ? payment.getNotes() : payment.getStruckReason());
+        payment.getStruckReason() != null ? payment.getStruckReason() : payment.getToCheck() != null ? payment.getToCheck() : payment.getNotes());
   }
 
   private static PaymentState stateOf(Payment payment) {
     if (payment.getStruckAt() != null) {
       return PaymentState.struck_out;
+    }
+    if (payment.getMethod() == PaidWith.cash && payment.getToCheck() != null && payment.getVerifiedAt() == null) {
+      return PaymentState.to_check;
     }
     if (payment.getMethod() == PaidWith.cash || Boolean.TRUE.equals(payment.getBkashFound())) {
       return PaymentState.received;
