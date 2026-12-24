@@ -2,8 +2,8 @@ package com.ironman.service;
 
 import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.ironman.dto.payment.BkashMerchantPaymentRequest;
 import com.ironman.dto.payment.CodPaymentStatusResponse;
 import com.ironman.dto.payment.PaymentAuditEventResponse;
@@ -476,7 +476,7 @@ public class PaymentService {
           objectMapper.readValue(rawPayload, PaymentWebhookSettlementRequest.class);
       validateWebhookRequest(request);
       return request;
-    } catch (JsonProcessingException ex) {
+    } catch (JacksonException ex) {
       throw new BadRequestException("Invalid webhook payload");
     }
   }
@@ -554,7 +554,7 @@ public class PaymentService {
     }
     try {
       return objectMapper.writeValueAsString(headers);
-    } catch (JsonProcessingException ex) {
+    } catch (JacksonException ex) {
       return "{}";
     }
   }
@@ -621,7 +621,7 @@ public class PaymentService {
     }
     try {
       return objectMapper.writeValueAsString(Map.of(key, value));
-    } catch (JsonProcessingException ex) {
+    } catch (JacksonException ex) {
       return null;
     }
   }

@@ -161,8 +161,7 @@ public class SecurityConfig {
   @Bean
   public AuthenticationProvider authenticationProvider(
           UserDetailsService userDetailsService, PasswordEncoder passwordEncoder) {
-    var provider = new DaoAuthenticationProvider();
-    provider.setUserDetailsService(userDetailsService);
+    var provider = new DaoAuthenticationProvider(userDetailsService);
     provider.setPasswordEncoder(passwordEncoder);
     return provider;
   }
