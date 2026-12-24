@@ -175,17 +175,19 @@ public class AuthService {
         code, AuthCodeService.CODE_TTL_MINUTES);
   }
 
-  @Transactional
-  public AuthResponse verifyEmail(VerifyEmailRequest request) {
+  /**
+   * Confirms the address and nothing else. It never signs anybody in: that needs the password.
+   *
+   * <p>No transaction around it: checking the code has one of its own, and one inside another
+   * would hold two database connections at the same time.
+   */
+  public void verifyEmail(VerifyEmailRequest request) {
     var user = userRepository.findByEmailIgnoreCase(request.email())
+        .filter(found -> !found.isEmailVerified())
         .orElseThrow(() -> new BadRequestException("Invalid verification code"));
-    if (user.isEmailVerified()) {
-      return tokens(user);
-    }
     authCodeService.consume(user, AuthCodePurpose.email_verification, request.code());
     user.setEmailVerified(true);
-    user = userRepository.save(user);
-    return tokens(user);
+    userRepository.save(user);
   }
 
   // ── Password reset ───────────────────────────────────────────────────────
@@ -200,7 +202,7 @@ public class AuthService {
         code, AuthCodeService.CODE_TTL_MINUTES);
   }
 
-  @Transactional
+  /** No transaction around it, for the same reason as {@link #verifyEmail}. */
   public void resetPassword(ResetPasswordRequest request) {
     var user = userRepository.findByEmailIgnoreCase(request.email())
         .orElseThrow(() -> new BadRequestException("Invalid reset code"));

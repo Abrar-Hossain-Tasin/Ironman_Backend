@@ -43,18 +43,23 @@ public interface LaundryOrderRepository
 
   List<LaundryOrder> findByCreatedAtGreaterThanEqual(Instant from);
 
-  // For pickup/delivery slot capacity counters.
-  @Query(
-      "select count(o) from LaundryOrder o "
-          + "where o.preferredPickupDate = ?1 and o.preferredPickupTimeSlot = ?2 "
-          + "  and o.status not in (com.ironman.model.OrderStatus.cancelled, com.ironman.model.OrderStatus.returned)")
-  long countActivePickupsForSlot(java.time.LocalDate date, String slot);
+  // For pickup/delivery slot capacity counters. The states go in as values: written into the query
+  // text, Hibernate looks for a database type "orderstatus" that does not exist.
+  List<OrderStatus> TAKES_NO_PLACE = List.of(OrderStatus.cancelled, OrderStatus.returned);
 
-  @Query(
-      "select count(o) from LaundryOrder o "
-          + "where o.preferredDeliveryDate = ?1 and o.preferredDeliveryTimeSlot = ?2 "
-          + "  and o.status not in (com.ironman.model.OrderStatus.cancelled, com.ironman.model.OrderStatus.returned)")
-  long countActiveDeliveriesForSlot(java.time.LocalDate date, String slot);
+  default long countActivePickupsForSlot(java.time.LocalDate date, String slot) {
+    return countByPreferredPickupDateAndPreferredPickupTimeSlotAndStatusNotIn(date, slot, TAKES_NO_PLACE);
+  }
+
+  long countByPreferredPickupDateAndPreferredPickupTimeSlotAndStatusNotIn(
+      java.time.LocalDate date, String slot, Collection<OrderStatus> without);
+
+  default long countActiveDeliveriesForSlot(java.time.LocalDate date, String slot) {
+    return countByPreferredDeliveryDateAndPreferredDeliveryTimeSlotAndStatusNotIn(date, slot, TAKES_NO_PLACE);
+  }
+
+  long countByPreferredDeliveryDateAndPreferredDeliveryTimeSlotAndStatusNotIn(
+      java.time.LocalDate date, String slot, Collection<OrderStatus> without);
 
   /** Bulk: how many orders does each of these customers have? */
   @Query(

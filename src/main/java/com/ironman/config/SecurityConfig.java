@@ -1,6 +1,7 @@
 package com.ironman.config;
 
 import com.ironman.repository.UserRepository;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Arrays;
 import java.util.List;
@@ -58,6 +59,9 @@ public class SecurityConfig {
                     session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authenticationProvider(authenticationProvider)
             .authorizeHttpRequests(auth -> auth
+                    // The error answer belongs to a request that was already checked. Without this
+                    // line every 403 and 500 turned into a 401, and the website signed people out.
+                    .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                     // Permit all auth-related endpoints here so CORS headers are still applied
                     .requestMatchers("/api/v1/auth/**", "/api/v1/health").permitAll()
                     .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/payment-webhooks/**").permitAll()

@@ -1,6 +1,7 @@
 package com.ironman.repository;
 
 import com.ironman.model.Refund;
+import com.ironman.model.RefundStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
@@ -14,16 +15,22 @@ public interface RefundRepository extends JpaRepository<Refund, UUID> {
 
   List<Refund> findAllByOrderByRequestedAtDesc();
 
-  @Query("select coalesce(sum(r.amount), 0) from Refund r "
-      + "where r.order.id = ?1 and r.status = com.ironman.model.RefundStatus.processed")
-  BigDecimal totalProcessedForOrder(UUID orderId);
+  default BigDecimal totalProcessedForOrder(UUID orderId) {
+    return totalForOrder(orderId, RefundStatus.processed);
+  }
+
+  @Query("select coalesce(sum(r.amount), 0) from Refund r where r.order.id = ?1 and r.status = ?2")
+  BigDecimal totalForOrder(UUID orderId, RefundStatus status);
 
   /** Refunds for any of these orders. Used by the customer-detail envelope. */
   List<Refund> findByOrderIdInOrderByRequestedAtDesc(Collection<UUID> orderIds);
 
+  default BigDecimal sumProcessedBetween(Instant from, Instant to) {
+    return sumBetween(RefundStatus.processed, from, to);
+  }
+
   @Query(
       "select coalesce(sum(r.amount), 0) from Refund r "
-          + "where r.status = com.ironman.model.RefundStatus.processed "
-          + "  and r.processedAt >= ?1 and r.processedAt < ?2")
-  BigDecimal sumProcessedBetween(Instant from, Instant to);
+          + "where r.status = ?1 and r.processedAt >= ?2 and r.processedAt < ?3")
+  BigDecimal sumBetween(RefundStatus status, Instant from, Instant to);
 }

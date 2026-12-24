@@ -84,10 +84,9 @@ public class AuthController {
   }
 
   @PostMapping("/verify-email")
-  public AuthResponse verifyEmail(@Valid @RequestBody VerifyEmailRequest request,
-                                  HttpServletResponse response) {
-    AuthResponse auth = authService.verifyEmail(request);
-    return writeAuthResponse(response, auth);
+  public ApiMessage verifyEmail(@Valid @RequestBody VerifyEmailRequest request) {
+    authService.verifyEmail(request);
+    return new ApiMessage("Email address confirmed.");
   }
 
   // ── Password reset ────────────────────────────────────────────────────────

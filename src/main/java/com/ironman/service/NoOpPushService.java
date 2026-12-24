@@ -14,6 +14,6 @@ import org.springframework.stereotype.Service;
 public class NoOpPushService implements PushService {
   @Override
   public void send(User user, String title, String body, String type, UUID referenceId) {
-    log.info("[PUSH SKIPPED] To: {} | {} — {}", user.getId(), title, body);
+    log.info("App message not sent, no provider yet (type {}, for {})", type, referenceId);
   }
 }

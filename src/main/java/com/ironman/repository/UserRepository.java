@@ -27,11 +27,15 @@ public interface UserRepository extends JpaRepository<User, UUID> {
    */
   @Query(
       "select u from User u "
-          + "where u.role = com.ironman.model.UserRole.customer "
+          + "where u.role = :role "
           + "  and (:q is null or :q = '' "
           + "       or lower(u.fullName) like lower(concat('%', :q, '%')) "
           + "       or lower(u.email) like lower(concat('%', :q, '%')) "
           + "       or lower(u.phone) like lower(concat('%', :q, '%'))) "
           + "order by u.createdAt desc")
-  Page<User> searchCustomers(@Param("q") String query, Pageable pageable);
+  Page<User> searchByRole(@Param("role") UserRole role, @Param("q") String query, Pageable pageable);
+
+  default Page<User> searchCustomers(String query, Pageable pageable) {
+    return searchByRole(UserRole.customer, query, pageable);
+  }
 }

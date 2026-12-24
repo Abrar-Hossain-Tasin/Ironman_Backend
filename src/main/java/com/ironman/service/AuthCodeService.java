@@ -11,6 +11,7 @@ import java.time.temporal.ChronoUnit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -56,8 +57,11 @@ public class AuthCodeService {
   /**
    * Verifies the code and marks it consumed. Throws {@link BadRequestException}
    * with a user-safe message on any failure mode.
+   *
+   * <p>Runs in a transaction of its own that also commits when it refuses. Otherwise the count of
+   * wrong tries would be undone together with the error, and a code could be guessed.
    */
-  @Transactional
+  @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = BadRequestException.class)
   public void consume(User user, AuthCodePurpose purpose, String submittedCode) {
     if (submittedCode == null || submittedCode.isBlank()) {
       throw new BadRequestException("Verification code is required");

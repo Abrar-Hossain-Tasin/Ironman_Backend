@@ -51,11 +51,11 @@ public class EmailService {
   @Async
   public void sendHtml(String to, String subject, String html) {
     if (!mailEnabled) {
-      log.info("[EMAIL SKIPPED] To: {} | Subject: {}", to, subject);
+      log.info("[EMAIL SKIPPED] {}", forLog(subject));
       return;
     }
     if (apiKey == null || apiKey.isBlank()) {
-      log.warn("[EMAIL SKIPPED] RESEND_API_KEY not set — To: {} | Subject: {}", to, subject);
+      log.warn("[EMAIL SKIPPED] RESEND_API_KEY not set: {}", forLog(subject));
       return;
     }
     try {
@@ -72,9 +72,9 @@ public class EmailService {
       );
 
       restTemplate.postForObject(RESEND_API, new HttpEntity<>(body, headers), Map.class);
-      log.info("Email sent → {} — {}", to, subject);
+      log.info("Email sent: {}", forLog(subject));
     } catch (Exception ex) {
-      log.error("Email failed → {}: {}", to, ex.getMessage());
+      log.error("Email failed: {}: {}", forLog(subject), forLog(ex.getMessage()));
     }
   }
 
@@ -83,8 +83,8 @@ public class EmailService {
                                  String filename, byte[] attachment,
                                  String contentType) {
     if (!mailEnabled) {
-      log.info("[EMAIL SKIPPED] To: {} | Subject: {} | Attachment: {} ({} bytes)",
-          to, subject, filename, attachment == null ? 0 : attachment.length);
+      log.info("[EMAIL SKIPPED] {} | Attachment: {} ({} bytes)",
+          forLog(subject), filename, attachment == null ? 0 : attachment.length);
       return;
     }
     // Resend supports attachments as base64 in the JSON payload
@@ -115,10 +115,17 @@ public class EmailService {
       }
 
       restTemplate.postForObject(RESEND_API, new HttpEntity<>(payload, headers), Map.class);
-      log.info("Email with attachment sent → {} — {} ({})", to, subject, filename);
+      log.info("Email with attachment sent: {} ({})", forLog(subject), filename);
     } catch (Exception ex) {
-      log.error("Email with attachment failed → {}: {}", to, ex.getMessage());
+      log.error("Email with attachment failed: {}: {}", forLog(subject), forLog(ex.getMessage()));
     }
+  }
+
+  /** The log is no place for e-mail addresses, or for the six digits of a sign-in code. */
+  static String forLog(String text) {
+    return text == null ? "" : text
+        .replaceAll("[\\w.+-]+@[\\w.-]+", "(address)")
+        .replaceAll("\\b\\d{6}\\b", "(code)");
   }
 
   // ─── Templates ───────────────────────────────────────────────────────────

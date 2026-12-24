@@ -18,10 +18,12 @@ public interface OrderIssueRepository extends JpaRepository<OrderIssue, UUID> {
   List<OrderIssue> findByReportedByIdOrderByCreatedAtDesc(UUID reportedById);
 
   /** Bulk: how many open/in_review issues does each of these customers have? */
+  default List<Object[]> openIssueCountsByReporters(Collection<UUID> reporterIds) {
+    return countsByReporters(reporterIds, List.of(IssueStatus.open, IssueStatus.in_review));
+  }
+
   @Query(
       "select i.reportedBy.id, count(i) from OrderIssue i "
-          + "where i.reportedBy.id in ?1 "
-          + "  and i.status in (com.ironman.model.IssueStatus.open, com.ironman.model.IssueStatus.in_review) "
-          + "group by i.reportedBy.id")
-  List<Object[]> openIssueCountsByReporters(Collection<UUID> reporterIds);
+          + "where i.reportedBy.id in ?1 and i.status in ?2 group by i.reportedBy.id")
+  List<Object[]> countsByReporters(Collection<UUID> reporterIds, Collection<IssueStatus> statuses);
 }

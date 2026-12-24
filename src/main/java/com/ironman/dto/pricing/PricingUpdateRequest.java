@@ -1,7 +1,7 @@
 package com.ironman.dto.pricing;
 
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Positive;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
@@ -9,6 +9,6 @@ import java.util.UUID;
 public record PricingUpdateRequest(
     @NotNull UUID serviceCategoryId,
     @NotNull UUID clothingTypeId,
-    @PositiveOrZero BigDecimal price,
+    @NotNull @Positive BigDecimal price,
     LocalDate effectiveFrom
 ) {}
