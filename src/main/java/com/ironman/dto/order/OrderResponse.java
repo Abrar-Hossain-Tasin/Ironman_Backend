@@ -2,6 +2,7 @@ package com.ironman.dto.order;
 
 import com.ironman.config.Right;
 import com.ironman.dto.payment.Money;
+import com.ironman.dto.shop.PieceNoteResponse;
 import com.ironman.dto.user.UserSummary;
 import com.ironman.model.AgreedHow;
 import com.ironman.model.LaundryOrder;
@@ -20,6 +21,7 @@ import com.ironman.model.UserRole;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -28,6 +30,10 @@ import java.util.UUID;
  *
  * @param pickup      the newest visit of its kind. The ones before it are in missedVisits
  * @param count       what both sides agreed on at the door
+ * @param waitingPieces too much in the bag, and the office has to ask
+ * @param pieceNotes  photos, stains and questions, only of the pieces that have any
+ * @param canComeInTwo the finished pieces can come first
+ * @param restNeedsTime the pieces that followed are packed, and nobody has chosen yet when they come
  * @param payLater    why the owner allows it. Only for the office
  * @param parcelWith  who has it, while it is out
  * @param nextPickupCost and the next one: what one more trip costs, after the missed ones
@@ -47,6 +53,9 @@ public record OrderResponse(
     Count shopCount,
     int waitingPieces,
     List<Missing> missingPieces,
+    List<PieceNoteResponse> pieceNotes,
+    boolean canComeInTwo,
+    boolean restNeedsTime,
     LocalDate promisedDay,
     int serviceDays,
     String specialInstructions,
@@ -114,9 +123,14 @@ public record OrderResponse(
         order.getStops().stream().filter(stop -> StopState.MISSED.contains(stop.getState())).map(stop -> StopResponse.from(stop, withPlace)).toList(),
         Count.from(order.doorCount()),
         Count.from(order.shopCount()),
-        (int) order.getPieces().stream().filter(piece -> piece.getMark() == PieceMark.waiting).count(),
+        (int) order.getPieces().stream().filter(Piece::isTooMuch).count(),
         order.getPieces().stream().filter(piece -> piece.getMark() == PieceMark.missing)
             .map(piece -> Missing.from(piece, forOffice)).toList(),
+        order.getPieces().stream().filter(piece -> !PieceMark.NEVER_HERE.contains(piece.getMark()))
+            .sorted(Comparator.comparing(Piece::getTagNumber, Comparator.nullsLast(Comparator.naturalOrder())))
+            .map(piece -> PieceNoteResponse.from(piece, forOffice)).filter(PieceNoteResponse::saysSomething).toList(),
+        order.canComeInTwo(forOffice),
+        order.restNeedsTime(),
         order.getPromisedDay(),
         order.serviceDays(),
         order.getSpecialInstructions(),

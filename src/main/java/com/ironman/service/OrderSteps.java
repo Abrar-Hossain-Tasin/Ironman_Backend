@@ -43,7 +43,7 @@ public class OrderSteps {
       ready, Set.of(delivery_planned, out_for_delivery),
       delivery_planned, Set.of(ready, out_for_delivery),
       out_for_delivery, Set.of(ready, delivery_planned, delivered),
-      delivered, Set.of(closed),
+      delivered, Set.of(closed, ready), // the rest of the order comes later
       closed, Set.of(),
       cancelled, Set.of()));
 
@@ -69,6 +69,9 @@ public class OrderSteps {
       throw new BadRequestException("This is not possible any more. The order is already at another step.");
     }
     order.setStatus(next);
+    if (now == delivered && next == ready) {
+      order.setDeliveredAt(null);
+    }
     switch (next) {
       case picked_up -> order.setPickedUpAt(when);
       case delivered -> order.setDeliveredAt(when);

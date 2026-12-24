@@ -10,10 +10,16 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -103,6 +109,22 @@ public class Piece {
   @Version
   private int version;
 
+  @OneToMany(mappedBy = "piece")
+  @OrderBy("recordedAt")
+  private List<PieceCondition> conditions = new ArrayList<>();
+
+  @OneToMany(mappedBy = "piece")
+  @OrderBy("askedAt")
+  private List<PieceQuestion> questions = new ArrayList<>();
+
+  @OneToMany(mappedBy = "piece")
+  @OrderBy("id")
+  private List<PieceCheck> checks = new ArrayList<>();
+
+  @OneToMany(mappedBy = "piece")
+  @OrderBy("takenAt")
+  private List<Photo> photos = new ArrayList<>();
+
   /** Compared by id, because Hibernate can stand in for either of the two. */
   public boolean isOf(OrderItem line) {
     return item.getId().equals(line.getId());
@@ -111,6 +133,61 @@ public class Piece {
   /** In the shop, and not lost on the way. */
   public boolean isHere() {
     return !PieceMark.NOT_HERE.contains(mark);
+  }
+
+  /** It goes its own way, while the others go on. */
+  public boolean isAside() {
+    return PieceMark.ASIDE.contains(mark);
+  }
+
+  /** The customer takes the others first, and this one is not packed yet. */
+  public boolean isLate() {
+    return laterAgreedAt != null && acceptedAt == null;
+  }
+
+  /** In the shop, or never left it. The parcel of the order can be gone already. */
+  public boolean isInTheShop() {
+    return isHere() && deliveryStop == null;
+  }
+
+  /** The question about a stain that nobody has answered yet. */
+  public Optional<PieceQuestion> openQuestion() {
+    return questions.stream().filter(question -> question.getAnswer() == null).findFirst();
+  }
+
+  /** Found in the bag, and the office still asks if it shall be done. */
+  public boolean isTooMuch() {
+    return extra && mark == PieceMark.waiting && openQuestion().isEmpty();
+  }
+
+  /** The newest sign for the ironer. */
+  public Care care() {
+    return conditions.stream().map(PieceCondition::getCare).filter(Objects::nonNull).reduce((one, later) -> later).filter(care -> care != Care.normal).orElse(null);
+  }
+
+  /** Who ironed it, or shall do it. Empty: nobody. */
+  public User ironedBy() {
+    boolean notIroned = mark == PieceMark.refused || care() == Care.no_iron || !item.getServiceCategory().isNeedsIroning();
+    return notIroned ? null : ironer != null ? ironer : item.getPart().getIroner();
+  }
+
+  /** Dry cleaning, sarees, silk, wool, and everything with a stain or damage. A missing photo is only a warning. */
+  public boolean needsPhoto() {
+    return photos.isEmpty() && mark != PieceMark.refused && (item.getPart().getKind() == PartKind.dry_cleaning || item.getClothingType().isAlwaysPhoto()
+        || conditions.stream().anyMatch(condition -> !condition.getMarks().isEmpty()));
+  }
+
+  /**
+   * It joins the others again. If they are further, it gets a mark and goes behind them.
+   *
+   * @param missing the first step that has not been done with it
+   */
+  public void goesOnFrom(PartStep missing) {
+    ServiceCategory service = item.getServiceCategory();
+    PartStep next = missing.compareTo(PartStep.cleaning) <= 0 && service.isNeedsCleaning() ? PartStep.cleaning
+        : missing.compareTo(PartStep.ironing) <= 0 && service.isNeedsIroning() ? PartStep.ironing : PartStep.final_check;
+    boolean behind = next != PartStep.final_check && item.getPart().getStep().compareTo(next) > 0;
+    mark = !behind ? null : next == PartStep.cleaning ? PieceMark.again_cleaning : PieceMark.again_ironing;
   }
 
   /** One piece of this line, at the price of the booking. */
@@ -139,7 +216,11 @@ public class Piece {
   }
 
   public void isFound() {
-    this.mark = price.signum() == 0 ? PieceMark.refused : null; // nothing is done with a piece that costs nothing
+    if (price.signum() == 0) {
+      this.mark = PieceMark.refused; // nothing is done with a piece that costs nothing
+    } else {
+      goesOnFrom("final_check".equals(lastPlace) ? PartStep.final_check : "ironing".equals(lastPlace) ? PartStep.ironing : PartStep.sorted);
+    }
     this.missingSince = null;
     this.lastPlace = null;
     this.lastPerson = null;

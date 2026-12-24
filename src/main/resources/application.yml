@@ -38,11 +38,18 @@
 #    enabled: true
 
 server:
+  tomcat:
+    max-swallow-size: 20MB # reads a photo that is too big to its end, so that the answer arrives
   port: ${PORT:8080}
 
 spring:
   application:
     name: ironman-backend
+
+  servlet:
+    multipart: # one photo at a time, and the app makes it small before
+      max-file-size: 6MB
+      max-request-size: 7MB
 
   main:
     allow-circular-references: true
@@ -110,6 +117,14 @@ app:
     enabled: ${MAIL_ENABLED:false}
     from: ${MAIL_FROM:noreply@ironman-laundry.com}
     api-key: ${RESEND_API_KEY:}
+  # Photos of clothes. A folder on this computer, or a private bucket of Supabase
+  photos:
+    store: ${PHOTO_STORE:folder}
+    folder: ${PHOTO_FOLDER:photos}
+    supabase:
+      url: ${SUPABASE_URL:}
+      bucket: ${PHOTO_BUCKET:clothes}
+      key: ${SUPABASE_SERVICE_KEY:}
   sms:
     enabled: ${SMS_ENABLED:false}
     # Protects the SMS money, whatever happens

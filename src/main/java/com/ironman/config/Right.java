@@ -38,6 +38,10 @@ public enum Right {
   SEE_ADDRESS(customer, delivery_man, operations_admin, owner),
   /** Move or cancel before the pickup. Customers only their own orders. */
   CHANGE_ORDER(customer, operations_admin, owner),
+  /** Say yes or no when a stain is risky. The office does it for somebody who calls. */
+  ANSWER_QUESTION(customer, operations_admin, owner),
+  /** Customers of their own orders, delivery men of their stops. */
+  SEE_PHOTO(customer, delivery_man, shift_lead, stain_expert, ironer, packer, operations_admin, accounts_admin, owner),
   /** Where the delivery man of an order is now. */
   FOLLOW_DELIVERY(customer, operations_admin, owner),
 
@@ -47,10 +51,21 @@ public enum Right {
   SHOP_WORK(shift_lead, stain_expert, ironer, packer, owner),
   /** Take the bags in, open them, move the orders on, and give work to the ironers. */
   LEAD_SHOP(shift_lead, owner),
+  /** Write down how a piece looks before the work, ask the customer about a stain, refuse a piece. */
+  CONDITION(stain_expert, shift_lead, owner),
+  /** A single piece that goes its own way is done. Ironers only their own. */
+  FINISH_PIECE(shift_lead, stain_expert, ironer, owner),
   /** The own ironing. */
   IRON(ironer, owner),
   /** The final check, and the parcels that leave. */
   PACK(packer, shift_lead, owner),
+
+  /** Where every piece is. */
+  SEE_PLACES(shift_lead, operations_admin, owner),
+  /** What all ironers have done. The money only for those who may see the pay. */
+  SEE_IRONING(shift_lead, packer, accounts_admin, owner),
+  SEE_PAY(accounts_admin, owner),
+  IRONING_RATES(owner),
 
   SEE_ALL_ORDERS(operations_admin, accounts_admin, owner),
   /** Confirm orders, give out work, see where everybody is. */

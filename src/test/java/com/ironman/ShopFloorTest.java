@@ -115,7 +115,7 @@ class ShopFloorTest extends ApiTest {
     assertThat(status(shop, order)).isEqualTo("delivery_planned");
     // It turns up before the parcel leaves: the order is not ready any more
     shop.packer().api().post("/shop/pieces/" + gone + "/found").ok();
-    assertThat(status(shop, order)).isEqualTo("sorted");
+    assertThat(status(shop, order)).isEqualTo("final_check"); // where it was missed
     shop.packer().api().post("/shop/pieces/" + gone + "/found").refused(400);
   }
 
@@ -139,7 +139,7 @@ class ShopFloorTest extends ApiTest {
     shop.open(shop.inTheShop(customer(), shop.item(1, "Shirt", "Iron")), 0).refused(400);
   }
 
-  /** One pair of trousers more than at the door waits for the customer's yes. The rest of its part waits with it. */
+  /** Two shirts more than at the door lie aside until the customer says yes. The others go on, and the two follow them. */
   @Test
   void aPieceTooMuchIsDoneOnlyAfterTheCustomersYes() {
     var shop = shop();
@@ -150,7 +150,9 @@ class ShopFloorTest extends ApiTest {
     UUID part = shop.part(order, "laundry");
     assertThat(shop.seenBy(customer, order).money("$.totalAmount")).isEqualByComparingTo("140");
     assertThat(shop.seenByOffice(order).<Integer>read("$.waitingPieces")).isEqualTo(2);
-    shop.next(part, "sorted").refused(400);
+    shop.next(part, "sorted").ok();
+    shop.next(part, "ironing").ok();
+    assertThat(shop.check(shop.packer(), part, true, 2).refused(400).text()).contains("5 of 7");
     var question = office.get("/admin/orders/" + order + "/extra-pieces").ok();
     assertThat(question.<Integer>read("$.lines[0].quantity")).isEqualTo(2);
     assertThat(question.money("$.total")).isEqualByComparingTo("180");
@@ -162,7 +164,10 @@ class ShopFloorTest extends ApiTest {
     office.post("/admin/orders/" + order + "/extra-pieces", "doThem", true, "agreedName", "Rafi", "total", 180).refused(400);
     assertThat(db.queryForObject("select agreed_name || ' ' || agreed_how || ' ' || agreed_total from counts where order_id = ? and kind = 'office'",
         String.class, order)).isEqualTo("Rafi call 180.00");
-    shop.next(part, "sorted").ok();
+    var single = shop.ironer().api().get("/shop/single-pieces").ok().<List<String>>read("$[?(@.order.orderId=='" + order + "')].piece.id");
+    assertThat(single).hasSize(2);
+    single.forEach(id -> shop.ironer().api().post("/shop/pieces/" + id + "/done", "from", "again_ironing").ok());
+    shop.ready(part).ok();
 
     // No: it comes back as it is and costs nothing
     UUID other = shop.inTheShop(customer(), shop.item(2, "Shirt", "Wash"));

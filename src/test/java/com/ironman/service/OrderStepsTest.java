@@ -21,7 +21,7 @@ class OrderStepsTest {
       "picked_up, in_shop",
       "delivery_planned, ready out_for_delivery",
       "out_for_delivery, ready delivery_planned delivered",
-      "delivered, closed",
+      "delivered, closed ready", // the rest comes later
       "closed, ''",
       "cancelled, ''",
       "in_shop, " + SHOP,

@@ -78,7 +78,7 @@ public class ShopFloorService {
   public BoardResponse board() {
     List<LaundryOrder> orders = orderRepository.findByStatusIn(EnumSet.range(OrderStatus.in_shop, OrderStatus.final_check));
     var inWork = orders.stream().flatMap(order -> order.getParts().stream()).filter(part -> part.getStep() == PartStep.ironing)
-        .collect(Collectors.groupingBy(part -> part.getIroner().getId(), Collectors.summingInt(part -> part.piecesHere().size())));
+        .collect(Collectors.groupingBy(part -> part.getIroner().getId(), Collectors.summingInt(part -> part.piecesTogether().size())));
     return new BoardResponse(firstDueFirst(orders),
         userRepository.findByRoleInOrderByFullName(List.of(UserRole.ironer)).stream().filter(User::isActive)
             .map(ironer -> new BoardResponse.Ironer(ironer.getId(), ironer.getFullName(), inWork.getOrDefault(ironer.getId(), 0))).toList());
@@ -94,8 +94,8 @@ public class ShopFloorService {
     if (part.getStep() == PartStep.final_check) {
       throw new BadRequestException("The final check says when it is ready.");
     }
-    if (part.isWaitingForTheCustomer()) {
-      throw new BadRequestException("One piece waits for the customer's answer. The office is asking.");
+    if (part.isHeldUp()) {
+      throw new BadRequestException("There is nothing to do yet. It waits for the customer's answer.");
     }
     goOn(part, request.ironerId());
     return ShopOrderResponse.from(part.getOrder());
@@ -109,7 +109,7 @@ public class ShopFloorService {
     if (part.getStep() == PartStep.ready || before == null || before == PartStep.waiting) {
       throw new BadRequestException("From here nothing goes back.");
     }
-    part.piecesHere().forEach(piece -> piece.setArrivedAt(null));
+    part.piecesTogether().stream().filter(piece -> piece.getAcceptedAt() == null).forEach(piece -> piece.setArrivedAt(null));
     if (before == PartStep.ironing && part.getIroner() == null) {
       throw new BadRequestException("Nobody has ironed it yet.");
     }
@@ -167,12 +167,12 @@ public class ShopFloorService {
   }
 
   private void tellIroner(OrderPart part) {
-    int pieces = part.piecesHere().size();
+    int pieces = part.piecesTogether().size();
     notificationService.notifyUser(part.getIroner(), MessageKind.ironing, part.getOrder(), null, "New work: " + part.getOrder().getOrderNumber(),
         pieces + (pieces == 1 ? " piece" : " pieces") + " to iron.");
   }
 
-  private User ironer(UUID id) {
+  User ironer(UUID id) {
     return userRepository.findById(id).filter(user -> user.getRole() == UserRole.ironer && user.isActive())
         .orElseThrow(() -> new BadRequestException("Please choose an ironer whose account is switched on."));
   }

@@ -2,6 +2,7 @@ package com.ironman.support;
 
 import com.jayway.jsonpath.Configuration;
 import com.jayway.jsonpath.JsonPath;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -13,6 +14,7 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -118,6 +120,24 @@ public final class Api {
     }
     return send(request.method(method,
         body == null || body.isEmpty() ? BodyPublishers.noBody() : BodyPublishers.ofString(json(body))));
+  }
+
+  /** A photo, as the phone sends it. */
+  public Answer upload(String path, byte[] file, Instant takenAt) {
+    if (securityToken == null && appVersion == null) {
+      securityToken = get("/auth/csrf").ok().text("$.csrfToken");
+    }
+    String edge = "----edge" + UUID.randomUUID();
+    var body = new ByteArrayOutputStream();
+    body.writeBytes(("--" + edge + "\r\nContent-Disposition: form-data; name=\"takenAt\"\r\n\r\n" + takenAt + "\r\n--" + edge
+        + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+    body.writeBytes(file);
+    body.writeBytes(("\r\n--" + edge + "--\r\n").getBytes(StandardCharsets.UTF_8));
+    var request = request(path).header("Content-Type", "multipart/form-data; boundary=" + edge);
+    if (securityToken != null) {
+      request.header("X-CSRF-Token", securityToken);
+    }
+    return send(request.POST(BodyPublishers.ofByteArray(body.toByteArray())));
   }
 
   /** For requests that the website never sends: own headers, a body that is not JSON, no security token. */

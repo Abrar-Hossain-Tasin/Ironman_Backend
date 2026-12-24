@@ -5,17 +5,28 @@ import com.ironman.config.Right;
 import com.ironman.dto.shop.BagResponse;
 import com.ironman.dto.shop.BoardResponse;
 import com.ironman.dto.shop.CheckRequest;
+import com.ironman.dto.shop.ConditionRequest;
 import com.ironman.dto.shop.HandOutRequest;
 import com.ironman.dto.shop.IronerRequest;
 import com.ironman.dto.shop.OpenBagRequest;
 import com.ironman.dto.shop.ParcelResponse;
+import com.ironman.dto.shop.PieceDoneRequest;
+import com.ironman.dto.shop.PlacesResponse;
+import com.ironman.dto.shop.SendBackRequest;
 import com.ironman.dto.shop.ShopOrderResponse;
+import com.ironman.dto.shop.SinglePieceResponse;
 import com.ironman.dto.shop.StepRequest;
+import com.ironman.dto.shop.TagRequest;
+import com.ironman.dto.shop.TaggedPieceResponse;
 import com.ironman.dto.shop.TakeBackRequest;
+import com.ironman.dto.shop.TextRequest;
+import com.ironman.service.ConditionService;
 import com.ironman.service.ParcelService;
 import com.ironman.service.PieceService;
 import com.ironman.service.ShopFloorService;
 import jakarta.validation.Valid;
+import java.io.IOException;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -25,7 +36,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /** The work in the shop. */
 @RestController
@@ -34,6 +48,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ShopController {
   private final ShopFloorService shopFloorService;
   private final PieceService pieceService;
+  private final ConditionService conditionService;
   private final ParcelService parcelService;
 
   // ── The shift lead ───────────────────────────────────────────────────────────
@@ -83,6 +98,65 @@ public class ShopController {
     return shopFloorService.giveToIroner(id, request);
   }
 
+  // ── Single pieces ────────────────────────────────────────────────────────────
+
+  /** What waits for an answer, comes back from the packer, or follows after the parcel. */
+  @Needs(Right.SHOP_WORK)
+  @GetMapping("/single-pieces")
+  public List<SinglePieceResponse> singlePieces() {
+    return pieceService.singlePieces();
+  }
+
+  @Needs(Right.FINISH_PIECE)
+  @PostMapping("/pieces/{id}/done")
+  public ShopOrderResponse done(@PathVariable UUID id, @Valid @RequestBody PieceDoneRequest request) {
+    return pieceService.done(id, request);
+  }
+
+  /** Whose is this? The number stands on the tag. */
+  @Needs(Right.SHOP_WORK)
+  @GetMapping("/tags/{number}")
+  public TaggedPieceResponse findByTag(@PathVariable int number) {
+    return pieceService.findByTag(number);
+  }
+
+  @Needs(Right.LEAD_SHOP)
+  @PutMapping("/pieces/{id}/tag")
+  public ShopOrderResponse changeTag(@PathVariable UUID id, @Valid @RequestBody TagRequest request) {
+    return pieceService.changeTag(id, request.number());
+  }
+
+  /** Before the work by the stain expert or the shift lead, later by everybody who finds something. */
+  @Needs(Right.SHOP_WORK)
+  @PostMapping("/pieces/{id}/condition")
+  public ShopOrderResponse record(@PathVariable UUID id, @Valid @RequestBody ConditionRequest request) {
+    return conditionService.record(id, request);
+  }
+
+  @Needs(Right.SHOP_WORK)
+  @PostMapping("/pieces/{id}/photos")
+  public ShopOrderResponse addPhoto(@PathVariable UUID id, @RequestPart MultipartFile file, @RequestParam(required = false) Instant takenAt) throws IOException {
+    return conditionService.addPhoto(id, file.getBytes(), takenAt);
+  }
+
+  @Needs(Right.CONDITION)
+  @PostMapping("/pieces/{id}/question")
+  public ShopOrderResponse ask(@PathVariable UUID id, @Valid @RequestBody TextRequest request) {
+    return conditionService.ask(id, request.text());
+  }
+
+  @Needs(Right.CONDITION)
+  @PostMapping("/pieces/{id}/refuse")
+  public ShopOrderResponse refuse(@PathVariable UUID id, @Valid @RequestBody TextRequest request) {
+    return conditionService.refuse(id, request.text());
+  }
+
+  @Needs(Right.SEE_PLACES)
+  @GetMapping("/places")
+  public PlacesResponse places() {
+    return pieceService.places();
+  }
+
   // ── The ironer ───────────────────────────────────────────────────────────────
 
   @Needs(Right.IRON)
@@ -110,6 +184,19 @@ public class ShopController {
   @PostMapping("/parts/{id}/check")
   public ShopOrderResponse check(@PathVariable UUID id, @Valid @RequestBody CheckRequest request) {
     return pieceService.check(id, request);
+  }
+
+  /** A piece that follows after the parcel is good. */
+  @Needs(Right.PACK)
+  @PostMapping("/pieces/{id}/accept")
+  public ShopOrderResponse accept(@PathVariable UUID id) {
+    return pieceService.acceptLate(id);
+  }
+
+  @Needs(Right.PACK)
+  @PostMapping("/pieces/{id}/send-back")
+  public ShopOrderResponse sendBack(@PathVariable UUID id, @Valid @RequestBody SendBackRequest request) {
+    return pieceService.sendBack(id, request);
   }
 
   @Needs(Right.PACK)

@@ -73,6 +73,7 @@ class RightsTest extends ApiTest {
         GET /users/me/sessions
         DELETE /users/me/sessions
         GET /notifications
+        GET /photos/{id}
         PUT /notifications/{id}/read
         PUT /notifications/read-all
         """);
@@ -92,6 +93,8 @@ class RightsTest extends ApiTest {
         POST /orders/quote
         PUT /orders/{id}/cancel
         PATCH /orders/{id}/reschedule
+        POST /orders/{id}/questions/{question}/answer
+        POST /orders/{id}/rest-later
         GET /location/orders/{orderId}
         GET /location/orders/{orderId}/stream
         """);
@@ -128,16 +131,42 @@ class RightsTest extends ApiTest {
         POST /shop/parts/{id}/next
         POST /shop/parts/{id}/back
         PUT /shop/parts/{id}/ironer
+        PUT /shop/pieces/{id}/tag
         """);
     TABLE.put(Set.of(ironer, owner), """
         GET /shop/my-work
         POST /shop/parts/{id}/ironed
+        GET /shop/my-count
+        GET /shop/my-count/day
+        """);
+    TABLE.put(Set.of(shift_lead, stain_expert, ironer, packer, owner), """
+        GET /shop/single-pieces
+        GET /shop/tags/{number}
+        POST /shop/pieces/{id}/condition
+        POST /shop/pieces/{id}/photos
+        """);
+    TABLE.put(Set.of(shift_lead, stain_expert, ironer, owner), """
+        POST /shop/pieces/{id}/done
+        """);
+    TABLE.put(Set.of(shift_lead, stain_expert, owner), """
+        POST /shop/pieces/{id}/question
+        POST /shop/pieces/{id}/refuse
+        """);
+    TABLE.put(Set.of(shift_lead, operations_admin, owner), """
+        GET /shop/places
+        """);
+    TABLE.put(Set.of(shift_lead, packer, accounts_admin, owner), """
+        GET /shop/ironing
+        GET /shop/ironing/{ironerId}
         """);
     TABLE.put(Set.of(packer, shift_lead, owner), """
         GET /shop/checks
         POST /shop/parts/{id}/check
         POST /shop/pieces/{id}/missing
         POST /shop/pieces/{id}/found
+        POST /shop/pieces/{id}/accept
+        POST /shop/pieces/{id}/send-back
+        POST /shop/ironing/checks/{id}/correct
         GET /shop/parcels
         POST /shop/orders/{id}/hand-out
         POST /shop/orders/{id}/take-back
@@ -181,10 +210,12 @@ class RightsTest extends ApiTest {
         PUT /payments/{id}/verify
         PUT /payments/{id}/not-found
         POST /payments/orders/{orderId}
+        GET /admin/ironing-rates
         """);
     TABLE.put(Set.of(owner), """
         GET /auth/admin/staff/{id}/history
         PUT /admin/orders/{id}/pay-later
+        PUT /admin/ironing-rates/{clothingTypeId}
         GET /admin/coupons
         POST /admin/coupons
         PUT /admin/coupons/{id}

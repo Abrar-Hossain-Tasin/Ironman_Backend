@@ -1,5 +1,8 @@
 package com.ironman.dto.shop;
 
+import com.ironman.model.Care;
+import com.ironman.model.CheckResult;
+import com.ironman.model.ConditionMark;
 import com.ironman.model.Finish;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderItem;
@@ -7,6 +10,7 @@ import com.ironman.model.OrderPart;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.PartKind;
 import com.ironman.model.PartStep;
+import com.ironman.model.PieceCheck;
 import com.ironman.model.PieceMark;
 import com.ironman.model.Stop;
 import com.ironman.model.StopKind;
@@ -15,6 +19,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -35,16 +40,24 @@ public record ShopOrderResponse(
     String specialInstructions,
     List<Part> parts
 ) {
+  /** What stands over a single piece. */
+  public record Heading(UUID orderId, String orderNumber, OrderStatus status, LocalDate dueDay, LocalTime dueTime, boolean late) {
+    static Heading from(LaundryOrder order) {
+      Stop back = order.visit(StopKind.delivery);
+      return new Heading(order.getId(), order.getOrderNumber(), order.getStatus(), back.getDay(), back.getWindow().getStartsAt(), isLate(order));
+    }
+  }
+
   /**
-   * @param next    the step that comes now. Empty at the end, and while somebody has to ask the customer
+   * @param next    the step that comes now. Empty at the end, and while every piece waits for the customer
    * @param before  for a tap that was wrong
    * @param waiting there is a piece that needs the customer's yes
    */
   public record Part(UUID id, PartKind kind, PartStep step, Instant since, PartStep next, PartStep before, boolean waiting, UUID ironerId,
                      String ironer, List<Line> lines) {
     static Part from(OrderPart part) {
-      boolean waiting = part.isWaitingForTheCustomer();
-      return new Part(part.getId(), part.getKind(), part.getStep(), part.getStepSince(), waiting ? null : part.nextStep(), part.stepBefore(),
+      boolean waiting = part.piecesHere().stream().anyMatch(piece -> piece.getMark() == PieceMark.waiting);
+      return new Part(part.getId(), part.getKind(), part.getStep(), part.getStepSince(), part.isHeldUp() ? null : part.nextStep(), part.stepBefore(),
           waiting, part.getIroner() == null ? null : part.getIroner().getId(), part.getIroner() == null ? null : part.getIroner().getFullName(),
           part.getOrder().getItems().stream().filter(item -> item.getPart().getId().equals(part.getId())).map(Line::from).filter(line -> !line.pieces().isEmpty()).toList());
     }
@@ -56,18 +69,52 @@ public record ShopOrderResponse(
           item.getOrder().getPieces().stream()
               .filter(piece -> piece.isOf(item) && !PieceMark.NEVER_HERE.contains(piece.getMark()))
               .sorted(Comparator.comparing(com.ironman.model.Piece::getCreatedAt).thenComparing(com.ironman.model.Piece::getId))
-              .map(piece -> new Piece(piece.getId(), piece.getMark(), piece.isExtra(), piece.getArrivedAt() != null, piece.getAcceptedAt() != null))
+              .map(Piece::from)
               .toList());
     }
   }
 
-  /** @param arrived it lies in front of the packer */
-  public record Piece(UUID id, PieceMark mark, boolean extra, boolean arrived, boolean packed) {}
+  /** Why the packer sent it back. */
+  public record SentBack(String reason, String by, Instant at) {
+    static SentBack from(PieceCheck check) {
+      return new SentBack(check.getReason(), check.getCheckedBy().getFullName(), check.getCheckedAt());
+    }
+  }
+
+  /**
+   * @param tag        the number on the tag. Empty before the bag is opened
+   * @param tooMuch    it was not in the count at the door, and the office asks the customer about it
+   * @param arrived    it lies in front of the packer
+   * @param later      it follows after the parcel
+   * @param marks      what was seen on it, for example an old stain
+   * @param needsPhoto a photo is missing. Only a warning: a broken camera does not stop the shop
+   * @param question   the newest one
+   * @param ironerId   and ironer: only if another ironer has it than the rest
+   */
+  public record Piece(UUID id, Integer tag, PieceMark mark, boolean extra, boolean tooMuch, boolean arrived, boolean packed, boolean later, Care care,
+                      List<ConditionMark> marks, List<String> notes, boolean needsPhoto, List<PhotoResponse> photos, QuestionResponse question,
+                      SentBack sentBack, UUID ironerId, String ironer) {
+    public static Piece from(com.ironman.model.Piece piece) {
+      var ironer = piece.getIroner();
+      var last = piece.getAcceptedAt() != null ? null : piece.getChecks().stream().filter(check -> check.getStruckAt() == null).reduce((one, later) -> later)
+          .filter(check -> check.getResult() == CheckResult.sent_back).orElse(null);
+      return new Piece(piece.getId(), piece.getTagNumber(), piece.getMark(), piece.isExtra(), piece.isTooMuch(), piece.getArrivedAt() != null,
+          piece.getAcceptedAt() != null, piece.isLate(), piece.care(), piece.getConditions().stream().flatMap(condition -> condition.getMarks().stream()).distinct().toList(),
+          piece.getConditions().stream().map(condition -> condition.getNote()).filter(Objects::nonNull).toList(), piece.needsPhoto(),
+          piece.getPhotos().stream().map(photo -> PhotoResponse.from(photo, true)).toList(),
+          piece.getQuestions().stream().reduce((one, later) -> later).map(QuestionResponse::from).orElse(null), last == null ? null : SentBack.from(last),
+          ironer == null ? null : ironer.getId(), ironer == null ? null : ironer.getFullName());
+    }
+  }
+
+  private static boolean isLate(LaundryOrder order) {
+    return order.serviceIsNotFinished() && Instant.now().isAfter(order.dueAt());
+  }
 
   public static ShopOrderResponse from(LaundryOrder order) {
     Stop back = order.visit(StopKind.delivery);
     return new ShopOrderResponse(order.getId(), order.getOrderNumber(), order.getStatus(), order.getBagNumber(), order.getBagCount(),
-        back.getDay(), back.getWindow().getStartsAt(), order.serviceIsNotFinished() && Instant.now().isAfter(order.dueAt()),
+        back.getDay(), back.getWindow().getStartsAt(), isLate(order),
         order.getSpecialInstructions(), order.getParts().stream().map(Part::from).filter(part -> !part.lines().isEmpty()).toList());
   }
 }

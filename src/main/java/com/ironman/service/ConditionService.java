@@ -1,0 +1,266 @@
+package com.ironman.service;
+
+import com.ironman.config.BadRequestException;
+import com.ironman.config.NotFoundException;
+import com.ironman.config.Right;
+import com.ironman.config.ShopTime;
+import com.ironman.dto.order.OrderResponse;
+import com.ironman.dto.shop.ConditionRequest;
+import com.ironman.dto.shop.ShopOrderResponse;
+import com.ironman.model.LaundryOrder;
+import com.ironman.model.MessageKind;
+import com.ironman.model.PartStep;
+import com.ironman.model.Photo;
+import com.ironman.model.PhotoPurpose;
+import com.ironman.model.Piece;
+import com.ironman.model.PieceCondition;
+import com.ironman.model.PieceMark;
+import com.ironman.model.PieceQuestion;
+import com.ironman.model.StainAnswer;
+import com.ironman.model.User;
+import com.ironman.model.UserRole;
+import com.ironman.repository.LaundryOrderRepository;
+import com.ironman.repository.PhotoRepository;
+import com.ironman.repository.PieceConditionRepository;
+import com.ironman.repository.PieceQuestionRepository;
+import com.ironman.repository.PieceRepository;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** How a piece looked before the work, photos of it, and what the customer says about a risky stain. */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ConditionService {
+  /** A photo can wait on a phone. An older one is a mistake of its clock. */
+  private static final Duration OLDEST_PHOTO = Duration.ofHours(24);
+
+  private final PrincipalService principalService;
+  private final LaundryOrderRepository orderRepository;
+  private final PieceRepository pieceRepository;
+  private final PieceConditionRepository conditionRepository;
+  private final PieceQuestionRepository questionRepository;
+  private final PhotoRepository photoRepository;
+  private final PhotoStore photoStore;
+  private final OrderAccess orderAccess;
+  private final CouponService couponService;
+  private final MoneyService moneyService;
+  private final HistoryService historyService;
+  private final NotificationService notificationService;
+  private final TransactionTemplate transaction;
+
+  // ── What somebody sees ───────────────────────────────────────────────────────
+
+  /** Before the work it is proof of what was old. Later it is written down as found during the work, and the office hears it. */
+  @Transactional
+  public ShopOrderResponse record(UUID id, ConditionRequest request) {
+    Piece piece = lockPiece(id);
+    User me = mayLookAt(piece);
+    var condition = new PieceCondition();
+    condition.setPiece(piece);
+    condition.setMarks(request.marks() == null ? List.of() : request.marks().stream().sorted().toList());
+    condition.setCare(request.care());
+    condition.setNote(request.note() == null || request.note().isBlank() ? null : request.note().trim());
+    condition.setFoundInWork(!isBeforeWork(piece));
+    condition.setRecordedBy(me);
+    if (condition.getMarks().isEmpty() && condition.getCare() == null && condition.getNote() == null) {
+      throw new BadRequestException("Please choose what you see.");
+    }
+    piece.getConditions().add(conditionRepository.save(condition));
+    if (condition.isFoundInWork() && (!condition.getMarks().isEmpty() || condition.getNote() != null)) {
+      String what = String.join(", ", condition.getMarks().stream().map(mark -> mark.name().replace('_', ' ')).toList());
+      String text = PieceService.nameWithTag(piece) + ": " + what + (condition.getNote() == null ? "" : (what.isEmpty() ? "" : ". ") + "“" + condition.getNote() + "”")
+          + ". Seen by " + me.getFullName() + " during the work.";
+      LaundryOrder order = piece.getOrder();
+      notificationService.notifyAdmins(MessageKind.stain, order, null, "Found on a piece: " + order.getOrderNumber(), text);
+      if (me.getRole() != UserRole.shift_lead) {
+        notificationService.notifyShop(MessageKind.stain, order, null, "Found on a piece: " + order.getOrderNumber(), text);
+      }
+    }
+    return ShopOrderResponse.from(piece.getOrder());
+  }
+
+  /** @param takenAt by the clock of the phone */
+  @Transactional
+  public ShopOrderResponse addPhoto(UUID id, byte[] file, Instant takenAt) {
+    byte[] jpeg = PhotoFile.cleaned(file);
+    Piece piece = lockPiece(id);
+    LaundryOrder order = piece.getOrder();
+    User me = mayLookAt(piece);
+    Instant now = Instant.now();
+    var photo = new Photo();
+    photo.setOrder(order);
+    photo.setPiece(piece);
+    photo.setPurpose(isBeforeWork(piece) ? PhotoPurpose.condition : PhotoPurpose.found);
+    photo.setTakenBy(me);
+    photo.setTakenAt(takenAt == null || takenAt.isAfter(now) || takenAt.isBefore(now.minus(OLDEST_PHOTO)) ? now : takenAt);
+    photo.setStoragePath("orders/" + order.getId() + "/" + UUID.randomUUID() + ".jpg");
+    boolean isFirst = photo.getPurpose() == PhotoPurpose.condition && !photoRepository.existsByOrderIdAndPurpose(order.getId(), PhotoPurpose.condition);
+    photoStore.save(photo.getStoragePath(), jpeg);
+    piece.getPhotos().add(photoRepository.save(photo));
+    if (isFirst) {
+      notificationService.notifyUser(order.getCustomer(), MessageKind.condition, order, order.getId(), "Photos of your clothes: " + order.getOrderNumber(),
+          "We have photographed them before the work. You find the photos on the page of the order.");
+    }
+    return ShopOrderResponse.from(order);
+  }
+
+  /** The picture itself, for people who may see the order. The people of the shop see everything but the reports of customers. */
+  @Transactional(readOnly = true)
+  public byte[] photo(UUID id) {
+    Photo photo = photoRepository.findById(id).orElseThrow(() -> new NotFoundException("Photo not found"));
+    UserRole role = principalService.currentUser().getRole();
+    boolean fromTheShop = photo.getPurpose() != PhotoPurpose.claim;
+    if (!(Right.SHOP_WORK.allows(role) && fromTheShop)) {
+      orderAccess.load(photo.getOrder().getId());
+      if (photo.getPurpose() == PhotoPurpose.found && !Right.SEE_ALL_ORDERS.allows(role)) {
+        throw new NotFoundException("Photo not found");
+      }
+    }
+    return photoStore.load(photo.getStoragePath());
+  }
+
+  // ── A question to the customer ───────────────────────────────────────────────
+
+  /** The piece lies aside until there is an answer, and the others go on. */
+  @Transactional
+  public ShopOrderResponse ask(UUID id, String question) {
+    Piece piece = lockPiece(id);
+    if (!isBeforeWork(piece) || piece.getMark() != null) {
+      throw new BadRequestException(piece.getMark() == PieceMark.waiting ? "This piece waits for an answer already." : "The customer can only be asked before the work.");
+    }
+    var asked = new PieceQuestion();
+    asked.setPiece(piece);
+    asked.setQuestion(question.trim());
+    asked.setAskedBy(principalService.currentUser());
+    asked.setAnswerDueAt(ShopTime.startOf(ShopTime.today().plusDays(2)));
+    piece.getQuestions().add(questionRepository.save(asked));
+    piece.setMark(PieceMark.waiting);
+    LaundryOrder order = piece.getOrder();
+    notificationService.notifyUser(order.getCustomer(), MessageKind.question, order, asked.getId(), "A question about " + order.getOrderNumber(),
+        PieceService.nameOf(piece.getItem()) + ": " + asked.getQuestion() + " Please say yes or no on the page of the order, or call us. Without an answer until tomorrow night we clean it gently, and the stain can stay.");
+    notificationService.notifyAdmins(MessageKind.stain, order, asked.getId(), "Question to the customer: " + order.getOrderNumber(),
+        PieceService.nameWithTag(piece) + ": " + asked.getQuestion());
+    return ShopOrderResponse.from(order);
+  }
+
+  /** By the customer, or by the office for somebody who calls. */
+  @Transactional
+  public OrderResponse answer(UUID orderId, UUID questionId, boolean yes) {
+    LaundryOrder order = orderAccess.loadForUpdate(orderId);
+    PieceQuestion question = order.getPieces().stream().flatMap(piece -> piece.getQuestions().stream()).filter(one -> one.getId().equals(questionId)).findFirst()
+        .orElseThrow(() -> new NotFoundException("Question not found"));
+    if (question.getAnswer() != null) {
+      throw new BadRequestException("This question has an answer already.");
+    }
+    User me = principalService.currentUser();
+    question.answered(yes ? StainAnswer.yes : StainAnswer.no, me);
+    goOn(question.getPiece());
+    notificationService.notifyShop(MessageKind.stain, order, questionId, (yes ? "Yes: " : "No: ") + order.getOrderNumber(),
+        PieceService.nameWithTag(question.getPiece()) + ". " + (yes ? "The customer says yes." : "The customer says no. Please clean it gently and leave the stain."));
+    return moneyService.shown(order);
+  }
+
+  /** Nobody has answered until the end of the next day. */
+  @Scheduled(cron = "0 5 * * * *", zone = "${app.timezone}")
+  public void endQuestions() {
+    for (UUID id : questionRepository.findOverdue(Instant.now())) {
+      try {
+        endQuestion(id);
+      } catch (RuntimeException ex) {
+        // Answered in this moment. If not, the next hour looks again
+        log.warn("Question {} stays open: {}", id, ex.getClass().getSimpleName());
+      }
+    }
+  }
+
+  /** Gently, because without a yes nothing is risked. */
+  public void endQuestion(UUID id) {
+    transaction.executeWithoutResult(work -> end(id));
+  }
+
+  private void end(UUID id) {
+    LaundryOrder order = questionRepository.findOrder(id).flatMap(orderRepository::findForUpdate).orElseThrow();
+    PieceQuestion question = questionRepository.findById(id).orElseThrow();
+    if (question.getAnswer() != null) {
+      return;
+    }
+    question.answered(StainAnswer.no_answer, null);
+    goOn(question.getPiece());
+    notificationService.notifyUser(order.getCustomer(), MessageKind.condition, order, id, "We go on with " + order.getOrderNumber(),
+        "We had no answer about " + PieceService.nameOf(question.getPiece().getItem()) + ", so we clean it gently. The stain can stay.");
+    notificationService.notifyShop(MessageKind.stain, order, id, "No answer: " + order.getOrderNumber(),
+        PieceService.nameWithTag(question.getPiece()) + ". Please clean it gently and leave the stain.");
+  }
+
+  private static void goOn(Piece piece) {
+    if (piece.getMark() == PieceMark.waiting) {
+      piece.goesOnFrom(PartStep.sorted);
+    }
+  }
+
+  // ── A piece that is not worked on ────────────────────────────────────────────
+
+  /** It goes back untouched and costs nothing. The order gets cheaper by its price, and never dearer. */
+  @Transactional
+  public ShopOrderResponse refuse(UUID id, String reason) {
+    Piece piece = lockPiece(id);
+    if (!isBeforeWork(piece) || piece.isTooMuch() || piece.getMark() != null && piece.getMark() != PieceMark.waiting) {
+      throw new BadRequestException("A piece can only be refused before the work.");
+    }
+    LaundryOrder order = piece.getOrder();
+    piece.openQuestion().ifPresent(question -> question.answered(StainAnswer.no_answer, null));
+    historyService.orderChanged(order.getId(), "piece", piece.getId(), "mark", piece.getMark(), PieceMark.refused, reason.trim());
+    PriceRule.Bill bill = PriceRule.less(order, order.getServicesTotal().subtract(piece.getPrice()));
+    piece.setMark(PieceMark.refused);
+    piece.setPrice(BigDecimal.ZERO);
+    piece.setPriceReason(reason.trim());
+    couponService.set(order, bill.discount());
+    bill.writeInto(order);
+    BigDecimal tooMuch = moneyService.of(order).due().negate();
+    notificationService.notifyUser(order.getCustomer(), MessageKind.pieces, order, piece.getId(), "We cannot do one piece: " + order.getOrderNumber(),
+        PieceService.nameOf(piece.getItem()) + ": " + reason.trim() + ". It comes back untouched and costs nothing. The total is now " + MoneyService.text(bill.total()) + "."
+            + (tooMuch.signum() > 0 ? " You get " + MoneyService.text(tooMuch) + " back." : ""));
+    if (tooMuch.signum() > 0) {
+      notificationService.notifyAccounts(MessageKind.payment, order, null, "Money to give back: " + order.getOrderNumber(),
+          MoneyService.text(tooMuch) + " too much was paid, because one piece goes back untouched.");
+    }
+    return ShopOrderResponse.from(order);
+  }
+
+  // ── Small steps ──────────────────────────────────────────────────────────────
+
+  private Piece lockPiece(UUID id) {
+    LaundryOrder order = orderRepository.findIdOfPiece(id).flatMap(orderRepository::findForUpdate).orElseThrow(PieceService::pieceNotFound);
+    Piece piece = order.getPieces().stream().filter(one -> one.getId().equals(id)).findFirst().orElseThrow();
+    if (!piece.isInTheShop() || piece.getItem().getPart().getStep() == PartStep.waiting || piece.getAcceptedAt() != null) {
+      throw new BadRequestException("This piece is not in work.");
+    }
+    return piece;
+  }
+
+  /** Before the work only the people who know about stains. Afterwards everybody who has it in the hands. */
+  private User mayLookAt(Piece piece) {
+    User me = principalService.currentUser();
+    if (me.getRole() == UserRole.ironer && (piece.ironedBy() == null || !piece.ironedBy().getId().equals(me.getId()))) {
+      throw PieceService.pieceNotFound();
+    }
+    if (isBeforeWork(piece) && !Right.CONDITION.allows(me.getRole())) {
+      throw new BadRequestException("Before the work the stain expert or the shift lead writes this down.");
+    }
+    return me;
+  }
+
+  private boolean isBeforeWork(Piece piece) {
+    return piece.getMark() == PieceMark.waiting || pieceRepository.findWorkBeganAt(piece.getId()) == null;
+  }
+}

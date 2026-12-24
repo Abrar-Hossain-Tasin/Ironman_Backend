@@ -16,6 +16,7 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MultipartException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -29,6 +30,8 @@ public class GlobalExceptionHandler {
       "coupon_is_used_up", "This coupon has been used up.",
       "bag_number_in_use", "Another order still has this bag number. Please look at the number on the bag again.",
       "bkash_number_once", "This bKash number has been used already. Please look at the message of bKash again.",
+      "condition_before_work", "The work on this piece had begun already. Please write it down as found during the work.",
+      "tag_number_in_use", "This tag is on another piece. Please look at the number again.",
       "slip_number_once", "This slip number has been used already. Please look at the slip again.");
 
   @ExceptionHandler(NotFoundException.class)
@@ -86,6 +89,12 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(AccessDeniedException.class)
   ProblemDetail accessDenied(AccessDeniedException ex) {
     return problem(HttpStatus.FORBIDDEN, "Access denied", ex.getMessage());
+  }
+
+  /** No file, or one that is too big. */
+  @ExceptionHandler(MultipartException.class)
+  ProblemDetail noFile(MultipartException ex) {
+    return problem(HttpStatus.BAD_REQUEST, "Invalid request", "The photo did not arrive, or it is too big. Please take it again.");
   }
 
   /** The database refused, because a rule was broken. All other database errors stay server errors. */

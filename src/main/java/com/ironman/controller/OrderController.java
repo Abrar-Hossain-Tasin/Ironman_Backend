@@ -2,6 +2,7 @@ package com.ironman.controller;
 
 import com.ironman.config.Needs;
 import com.ironman.config.Right;
+import com.ironman.dto.order.AnswerRequest;
 import com.ironman.dto.order.CancelRequest;
 import com.ironman.dto.order.CreateIssueRequest;
 import com.ironman.dto.order.IssueResponse;
@@ -19,9 +20,11 @@ import com.ironman.dto.payment.BkashRequest;
 import com.ironman.dto.payment.PaymentResponse;
 import com.ironman.model.OrderStatus;
 import com.ironman.service.BookingService;
+import com.ironman.service.ConditionService;
 import com.ironman.service.IssueService;
 import com.ironman.service.OrderService;
 import com.ironman.service.PaymentService;
+import com.ironman.service.PieceService;
 import com.ironman.service.ReviewService;
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
@@ -47,6 +50,8 @@ public class OrderController {
   private final BookingService bookingService;
   private final IssueService issueService;
   private final ReviewService reviewService;
+  private final ConditionService conditionService;
+  private final PieceService pieceService;
   private final PaymentService paymentService;
 
   @Needs(Right.ASK_PRICE)
@@ -71,6 +76,20 @@ public class OrderController {
   @PutMapping("/{id}/cancel")
   public OrderResponse cancel(@PathVariable UUID id, @Valid @RequestBody(required = false) CancelRequest request) {
     return bookingService.cancel(id, request == null ? null : request.reason());
+  }
+
+  /** Yes or no to a risky stain. */
+  @Needs(Right.ANSWER_QUESTION)
+  @PostMapping("/{id}/questions/{question}/answer")
+  public OrderResponse answer(@PathVariable UUID id, @PathVariable UUID question, @Valid @RequestBody AnswerRequest request) {
+    return conditionService.answer(id, question, request.yes());
+  }
+
+  /** The finished pieces come first, and the others follow. */
+  @Needs(Right.CHANGE_ORDER)
+  @PostMapping("/{id}/rest-later")
+  public OrderResponse restLater(@PathVariable UUID id) {
+    return pieceService.restLater(id);
   }
 
   @Needs(Right.SEE_ORDER)

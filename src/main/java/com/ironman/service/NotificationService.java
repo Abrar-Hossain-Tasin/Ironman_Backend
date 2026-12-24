@@ -115,6 +115,12 @@ public class NotificationService {
     notifyRoles(List.of(UserRole.operations_admin, UserRole.owner), kind, order, about, title, body);
   }
 
+  /** The people who decide about single pieces in the shop. */
+  @Transactional
+  public void notifyShop(MessageKind kind, LaundryOrder order, UUID about, String title, String body) {
+    notifyRoles(List.of(UserRole.shift_lead, UserRole.stain_expert), kind, order, about, title, body);
+  }
+
   /** About money that the accounts admin has to do something with. */
   @Transactional
   public void notifyAccounts(MessageKind kind, LaundryOrder order, UUID about, String title, String body) {

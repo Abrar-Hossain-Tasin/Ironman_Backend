@@ -17,6 +17,10 @@ public enum MessageKind {
   nobody_home("order_status", true),
   not_paid("payment", true),
   pieces("order_status", true),
+  /** Photos of the condition before the work. */
+  condition("order_status"),
+  /** May we risk something with a stain? */
+  question("order_status", true),
   ready("order_status"),
   delivered("order_status"),
   payment("payment", true),
@@ -30,6 +34,7 @@ public enum MessageKind {
   visits("stop"),
   bag("bag"),
   ironing("ironing"),
+  stain("stain"),
 
   // Not about an order
   account("account"),

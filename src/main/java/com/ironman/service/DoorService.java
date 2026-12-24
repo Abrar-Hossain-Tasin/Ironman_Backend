@@ -64,6 +64,7 @@ public class DoorService {
   private final OrderSteps orderSteps;
   private final MoneyService moneyService;
   private final PaymentService paymentService;
+  private final ParcelService parcelService;
   private final NotificationService notificationService;
 
   /** @param wanted a later day. Empty: today, with everything that is left over */
@@ -96,6 +97,9 @@ public class DoorService {
       User me = stop.getDeliveryMan();
       for (UUID other : stopRepository.findIdsByDeliveryManIdAndState(me.getId(), StopState.on_the_way)) {
         Stop before = lockMine(other);
+        if (before.getState() != StopState.on_the_way) {
+          continue; // finished in this moment
+        }
         before.setState(StopState.planned);
         before.setOnTheWayAt(null);
         if (before.getKind() == StopKind.pickup) {
@@ -288,12 +292,15 @@ public class DoorService {
     stop.setReceivedByName(receiver);
     finish(stop, when, request.latitude(), request.longitude());
     orderSteps.to(order, OrderStatus.delivered, me, when, null);
+    int later = (int) order.getPieces().stream().filter(Piece::isInTheShop).count();
 
     String paid = (cash.signum() > 0 ? " " + MoneyService.text(cash) + " paid in cash." : "")
         + (bkash.signum() > 0 ? " " + MoneyService.text(bkash) + " with bKash, we look up the number." : "")
         + (rest.signum() > 0 ? " " + MoneyService.text(rest) + " are still due." : "");
     notificationService.notifyUser(order.getCustomer(), paid.isEmpty() ? MessageKind.delivered : MessageKind.payment, order, stop.getId(),
-        "Delivered: " + order.getOrderNumber(), me.getFullName() + " gave the parcel to " + receiver + "." + paid + " Your receipt is on the page of the order.");
+        "Delivered: " + order.getOrderNumber(), me.getFullName() + " gave the parcel to " + receiver + "." + paid
+            + (later > 0 ? " " + later + (later == 1 ? " piece follows, " : " pieces follow, ") + "this trip is free." : "") + " Your receipt is on the page of the order.");
+    parcelService.offerRest(order, me);
     return shown(stop);
   }
 

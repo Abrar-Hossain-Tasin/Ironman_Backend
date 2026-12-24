@@ -56,6 +56,16 @@ public final class PriceRule {
     return discount.min(services).setScale(2, RoundingMode.HALF_UP);
   }
 
+  /** The shop does less than it promised. Nothing gets dearer by that: the discount and the free delivery stay. */
+  public static Bill less(LaundryOrder order, BigDecimal services) {
+    BigDecimal delivery = services.signum() == 0 ? BigDecimal.ZERO // nothing was done at all
+        : order.getDeliveryCharge().min(delivery(services, order.getSettings().getDeliveryCharge(), order.getSettings().getFreeDeliveryFrom()));
+    BigDecimal cost = services.add(delivery).add(order.getExtraTripCharge());
+    BigDecimal less = order.getDiscountAmount().min(services);
+    BigDecimal used = order.getCreditAmount().min(cost.subtract(less));
+    return new Bill(services, delivery, order.getExtraTripCharge(), less, used, cost.subtract(less).subtract(used));
+  }
+
   /** A discount or a credit is never above the bill. */
   public static Bill bill(BigDecimal services, ShopSettings numbers, BigDecimal extraTrips, BigDecimal discount, BigDecimal credit) {
     BigDecimal delivery = delivery(services, numbers.getDeliveryCharge(), numbers.getFreeDeliveryFrom());

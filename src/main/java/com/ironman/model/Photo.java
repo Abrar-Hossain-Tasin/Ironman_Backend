@@ -1,0 +1,56 @@
+package com.ironman.model;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import java.time.Instant;
+import java.util.UUID;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
+/** The file lies in a private store. Only the backend gives it out, to people who may see the order. */
+@Getter
+@Setter
+@NoArgsConstructor
+@Entity
+@Table(name = "photos")
+public class Photo {
+  @Id
+  @GeneratedValue(strategy = GenerationType.UUID)
+  private UUID id;
+
+  @ManyToOne(fetch = FetchType.LAZY, optional = false)
+  @JoinColumn(name = "order_id")
+  private LaundryOrder order;
+
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "piece_id")
+  private Piece piece;
+
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private PhotoPurpose purpose;
+
+  @Column(name = "storage_path", nullable = false)
+  private String storagePath;
+
+  @ManyToOne(fetch = FetchType.LAZY, optional = false)
+  @JoinColumn(name = "taken_by")
+  private User takenBy;
+
+  @Column(name = "taken_at", nullable = false)
+  private Instant takenAt;
+
+  /** Later than {@link #takenAt}, if it waited on the phone. */
+  @Column(name = "saved_at", nullable = false)
+  private Instant savedAt = Instant.now();
+}

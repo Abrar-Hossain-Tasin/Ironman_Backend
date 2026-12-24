@@ -160,7 +160,7 @@ public class BookingService {
     if (sameTime && wish.addressId() == null) {
       throw new BadRequestException("This is the time that is already planned.");
     }
-    if (StopState.MISSED.contains(visit.getState())) {
+    if (StopState.MISSED.contains(visit.getState()) || kind == StopKind.delivery && order.restNeedsTime()) {
       goAgain(order, visit, wish, who);
       return;
     }
@@ -197,24 +197,24 @@ public class BookingService {
     stopService.tellAboutMovedVisit(visit, before, timeBefore);
   }
 
-  /** One more trip after a visit that did not work out. The missed one stays as it was. */
-  private void goAgain(LaundryOrder order, Stop missed, RescheduleRequest.Visit wish, User who) {
+  /** One more trip after a visit that did not work out, or for the pieces that come later. The visit before stays as it was. */
+  private void goAgain(LaundryOrder order, Stop before, RescheduleRequest.Visit wish, User who) {
     if (wish.day() == null || wish.windowId() == null) {
       throw new BadRequestException("Please choose a new day and time.");
     }
-    BigDecimal cost = order.nextTripCost(missed.getKind());
+    BigDecimal cost = order.nextTripCost(before.getKind());
     if (cost.compareTo(wish.cost() == null ? BigDecimal.ZERO : wish.cost()) != 0) {
       throw new BadRequestException("One more trip costs " + cost.stripTrailingZeros().toPlainString() + " taka. Please check it and choose again.");
     }
     var visit = new Stop();
     visit.setOrder(order);
-    visit.setKind(missed.getKind());
-    visit.setTripNumber(missed.getTripNumber() + 1);
+    visit.setKind(before.getKind());
+    visit.setTripNumber(before.getTripNumber() + 1);
     visit.setDay(wish.day());
     visit.setWindow(slotService.window(wish.day(), wish.windowId()));
     visit.setCharge(cost);
     if (wish.addressId() == null) {
-      visit.goToSamePlaceAs(missed);
+      visit.goToSamePlaceAs(before);
     } else {
       visit.goTo(addressOf(order.getCustomer(), wish.addressId()));
     }

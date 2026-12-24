@@ -62,7 +62,7 @@ public class ParcelService {
     }
     Stop visit = order.visit(StopKind.delivery);
     if (visit.getState() != StopState.planned) {
-      throw new BadRequestException(StopState.MISSED.contains(visit.getState()) ? "The customer has not chosen a new time yet."
+      throw new BadRequestException(StopState.MISSED.contains(visit.getState()) || order.restNeedsTime() ? "The customer has not chosen a new time yet."
           : "No delivery man has this parcel yet. The office gives it to somebody.");
     }
     BigDecimal due = moneyService.of(order).dueNow().max(BigDecimal.ZERO);
@@ -70,7 +70,7 @@ public class ParcelService {
       throw new BadRequestException("The amount is " + MoneyService.text(due) + " now. Please read it to the delivery man again.");
     }
     User me = principalService.currentUser();
-    order.getPieces().stream().filter(piece -> piece.getAcceptedAt() != null && piece.isHere()).forEach(piece -> piece.setDeliveryStop(visit));
+    order.getPieces().stream().filter(piece -> piece.getAcceptedAt() != null && piece.isInTheShop()).forEach(piece -> piece.setDeliveryStop(visit));
     var handover = handover(order, visit, HandoverDirection.out_of_shop, me, request.bagCount());
     handover.setAmountDue(due);
     handoverRepository.save(handover);
@@ -87,7 +87,7 @@ public class ParcelService {
     }
     Stop visit = order.parcelVisit().orElseThrow();
     User me = principalService.currentUser();
-    order.getPieces().forEach(piece -> piece.setDeliveryStop(null));
+    order.piecesOf(visit).forEach(piece -> piece.setDeliveryStop(null));
     if (StopState.NOT_FINISHED.contains(visit.getState())) {
       visit.setState(StopState.planned);
       visit.setOnTheWayAt(null);
@@ -99,6 +99,18 @@ public class ParcelService {
     notificationService.notifyUser(visit.getDeliveryMan(), MessageKind.bag, order, null, "Parcel " + order.getOrderNumber() + " is back in the shop",
         me.getFullName() + " has it now.");
     return shown(order, moneyService.of(order), null);
+  }
+
+  /** The first parcel has arrived, and the pieces that followed are packed. The customer chooses when they come. */
+  void offerRest(LaundryOrder order, User who) {
+    if (order.getStatus() != OrderStatus.delivered || !order.restIsPacked()) {
+      return;
+    }
+    long rest = order.getPieces().stream().filter(Piece::isInTheShop).count();
+    orderSteps.to(order, OrderStatus.ready, who, Instant.now(), "The rest is packed");
+    notificationService.notifyUser(order.getCustomer(), MessageKind.new_time, order, null, "The rest of your order is ready: " + order.getOrderNumber(),
+        rest + (rest == 1 ? " piece." : " pieces.") + " Please choose when we bring it. This trip is free.");
+    notificationService.notifyAdmins(MessageKind.ready, order, null, "The rest is ready: " + order.getOrderNumber(), rest + (rest == 1 ? " piece" : " pieces") + ". The customer chooses a time.");
   }
 
   private static Handover handover(LaundryOrder order, Stop visit, HandoverDirection direction, User shopPerson, int bagCount) {
@@ -116,8 +128,8 @@ public class ParcelService {
     boolean out = order.getStatus() == OrderStatus.out_for_delivery;
     Stop visit = order.visit(StopKind.delivery);
     User man = out ? order.parcelIsWith().orElseThrow() : visit.getDeliveryMan();
-    return new ParcelResponse(order.getId(), order.getOrderNumber(), out, StopState.MISSED.contains(visit.getState()),
-        (int) order.getPieces().stream().filter(Piece::isHere).count(), visit.getDay(), visit.getWindow().getStartsAt().toString(),
+    return new ParcelResponse(order.getId(), order.getOrderNumber(), out, StopState.MISSED.contains(visit.getState()) || order.restNeedsTime(),
+        order.restNeedsTime() ? (int) order.getPieces().stream().filter(Piece::isInTheShop).count() : order.piecesOf(visit).size(), visit.getDay(), visit.getWindow().getStartsAt().toString(),
         visit.getWindow().getEndsAt().toString(), man == null ? null : man.getFullName(), money.dueNow().max(BigDecimal.ZERO), order.isPayLater(),
         out ? bagCount : null);
   }

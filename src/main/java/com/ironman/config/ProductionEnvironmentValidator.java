@@ -1,5 +1,6 @@
 package com.ironman.config;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -27,6 +28,7 @@ public final class ProductionEnvironmentValidator {
     requireMailIfEnabled(environment, errors);
     requireRealSenders(environment, errors);
     requireKeyOfFirebase(environment, errors);
+    requireLastingPhotos(environment, errors);
     if (Boolean.parseBoolean(environment.getProperty("app.auth.show-codes", "false"))) {
       errors.add("SHOW_CODES must be false in production. Anybody could take over any account with it.");
     }
@@ -123,6 +125,17 @@ public final class ProductionEnvironmentValidator {
   private static void requireKeyOfFirebase(Environment environment, List<String> errors) {
     if (Boolean.parseBoolean(environment.getProperty("app.push.enabled", "false")) && property(environment, "app.push.key-file").isBlank()) {
       errors.add("PUSH_KEY_FILE must be set in production when PUSH_ENABLED is true.");
+    }
+  }
+
+  /** Most servers forget their own disk with every new version. */
+  private static void requireLastingPhotos(Environment environment, List<String> errors) {
+    if (property(environment, "app.photos.store").equals("supabase")) {
+      if (property(environment, "app.photos.supabase.url").isBlank() || property(environment, "app.photos.supabase.key").isBlank()) {
+        errors.add("SUPABASE_URL and SUPABASE_SERVICE_KEY must be set in production when PHOTO_STORE is supabase.");
+      }
+    } else if (!Path.of(property(environment, "app.photos.folder")).isAbsolute()) {
+      errors.add("PHOTO_STORE must be supabase in production, or PHOTO_FOLDER a full path on a disk that is kept and backed up.");
     }
   }
 

@@ -71,6 +71,12 @@ public class CouponService {
     return discount;
   }
 
+  /** The shop does less than it promised, and the discount changes only if it would be above the bill. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void set(LaundryOrder order, BigDecimal discount) {
+    redemptionRepository.findByOrderId(order.getId()).ifPresent(redemption -> redemption.setDiscountAmount(discount));
+  }
+
   /** What the coupon of this order takes off, if the work costs this much. */
   public BigDecimal discountFor(LaundryOrder order, BigDecimal services) {
     if (services.compareTo(order.getServicesTotal()) == 0) {

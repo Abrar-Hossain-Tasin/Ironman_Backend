@@ -1,5 +1,7 @@
 package com.ironman;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.ironman.model.User;
 import com.ironman.model.UserRole;
 import com.ironman.repository.UserRepository;
@@ -10,6 +12,7 @@ import com.ironman.support.Shop;
 import com.ironman.support.TestDatabase;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -52,6 +55,19 @@ public abstract class ApiTest {
     settings.add("spring.flyway.password", () -> TestDatabase.PASSWORD);
     settings.add("app.payments.webhooks.providers.bkash.secret", () -> "test-only-bkash-secret");
     settings.add("app.sms.codes-a-day", () -> 100_000);
+    settings.add("app.photos.folder", () -> "target/test-photos");
+  }
+
+  /** For what the backend does a moment later, for example sending messages. */
+  protected static void waitUntil(BooleanSupplier done) {
+    for (int tries = 0; tries < 400 && !done.getAsBoolean(); tries++) {
+      try {
+        Thread.sleep(50);
+      } catch (InterruptedException ex) {
+        Thread.currentThread().interrupt();
+      }
+    }
+    assertThat(done.getAsBoolean()).isTrue();
   }
 
   /** A phone or browser that is not signed in. */

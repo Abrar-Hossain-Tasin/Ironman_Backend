@@ -3,6 +3,7 @@ package com.ironman.repository;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.PartStep;
+import com.ironman.model.PieceMark;
 import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -36,6 +37,12 @@ public interface LaundryOrderRepository
 
   @Query("select distinct p.order from OrderPart p where p.step = com.ironman.model.PartStep.ironing and p.ironer.id = ?1")
   List<LaundryOrder> findIronedBy(UUID ironer);
+
+  /** With a piece that goes its own way, or that comes after the parcel. */
+  @Query("""
+      select distinct p.order from Piece p where p.acceptedAt is null and p.order.status not in (com.ironman.model.OrderStatus.closed, com.ironman.model.OrderStatus.cancelled)
+      and (p.mark in ?1 or p.laterAgreedAt is not null and (p.mark is null or p.mark = com.ironman.model.PieceMark.refused))""")
+  List<LaundryOrder> findWithSinglePieces(Collection<PieceMark> aside);
 
   @Query("select p.order.id from OrderPart p where p.id = ?1")
   Optional<UUID> findIdOfPart(UUID part);

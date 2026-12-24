@@ -13,7 +13,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.env.MockEnvironment;
@@ -197,16 +196,5 @@ class MessageTest extends ApiTest {
 
   private int count(String where, Object... values) {
     return db.queryForObject("select count(*) from message_outbox where " + where, Integer.class, values);
-  }
-
-  private static void waitUntil(BooleanSupplier done) {
-    for (int tries = 0; tries < 200 && !done.getAsBoolean(); tries++) {
-      try {
-        Thread.sleep(50);
-      } catch (InterruptedException ex) {
-        Thread.currentThread().interrupt();
-      }
-    }
-    assertThat(done.getAsBoolean()).isTrue();
   }
 }

@@ -21,10 +21,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -180,6 +182,9 @@ public class LaundryOrder {
   /** A visit that did not work out gets a new time. Else a pickup moves until the delivery man is on the way, a return until the parcel leaves. */
   public boolean canMove(StopKind kind) {
     Stop visit = visit(kind);
+    if (kind == StopKind.delivery && restNeedsTime()) {
+      return true;
+    }
     boolean possible = kind == StopKind.pickup ? status == OrderStatus.booked || status == OrderStatus.pickup_planned
         : !OrderStatus.OVER.contains(status) && !hasLeftWith(visit);
     return StopState.MISSED.contains(visit.getState())
@@ -205,17 +210,50 @@ public class LaundryOrder {
   /** The visit with which the parcel left the shop, until it is back or handed over. */
   public Optional<Stop> parcelVisit() {
     return status != OrderStatus.out_for_delivery ? Optional.empty()
-        : pieces.stream().map(Piece::getDeliveryStop).filter(Objects::nonNull).findFirst();
+        : pieces.stream().map(Piece::getDeliveryStop).filter(Objects::nonNull).max(Comparator.comparing(Stop::getTripNumber));
   }
 
   public Optional<User> parcelIsWith() {
     return parcelVisit().map(Stop::getDeliveryMan);
   }
 
-  /** Not in the parcel, or before it is packed: missing. Nobody pays for it at the door. */
+  /** Pieces that came later are packed, and nobody has chosen yet when they come. */
+  public boolean restNeedsTime() {
+    return status == OrderStatus.ready && visit(StopKind.delivery).getState() == StopState.done;
+  }
+
+  /** What the customer gets with this visit: what has left with it, or what would leave now. */
+  public List<Piece> piecesOf(Stop delivery) {
+    boolean left = hasLeftWith(delivery);
+    return pieces.stream().filter(piece -> left ? piece.getDeliveryStop() != null && piece.getDeliveryStop().getId().equals(delivery.getId())
+        : piece.isInTheShop() && !piece.isLate()).toList();
+  }
+
+  /** The first parcel has arrived, and everything that stayed here is packed now. */
+  public boolean restIsPacked() {
+    List<Piece> rest = pieces.stream().filter(Piece::isInTheShop).toList();
+    return !rest.isEmpty() && rest.stream().allMatch(piece -> piece.getAcceptedAt() != null);
+  }
+
+  /** What holds the order up, while other pieces are as good as ready. The customer can have those first. */
+  public List<Piece> piecesThatHoldUp() {
+    if (status.compareTo(OrderStatus.sorted) < 0 || status.compareTo(OrderStatus.final_check) > 0) {
+      return List.of();
+    }
+    Predicate<Piece> isBehind = piece -> piece.isAside() || piece.getItem().getPart().getStep().compareTo(PartStep.final_check) < 0;
+    List<Piece> open = pieces.stream().filter(piece -> piece.isHere() && !piece.isLate()).toList();
+    return open.stream().allMatch(isBehind) ? List.of() : open.stream().filter(piece -> piece.getAcceptedAt() == null).filter(isBehind).toList();
+  }
+
+  /** Customers can ask for it only when the order gets late. The office can do it at any time. */
+  public boolean canComeInTwo(boolean forOffice) {
+    return (forOffice || !ShopTime.today().isBefore(visit(StopKind.delivery).getDay().minusDays(1))) && !piecesThatHoldUp().isEmpty();
+  }
+
+  /** Not in the parcel. Nobody pays for it at the door. */
   public BigDecimal priceOfWhatIsNotBroughtBack() {
-    boolean left = pieces.stream().anyMatch(piece -> piece.getDeliveryStop() != null);
-    return pieces.stream().filter(piece -> left ? piece.getDeliveryStop() == null : !piece.isHere())
+    boolean left = EnumSet.of(OrderStatus.out_for_delivery, OrderStatus.delivered, OrderStatus.closed).contains(status);
+    return pieces.stream().filter(piece -> left ? piece.getDeliveryStop() == null : !piece.isHere() || piece.isLate())
         .map(Piece::getPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
   }
 

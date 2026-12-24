@@ -60,9 +60,14 @@ public class OrderPart {
     return order.getPieces().stream().filter(piece -> piece.isHere() && piece.getItem().getPart().getId().equals(id)).toList();
   }
 
-  /** Somebody has to ask the customer first. */
-  public boolean isWaitingForTheCustomer() {
-    return piecesHere().stream().anyMatch(piece -> piece.getMark() == PieceMark.waiting);
+  /** Those that go the same way. The others wait for an answer, come back from the packer, or were promised for later. */
+  public List<Piece> piecesTogether() {
+    return piecesHere().stream().filter(piece -> !piece.isAside() && !piece.isLate()).toList();
+  }
+
+  /** Every piece waits for the customer's answer, so there is nothing to do yet. */
+  public boolean isHeldUp() {
+    return !piecesHere().isEmpty() && piecesTogether().isEmpty();
   }
 
   /** The step after this one that the services need. Shirts that are only ironed are not washed. */
@@ -85,6 +90,6 @@ public class OrderPart {
 
   /** A piece that goes back untouched needs no work. */
   private Stream<ServiceCategory> services() {
-    return piecesHere().stream().filter(piece -> piece.getMark() != PieceMark.refused).map(piece -> piece.getItem().getServiceCategory());
+    return (isHeldUp() ? piecesHere() : piecesTogether()).stream().filter(piece -> piece.getMark() != PieceMark.refused).map(piece -> piece.getItem().getServiceCategory());
   }
 }
