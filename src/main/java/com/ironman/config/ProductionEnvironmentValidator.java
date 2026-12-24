@@ -21,12 +21,8 @@ public final class ProductionEnvironmentValidator {
     requireAllowedOrigins(environment, errors);
     requireTrue(environment, "app.auth.cookies.secure", "AUTH_COOKIE_SECURE", errors);
     requireSameSiteNone(environment, errors);
-    requireSecret(environment, "app.payments.webhook-secret", "PAYMENT_WEBHOOK_SECRET", errors);
-    requireRawSecret(environment, "PAYMENT_WEBHOOK_BKASH_SECRET", errors);
-    requireRawSecret(environment, "PAYMENT_WEBHOOK_NAGAD_SECRET", errors);
-    requireRawSecret(environment, "PAYMENT_WEBHOOK_ROCKET_SECRET", errors);
-    requireRawSecret(environment, "PAYMENT_WEBHOOK_CARD_SECRET", errors);
-    requireSecret(environment, "sentry.dsn", "SENTRY_DSN", errors);
+    requirePaymentsIfEnabled(environment, errors);
+    requireSentryIfEnabled(environment, errors);
     requireMailIfEnabled(environment, errors);
 
     if (!errors.isEmpty()) {
@@ -102,6 +98,25 @@ public final class ProductionEnvironmentValidator {
     boolean mailEnabled = Boolean.parseBoolean(environment.getProperty("app.mail.enabled", "false"));
     if (mailEnabled) {
       requireSecret(environment, "app.mail.api-key", "RESEND_API_KEY", errors);
+    }
+  }
+
+  private static void requirePaymentsIfEnabled(Environment environment, List<String> errors) {
+    boolean paymentsEnabled = Boolean.parseBoolean(environment.getProperty("app.payments.enabled", "false"));
+    if (!paymentsEnabled) {
+      return;
+    }
+    requireSecret(environment, "app.payments.webhook-secret", "PAYMENT_WEBHOOK_SECRET", errors);
+    requireRawSecret(environment, "PAYMENT_WEBHOOK_BKASH_SECRET", errors);
+    requireRawSecret(environment, "PAYMENT_WEBHOOK_NAGAD_SECRET", errors);
+    requireRawSecret(environment, "PAYMENT_WEBHOOK_ROCKET_SECRET", errors);
+    requireRawSecret(environment, "PAYMENT_WEBHOOK_CARD_SECRET", errors);
+  }
+
+  private static void requireSentryIfEnabled(Environment environment, List<String> errors) {
+    boolean sentryEnabled = Boolean.parseBoolean(environment.getProperty("app.sentry.enabled", "false"));
+    if (sentryEnabled) {
+      requireSecret(environment, "sentry.dsn", "SENTRY_DSN", errors);
     }
   }
 

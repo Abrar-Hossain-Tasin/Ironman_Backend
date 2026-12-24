@@ -92,6 +92,7 @@ app:
   push:
     enabled: ${PUSH_ENABLED:false}
   payments:
+    enabled: ${PAYMENTS_ENABLED:false}
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}
     webhooks:
       signature-tolerance: ${PAYMENT_WEBHOOK_SIGNATURE_TOLERANCE:PT5M}
@@ -136,6 +137,8 @@ app:
       - "10:00-12:00"
       - "14:00-18:00"
       - "18:00-20:00"
+  sentry:
+    enabled: ${SENTRY_ENABLED:false}
   branding:
     name: ${BRAND_NAME:Ironman Laundry}
     tagline: ${BRAND_TAGLINE:Premium laundry, delivered.}
