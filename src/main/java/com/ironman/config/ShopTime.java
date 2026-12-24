@@ -4,15 +4,24 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 
 /** The shop's days begin and end in Dhaka, wherever the server stands. */
 public final class ShopTime {
   public static final ZoneId ZONE = ZoneId.of("Asia/Dhaka");
 
+  private static final DateTimeFormatter TEXT = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
+
   private ShopTime() {}
 
   public static LocalDate today() {
     return LocalDate.now(ZONE);
+  }
+
+  /** "25 Mar 2027", for messages. */
+  public static String text(LocalDate day) {
+    return TEXT.format(day);
   }
 
   public static LocalDate dayOf(Instant moment) {

@@ -10,4 +10,6 @@ public interface IroningRateRepository extends JpaRepository<IroningRate, UUID> 
   List<IroningRate> findByOrderByEffectiveFromDesc();
 
   Optional<IroningRate> findByClothingTypeIdAndEffectiveToIsNull(UUID clothingType);
+
+  Optional<IroningRate> findFirstByClothingTypeIdOrderByEffectiveFrom(UUID clothingType);
 }

@@ -149,7 +149,7 @@ public class IroningService {
     }).toList();
   }
 
-  /** What was ironed before keeps its old rate. Only the first rate of a cloth type can begin in the past, for what has none yet. */
+  /** What was ironed before keeps its old rate. Only for days that have none yet, a rate can begin in the past. */
   @Transactional
   public List<IroningRateResponse> setRate(UUID clothingTypeId, IroningRateRequest request) {
     ClothingType type = clothingTypeRepository.findById(clothingTypeId).orElseThrow(() -> new NotFoundException("Cloth type not found"));
@@ -159,7 +159,9 @@ public class IroningService {
     if (from.isAfter(now)) {
       throw new BadRequestException("A rate begins today at the latest.");
     }
-    if (before != null) {
+    Instant first = rateRepository.findFirstByClothingTypeIdOrderByEffectiveFrom(clothingTypeId).map(IroningRate::getEffectiveFrom).orElse(null);
+    boolean fillsTheGap = first != null && from.isBefore(first);
+    if (before != null && !fillsTheGap) {
       if (from.isBefore(now)) {
         throw new BadRequestException("There is a rate for this time already, and work that was counted with it. A new one begins now.");
       }
@@ -170,6 +172,7 @@ public class IroningService {
     rate.setClothingType(type);
     rate.setRate(request.rate());
     rate.setEffectiveFrom(from);
+    rate.setEffectiveTo(fillsTheGap ? first : null);
     rate.setSetBy(principalService.currentUser());
     rate.setReason(request.reason().trim());
     rateRepository.save(rate);

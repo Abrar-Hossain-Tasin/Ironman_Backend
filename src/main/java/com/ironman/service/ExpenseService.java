@@ -111,10 +111,13 @@ public class ExpenseService {
     BigDecimal earned = days.stream().map(PieceCheckRepository.IronedOnADay::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
     return new WageResponse(user.getId(), user.getFullName(), user.getRole(), byPiece ? days.stream().mapToLong(PieceCheckRepository.IronedOnADay::getCounted).sum() : null,
         byPiece ? earned : null, days.stream().mapToLong(PieceCheckRepository.IronedOnADay::getWithoutRate).sum(),
-        byPiece ? earned.subtract(sum(wages.stream().filter(wage -> isFor(wage, from, until)).toList())) : null, wages.stream().map(WageResponse.Paid::from).toList());
+        byPiece ? earned.subtract(sum(wages.stream().filter(wage -> isInside(wage.getPeriodFrom(), wage.getPeriodTo(), from, until)).toList())) : null, wages.stream().map(WageResponse.Paid::from).toList());
   }
 
-  /** The same day is never paid in two different wages. An ironer gets at most what is counted and not paid yet. */
+  /**
+   * Nobody is paid twice for a day. An ironer gets at most what is counted and not paid yet, so days that are paid can lie
+   * inside the new ones. For a wage that is typed, nothing is counted, so only exactly the same days can get a second part.
+   */
   @Transactional
   public List<WageResponse> payWage(WageRequest request) {
     LocalDate from = request.from();
@@ -130,8 +133,10 @@ public class ExpenseService {
     cashService.lock(ShopTime.today());
     WageResponse now = wages(from, until).stream().filter(wage -> wage.personId().equals(person.getId())).findFirst()
         .orElseThrow(() -> new NotFoundException("Person not found"));
-    now.paid().stream().filter(paid -> !paid.from().equals(from) || !paid.until().equals(until)).findFirst().ifPresent(paid -> {
-      throw new BadRequestException(person.getFullName() + " was paid for " + paid.from() + " to " + paid.until() + " already. Please choose exactly these days, or other ones.");
+    now.paid().stream().filter(paid -> !(now.left() == null ? paid.from().equals(from) && paid.until().equals(until)
+        : isInside(paid.from(), paid.until(), from, until))).findFirst().ifPresent(paid -> {
+      throw new BadRequestException(person.getFullName() + " was paid for " + ShopTime.text(paid.from()) + " to " + ShopTime.text(paid.until())
+          + " already. Please choose " + (now.left() == null ? "exactly these days, or other ones." : "days that begin at " + ShopTime.text(paid.from()) + ", or after them."));
     });
     if (now.left() != null && request.amount().compareTo(now.left()) > 0) {
       throw new BadRequestException("Only " + MoneyService.text(now.left().max(BigDecimal.ZERO)) + " are counted for these days and not paid yet.");
@@ -145,7 +150,7 @@ public class ExpenseService {
     wage.setPeriodTo(until);
     pay(wage, request.amount(), request.paidFrom());
     if (person.getRole() != UserRole.washer) {
-      notificationService.notifyUser(person, MessageKind.wage, null, wage.getId(), "Your pay: " + MoneyService.text(request.amount()), "For " + from + " to " + until
+      notificationService.notifyUser(person, MessageKind.wage, null, wage.getId(), "Your pay: " + MoneyService.text(request.amount()), "For " + ShopTime.text(from) + " to " + ShopTime.text(until)
           + ", written down by " + wage.getPaidBy().getFullName() + ". Please say it at once if you did not get it.");
     }
     return wages(from, until);
@@ -173,8 +178,8 @@ public class ExpenseService {
     return wages.stream().map(Expense::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
   }
 
-  private static boolean isFor(Expense wage, LocalDate from, LocalDate until) {
-    return wage.getPeriodFrom().equals(from) && wage.getPeriodTo().equals(until);
+  private static boolean isInside(LocalDate first, LocalDate last, LocalDate from, LocalDate until) {
+    return !first.isBefore(from) && !last.isAfter(until);
   }
 
   private static void checkDays(LocalDate from, LocalDate until) {

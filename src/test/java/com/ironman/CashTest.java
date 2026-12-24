@@ -171,12 +171,7 @@ class CashTest extends ApiTest {
     if (rashed.get("/admin/ironing-rates").ok().<List<Object>>read("$[?(@.clothing=='Pant' && @.rate != null)]").isEmpty()) {
       shop.owner().api().put("/admin/ironing-rates/" + pant, "rate", 7, "from", Shop.day(-3), "reason", "First").ok();
     }
-    UUID order = shop.inTheShop(customer(), shop.item(4, "Pant", "Iron"));
-    shop.open(order, 4).ok();
-    UUID part = shop.part(order, "laundry");
-    shop.shiftLead().api().post("/shop/parts/" + part + "/next", "from", "sorted", "ironerId", shafiq.id()).ok();
-    shafiq.api().post("/shop/parts/" + part + "/ironed").ok();
-    shop.ready(part).ok();
+    ironed(shop, shafiq, 4);
     var days = "from=" + Shop.day(-10) + "&until=" + Shop.day(0);
     var row = "$[?(@.personId=='" + shafiq.id() + "')]";
     assertThat(rashed.get("/admin/wages?" + days).ok().<List<Number>>read(row + ".left").get(0).intValue()).isEqualTo(28);
@@ -186,7 +181,11 @@ class CashTest extends ApiTest {
     assertThat(rashed.post("/admin/wages", wage(shafiq, -5, 0, 8)).refused(400).text("$.detail")).contains("was paid for");
     rashed.post("/admin/wages", wage(shafiq, -10, 0, 8)).ok(); // the rest for the same days
     rashed.post("/admin/wages", wage(shafiq, -10, 0, 1)).refused(400);
-    assertThat(shafiq.api().get("/shop/my-count").ok().<List<Number>>read("$.paid[*].amount").stream().mapToInt(Number::intValue).sum()).isEqualTo(28);
+    rashed.post("/admin/wages", wage(shafiq, -20, 0, 1)).refused(400); // the paid days lie inside
+    ironed(shop, shafiq, 1);
+    rashed.post("/admin/wages", wage(shafiq, -20, 0, 8)).refused(400);
+    rashed.post("/admin/wages", wage(shafiq, -20, 0, 7)).ok(); // only the new piece
+    assertThat(shafiq.api().get("/shop/my-count").ok().<List<Number>>read("$.paid[*].amount").stream().mapToInt(Number::intValue).sum()).isEqualTo(35);
     assertThat(shafiq.api().get("/notifications").ok().text()).contains("Your pay: BDT 8");
 
     rashed.post("/admin/wages", wage(selim, -30, 0, 15000)).ok(); // a monthly wage is not counted in pieces
@@ -317,6 +316,15 @@ class CashTest extends ApiTest {
     UUID order = onTheWayTo(shop, man, shirts, due);
     man.api().post("/delivery/stops/" + shop.wayBack(order) + "/handover", "tap", Shop.tap(0), "due", due, "cash", due, "receivedBy", "Mina").ok();
     return order;
+  }
+
+  private void ironed(Shop shop, Person ironer, int pants) {
+    UUID order = shop.inTheShop(customer(), shop.item(pants, "Pant", "Iron"));
+    shop.open(order, pants).ok();
+    UUID part = shop.part(order, "laundry");
+    shop.shiftLead().api().post("/shop/parts/" + part + "/next", "from", "sorted", "ironerId", ironer.id()).ok();
+    ironer.api().post("/shop/parts/" + part + "/ironed").ok();
+    shop.ready(part).ok();
   }
 
   /** As if it was taken on an earlier day. */

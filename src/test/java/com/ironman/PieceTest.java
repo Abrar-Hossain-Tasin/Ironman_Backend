@@ -277,12 +277,14 @@ class PieceTest extends ApiTest {
     shop.owner().api().put("/admin/ironing-rates/" + pajama, "rate", 6, "from", Shop.day(-3), "reason", "First").ok(); // fills the gap
     assertThat(babu.api().get("/shop/my-count").ok().money("$.amount")).isEqualByComparingTo("12");
     shop.owner().api().put("/admin/ironing-rates/" + pajama, "rate", 8, "from", Shop.day(-1), "reason", "More").refused(400);
+    shop.owner().api().put("/admin/ironing-rates/" + pajama, "rate", 5, "from", Shop.day(-9), "reason", "The days before").ok(); // these had none yet
+    assertThat(babu.api().get("/shop/my-count").ok().money("$.amount")).isEqualByComparingTo("12");
     shop.owner().api().put("/admin/ironing-rates/" + pajama, "rate", 8, "reason", "Eid").ok();
     ironed(shop, babu, "Pajama", 1);
     assertThat(babu.api().get("/shop/my-count/day").ok().<List<Number>>read("$[*].amount").stream().map(Number::intValue)).containsExactlyInAnyOrder(6, 6, 8);
     var seen = shop.accounts().api().get("/shop/ironing").ok();
     assertThat(seen.<List<Number>>read("$[?(@.ironerId=='" + babu.id() + "')].amount").get(0).doubleValue()).isEqualTo(20);
-    assertThat(shop.accounts().api().get("/admin/ironing-rates").ok().<List<Object>>read("$[?(@.clothing=='Pajama')].before[*]")).hasSize(2);
+    assertThat(shop.accounts().api().get("/admin/ironing-rates").ok().<List<Object>>read("$[?(@.clothing=='Pajama')].before[*]")).hasSize(3);
   }
 
   /** Two ironers shared the work, and the wrong one has it in the list. */
