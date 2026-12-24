@@ -1,0 +1,69 @@
+package com.ironman.dto.delivery;
+
+import com.ironman.dto.order.StopResponse;
+import com.ironman.model.DiscountType;
+import com.ironman.model.Finish;
+import com.ironman.model.LaundryOrder;
+import com.ironman.model.OrderStatus;
+import com.ironman.model.PaymentMethod;
+import com.ironman.model.Stop;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Everything that a delivery man needs at one door.
+ *
+ * @param notes   what the office promised
+ * @param numbers for the new total while he counts
+ */
+public record DoorStopResponse(
+    StopResponse stop,
+    UUID orderId,
+    String orderNumber,
+    OrderStatus orderStatus,
+    String bagNumber,
+    int pieces,
+    List<Line> lines,
+    String specialInstructions,
+    List<String> notes,
+    PaymentMethod paymentMethod,
+    BigDecimal total,
+    Numbers numbers
+) {
+  /** @param counted empty before the pickup */
+  public record Line(UUID itemId, String clothing, String service, int quantity, Integer counted, BigDecimal unitPrice, Finish finish,
+                     String notes) {}
+
+  /** What PriceRule works with. Without another count, the work and the discount are the ones of the booking. */
+  public record Numbers(BigDecimal deliveryCharge, BigDecimal freeDeliveryFrom, BigDecimal extraTrips, BigDecimal credit,
+                        BigDecimal services, BigDecimal discount, Coupon coupon) {}
+
+  public record Coupon(DiscountType discountType, BigDecimal discountValue, BigDecimal minOrderAmount, BigDecimal maxDiscountAmount) {
+    public static Coupon from(com.ironman.model.Coupon coupon) {
+      return new Coupon(coupon.getDiscountType(), coupon.getDiscountValue(), coupon.getMinOrderAmount(), coupon.getMaxDiscountAmount());
+    }
+  }
+
+  public static DoorStopResponse from(Stop stop, List<String> notes, Coupon coupon) {
+    LaundryOrder order = stop.getOrder();
+    return new DoorStopResponse(
+        StopResponse.from(stop, true),
+        order.getId(),
+        order.getOrderNumber(),
+        order.getStatus(),
+        order.getBagNumber(),
+        order.pieceCount(),
+        order.getItems().stream()
+            .map(item -> new Line(item.getId(), item.getClothingType().getName(), item.getServiceCategory().getName(),
+                item.getQuantity(), order.countedAtTheDoor(item), item.getUnitPrice(), item.getFinish(), item.getNotes()))
+            .toList(),
+        order.getSpecialInstructions(),
+        notes,
+        order.getPaymentMethod(),
+        order.getTotalAmount(),
+        new Numbers(order.getSettings().getDeliveryCharge(), order.getSettings().getFreeDeliveryFrom(), order.getExtraTripCharge(),
+            order.getCreditAmount(), order.getServicesTotal(), order.getDiscountAmount(), coupon)
+    );
+  }
+}

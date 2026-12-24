@@ -50,6 +50,10 @@ public final class Api {
     return send("POST", path, fields(fields));
   }
 
+  public Answer post(String path, Map<String, Object> body) {
+    return send("POST", path, body);
+  }
+
   public Answer put(String path, Object... fields) {
     return send("PUT", path, fields(fields));
   }

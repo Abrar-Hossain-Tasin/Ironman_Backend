@@ -127,7 +127,7 @@ public class BookingService {
     }
     if (request.delivery() != null) {
       moveVisit(order, StopKind.delivery, request.delivery(), who, request.reason());
-      if (order.getStatus() != OrderStatus.ready && order.getStatus() != OrderStatus.delivery_planned) {
+      if (order.serviceIsNotFinished()) {
         order.setPromisedDay(order.visit(StopKind.delivery).getDay());
       }
     }
@@ -154,6 +154,10 @@ public class BookingService {
     boolean sameTime = day.equals(visit.getDay()) && windowId == visit.getWindow().getId();
     if (sameTime && wish.addressId() == null) {
       throw new BadRequestException("This is the time that is already planned.");
+    }
+    if (StopState.MISSED.contains(visit.getState())) {
+      goAgain(order, visit, wish, who);
+      return;
     }
     User before = visit.getDeliveryMan();
     String timeBefore = StopService.timeOf(visit);
@@ -184,6 +188,42 @@ public class BookingService {
     stopService.tellAboutMovedVisit(visit, before, timeBefore);
   }
 
+  /** One more trip after a visit that did not work out. The missed one stays as it was. */
+  private void goAgain(LaundryOrder order, Stop missed, RescheduleRequest.Visit wish, User who) {
+    if (wish.day() == null || wish.windowId() == null) {
+      throw new BadRequestException("Please choose a new day and time.");
+    }
+    BigDecimal cost = order.nextTripCost(missed.getKind());
+    if (cost.compareTo(wish.cost() == null ? BigDecimal.ZERO : wish.cost()) != 0) {
+      throw new BadRequestException("One more trip costs " + cost.stripTrailingZeros().toPlainString() + " taka. Please check it and choose again.");
+    }
+    var visit = new Stop();
+    visit.setOrder(order);
+    visit.setKind(missed.getKind());
+    visit.setTripNumber(missed.getTripNumber() + 1);
+    visit.setDay(wish.day());
+    visit.setWindow(slotService.window(wish.day(), wish.windowId()));
+    visit.setCharge(cost);
+    if (wish.addressId() == null) {
+      visit.goToSamePlaceAs(missed);
+    } else {
+      visit.goTo(addressOf(order.getCustomer(), wish.addressId()));
+    }
+    stopService.offerToUsualMan(visit);
+    order.getStops().add(visit);
+    if (cost.signum() > 0) {
+      PriceRule.bill(order.getServicesTotal(), order.getSettings(), order.getExtraTripCharge().add(cost), order.getDiscountAmount(),
+          order.getCreditAmount()).writeInto(order);
+    }
+    orderRepository.flush();
+    stopService.showInOrder(visit, null);
+    stopService.tellAboutMovedVisit(visit, null, null);
+    if (who.getId().equals(order.getCustomer().getId())) {
+      notificationService.notifyAdmins("New time for " + order.getOrderNumber(),
+          (visit.getKind() == StopKind.pickup ? "Pickup " : "Return ") + StopService.timeOf(visit) + ".", "order_status", order.getId());
+    }
+  }
+
   /** Free, because nothing has been handed over. The visits disappear from the lists of the delivery men. */
   @Transactional
   public OrderResponse cancel(UUID id, String reason) {
@@ -212,7 +252,19 @@ public class BookingService {
 
   // ── The parts of an order ────────────────────────────────────────────────────
 
-  private void addLine(LaundryOrder order, OrderItemRequest request) {
+  /** Pieces that the customer gives as well, although they were not booked. Nothing was booked, so the line says 0. */
+  OrderItem addLineAtTheDoor(LaundryOrder order, OrderItemRequest request) {
+    OrderItem line = addLine(order, request);
+    line.setQuantity(0);
+    int days = line.getServiceCategory().getServiceDays();
+    if (order.visit(StopKind.delivery).getDay().isBefore(ShopTime.today().plusDays(days))) {
+      throw new BadRequestException(line.getServiceCategory().getName() + " needs " + days
+          + " days, and the return is planned earlier. Please call the shop.");
+    }
+    return line;
+  }
+
+  private OrderItem addLine(LaundryOrder order, OrderItemRequest request) {
     ServicePricing price = priceOf(request);
     PartKind kind = price.getServiceCategory().getPart();
     OrderPart part = order.part(kind);
@@ -233,6 +285,7 @@ public class BookingService {
     line.setFinish(request.finish() == null ? Finish.fold : request.finish());
     line.setNotes(cleaned(request.notes()));
     order.getItems().add(line);
+    return line;
   }
 
   private Stop addVisit(LaundryOrder order, StopKind kind, Address address, LocalDate day, int windowId) {

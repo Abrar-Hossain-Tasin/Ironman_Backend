@@ -2,13 +2,16 @@ package com.ironman.dto.order;
 
 import com.ironman.config.Right;
 import com.ironman.dto.user.UserSummary;
+import com.ironman.model.AgreedHow;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderPart;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.PartKind;
 import com.ironman.model.PartStep;
 import com.ironman.model.PaymentMethod;
+import com.ironman.model.PieceCount;
 import com.ironman.model.StopKind;
+import com.ironman.model.StopState;
 import com.ironman.model.UserRole;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -19,7 +22,9 @@ import java.util.UUID;
 /**
  * An order as one role may see it.
  *
- * @param pickup      the newest visit of its kind, the missed ones are left out
+ * @param pickup      the newest visit of its kind. The ones before it are in missedVisits
+ * @param count       what both sides agreed on at the door
+ * @param nextPickupCost and the next one: what one more trip costs, after the missed ones
  * @param serviceDays so many days lie between pickup and return at least
  * @param canMovePickup and the next two: decided here once, so that no page offers what the backend would refuse
  */
@@ -31,10 +36,14 @@ public record OrderResponse(
     List<Part> parts,
     StopResponse pickup,
     StopResponse delivery,
+    List<StopResponse> missedVisits,
+    Count count,
     LocalDate promisedDay,
     int serviceDays,
     String specialInstructions,
     String bagNumber,
+    Integer bagCount,
+    int pieces,
     PaymentMethod paymentMethod,
     BigDecimal servicesTotal,
     BigDecimal deliveryCharge,
@@ -47,6 +56,8 @@ public record OrderResponse(
     boolean canMovePickup,
     boolean canMoveDelivery,
     boolean canCancel,
+    BigDecimal nextPickupCost,
+    BigDecimal nextDeliveryCost,
     String cancelReason,
     Instant createdAt,
     Instant updatedAt
@@ -54,6 +65,14 @@ public record OrderResponse(
   public record Part(UUID id, PartKind kind, PartStep step, Instant since) {
     static Part from(OrderPart part) {
       return new Part(part.getId(), part.getKind(), part.getStep(), part.getStepSince());
+    }
+  }
+
+  /** Both names, and how the customer said yes. */
+  public record Count(String countedBy, String agreedName, AgreedHow agreedHow, String slipNumber, Instant at) {
+    static Count from(PieceCount count) {
+      return count == null ? null
+          : new Count(count.getCountedBy().getFullName(), count.getAgreedName(), count.getAgreedHow(), count.getSlipNumber(), count.getCountedAt());
     }
   }
 
@@ -67,10 +86,14 @@ public record OrderResponse(
         order.getParts().stream().map(Part::from).toList(),
         StopResponse.from(order.visit(StopKind.pickup), withPlace),
         StopResponse.from(order.visit(StopKind.delivery), withPlace),
+        order.getStops().stream().filter(stop -> StopState.MISSED.contains(stop.getState())).map(stop -> StopResponse.from(stop, withPlace)).toList(),
+        Count.from(order.doorCount()),
         order.getPromisedDay(),
         order.serviceDays(),
         order.getSpecialInstructions(),
         order.getBagNumber(),
+        order.getBagCount(),
+        order.pieceCount(),
         order.getPaymentMethod(),
         order.getServicesTotal(),
         order.getDeliveryCharge(),
@@ -83,6 +106,8 @@ public record OrderResponse(
         order.canMove(StopKind.pickup),
         order.canMove(StopKind.delivery),
         order.canCancel(),
+        order.nextTripCost(StopKind.pickup),
+        order.nextTripCost(StopKind.delivery),
         order.getCancelReason(),
         order.getCreatedAt(),
         order.getUpdatedAt()

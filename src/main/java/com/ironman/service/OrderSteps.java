@@ -16,6 +16,8 @@ import com.ironman.config.BadRequestException;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.OrderTracking;
+import com.ironman.model.Stop;
+import com.ironman.model.StopKind;
 import com.ironman.model.User;
 import com.ironman.repository.OrderTrackingRepository;
 import java.time.Instant;
@@ -51,7 +53,7 @@ public class OrderSteps {
 
   /** The first line of every order. */
   void booked(LaundryOrder order, User who) {
-    write(order, booked, who, order.getCreatedAt(), null);
+    write(order, booked.name(), who, order.getCreatedAt(), null);
   }
 
   /** @param when the moment it happened, which can be earlier than now */
@@ -71,13 +73,21 @@ public class OrderSteps {
       case cancelled -> order.setCancelledAt(when);
       default -> { }
     }
-    write(order, next, who, when, why);
+    write(order, next.name(), who, when, why);
   }
 
-  private void write(LaundryOrder order, OrderStatus status, User who, Instant when, String why) {
+  /** Nobody opened the door. An order that should be collected waits for a new time again. */
+  void nobodyHome(Stop visit, User who, Instant when) {
+    if (visit.getKind() == StopKind.pickup) {
+      visit.getOrder().setStatus(booked);
+    }
+    write(visit.getOrder(), visit.getState().name(), who, when, null);
+  }
+
+  private void write(LaundryOrder order, String status, User who, Instant when, String why) {
     var line = new OrderTracking();
     line.setOrder(order);
-    line.setStatus(status.name());
+    line.setStatus(status);
     line.setDescription(why == null || why.isBlank() ? null : why.trim());
     line.setUpdatedBy(who);
     line.setActorRole(who == null ? null : who.getRole());

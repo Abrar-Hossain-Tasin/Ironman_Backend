@@ -158,4 +158,18 @@ public class Stop {
     contactWay = address.getContactWay();
     people = List.copyOf(address.getPeople());
   }
+
+  public void goToSamePlaceAs(Stop other) {
+    contactName = other.contactName;
+    contactPhone = other.contactPhone;
+    addressLine1 = other.addressLine1;
+    addressLine2 = other.addressLine2;
+    area = other.area;
+    city = other.city;
+    postalCode = other.postalCode;
+    latitude = other.latitude;
+    longitude = other.longitude;
+    contactWay = other.contactWay;
+    people = List.copyOf(other.people);
+  }
 }

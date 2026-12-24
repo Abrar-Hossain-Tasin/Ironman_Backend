@@ -63,6 +63,23 @@ public class CouponService {
     redemptionRepository.save(redemption);
   }
 
+  /** What the coupon takes off after the count at the door: the same rule as at the booking. The same work gives the same discount. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public BigDecimal recount(LaundryOrder order, BigDecimal services) {
+    if (services.compareTo(order.getServicesTotal()) == 0) {
+      return order.getDiscountAmount();
+    }
+    return redemptionRepository.findByOrderId(order.getId()).map(redemption -> {
+      redemption.setDiscountAmount(PriceRule.discount(services, redemption.getCoupon()));
+      return redemption.getDiscountAmount();
+    }).orElse(BigDecimal.ZERO);
+  }
+
+  public Optional<Coupon> ofOrder(LaundryOrder order) {
+    return order.getCouponCode() == null ? Optional.empty()
+        : redemptionRepository.findByOrderId(order.getId()).map(CouponRedemption::getCoupon);
+  }
+
   /** The order was cancelled before the pickup, so the coupon can be used again. */
   @Transactional(propagation = Propagation.MANDATORY)
   public void giveBack(LaundryOrder order) {

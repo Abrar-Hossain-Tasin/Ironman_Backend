@@ -20,7 +20,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -33,6 +35,8 @@ import org.hibernate.annotations.UpdateTimestamp;
 @Entity
 @Table(name = "orders")
 public class LaundryOrder {
+  private static final Set<PieceMark> NEVER_HERE = EnumSet.of(PieceMark.not_handed_over, PieceMark.typed_by_mistake);
+
   @Id
   @GeneratedValue(strategy = GenerationType.UUID)
   private UUID id;
@@ -143,6 +147,14 @@ public class LaundryOrder {
   @OrderBy("createdAt")
   private List<Stop> stops = new ArrayList<>();
 
+  @OneToMany(mappedBy = "order")
+  @OrderBy("countedAt")
+  private List<PieceCount> counts = new ArrayList<>();
+
+  /** Empty before the pickup. */
+  @OneToMany(mappedBy = "order")
+  private List<Piece> pieces = new ArrayList<>();
+
   /** The newest visit of this kind. The ones before it did not work out. */
   public Stop visit(StopKind kind) {
     return stops.stream().filter(stop -> stop.getKind() == kind).max(Comparator.comparing(Stop::getTripNumber)).orElseThrow();
@@ -152,18 +164,57 @@ public class LaundryOrder {
     return parts.stream().filter(part -> part.getKind() == kind).findFirst().orElse(null);
   }
 
-  /** A pickup until the delivery man is on the way, a delivery until the parcel leaves the shop. */
+  /** A visit that did not work out gets a new time. Else a pickup moves until the delivery man is on the way, a return until the parcel leaves. */
   public boolean canMove(StopKind kind) {
-    boolean stillPossible = kind == StopKind.pickup
-        ? status == OrderStatus.booked || status == OrderStatus.pickup_planned
-        : OrderStatus.BEFORE_PICKUP.contains(status) || status == OrderStatus.picked_up || OrderStatus.IN_THE_SHOP.contains(status)
-            || status == OrderStatus.delivery_planned;
-    return stillPossible && StopState.NOT_BEGUN.contains(visit(kind).getState());
+    Stop visit = visit(kind);
+    boolean possible = kind == StopKind.pickup ? status == OrderStatus.booked || status == OrderStatus.pickup_planned
+        : !OrderStatus.OVER.contains(status) && !hasLeftWith(visit);
+    return StopState.MISSED.contains(visit.getState())
+        ? !OrderStatus.OVER.contains(status) : possible && StopState.NOT_BEGUN.contains(visit.getState());
+  }
+
+  /** The second trip is free, every one after it costs something. It is free again if the last one was the shop's fault. */
+  public BigDecimal nextTripCost(StopKind kind) {
+    Stop last = visit(kind);
+    if (!StopState.MISSED.contains(last.getState()) || last.isShopAtFault()) {
+      return BigDecimal.ZERO;
+    }
+    long missed = stops.stream()
+        .filter(stop -> stop.getKind() == kind && StopState.MISSED.contains(stop.getState()) && !stop.isShopAtFault()).count();
+    return missed < 2 ? BigDecimal.ZERO : settings.getExtraTripCharge();
+  }
+
+  /** The parcel went out for this visit and is not back in the shop. */
+  public boolean hasLeftWith(Stop visit) {
+    return pieces.stream().anyMatch(piece -> piece.getDeliveryStop() != null && piece.getDeliveryStop().getId().equals(visit.getId()));
+  }
+
+  /** What was booked, and from the count at the door on what there really is. */
+  public int pieceCount() {
+    return pickedUpAt == null ? items.stream().mapToInt(OrderItem::getQuantity).sum()
+        : (int) pieces.stream().filter(piece -> !NEVER_HERE.contains(piece.getMark())).count();
+  }
+
+  /** Empty before the pickup. */
+  public Integer countedAtTheDoor(OrderItem item) {
+    return pickedUpAt == null ? null : (int) pieces.stream()
+        .filter(piece -> piece.getItem().getId().equals(item.getId()) && !piece.isExtra() && piece.getMark() != PieceMark.typed_by_mistake)
+        .count();
+  }
+
+  /** What both sides agreed on. Empty before the pickup. */
+  public PieceCount doorCount() {
+    return counts.stream().filter(count -> count.getKind() == CountKind.door && count.getStruckAt() == null).findFirst().orElse(null);
   }
 
   /** Free until the clothes are handed over. After that only the office can stop the work. */
   public boolean canCancel() {
     return OrderStatus.BEFORE_PICKUP.contains(status);
+  }
+
+  /** Until then another return day is another promise, and counts for the pieces of that day. */
+  public boolean serviceIsNotFinished() {
+    return status.compareTo(OrderStatus.ready) < 0;
   }
 
   /** So many days the slowest service of this order takes. */

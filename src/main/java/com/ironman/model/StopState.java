@@ -19,4 +19,6 @@ public enum StopState {
   /** Until then a visit can be moved. */
   public static final Set<StopState> NOT_BEGUN = EnumSet.of(open, planned);
   public static final Set<StopState> NOT_FINISHED = EnumSet.of(open, planned, on_the_way, arrived);
+  /** It did not work out, so there is another trip. */
+  public static final Set<StopState> MISSED = EnumSet.of(nobody_home, not_paid);
 }

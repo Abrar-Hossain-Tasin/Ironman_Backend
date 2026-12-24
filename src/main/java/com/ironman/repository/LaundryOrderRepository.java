@@ -26,6 +26,17 @@ public interface LaundryOrderRepository
 
   Optional<LaundryOrder> findByOrderNumber(String orderNumber);
 
+  List<LaundryOrder> findByStatusOrderByPickedUpAt(OrderStatus status);
+
+  /** The number of a bag belongs to one order until the bag is opened: the rule bag_number_in_use. */
+  @Query("select o.id from LaundryOrder o where upper(o.bagNumber) = upper(?1) and o.status = ?2")
+  Optional<UUID> findWithBag(String bagNumber, OrderStatus status);
+
+  @Query("""
+      select s.order from Stop s where s.deliveryMan.id = ?1 and s.kind = com.ironman.model.StopKind.pickup
+      and s.state = com.ironman.model.StopState.done and s.order.status = ?2 order by s.finishedAt""")
+  List<LaundryOrder> findCollectedBy(UUID deliveryMan, OrderStatus status);
+
   /** Asked last, because all bookings of a day wait for each other here until the one before is saved. */
   @Query(value = "select next_number('order')", nativeQuery = true)
   String nextNumber();

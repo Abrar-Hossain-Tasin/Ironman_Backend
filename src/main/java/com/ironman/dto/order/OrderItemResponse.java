@@ -6,6 +6,7 @@ import com.ironman.model.PartKind;
 import java.math.BigDecimal;
 import java.util.UUID;
 
+/** @param counted at the door. Empty before the pickup */
 public record OrderItemResponse(
     UUID id,
     int lineNumber,
@@ -15,6 +16,7 @@ public record OrderItemResponse(
     UUID serviceCategoryId,
     String serviceCategoryName,
     int quantity,
+    Integer counted,
     BigDecimal unitPrice,
     BigDecimal subtotal,
     Finish finish,
@@ -30,8 +32,9 @@ public record OrderItemResponse(
         item.getServiceCategory().getId(),
         item.getServiceCategory().getName(),
         item.getQuantity(),
+        item.getOrder().countedAtTheDoor(item),
         item.getUnitPrice(),
-        item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())),
+        item.getUnitPrice().multiply(BigDecimal.valueOf(item.getOrder().getPickedUpAt() == null ? item.getQuantity() : item.getOrder().countedAtTheDoor(item))),
         item.getFinish(),
         item.getNotes()
     );

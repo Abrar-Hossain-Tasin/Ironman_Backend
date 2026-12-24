@@ -1,6 +1,7 @@
 package com.ironman.support;
 
 import com.ironman.support.Api.Answer;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Arrays;
@@ -8,11 +9,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 
 /** The people of the shop and the steps of an order. When the steps change, only this class has to follow. */
 public record Shop(Person owner, Person operations, Person accounts, Person delivery, Person otherDelivery, Person shiftLead,
                    Person stainExpert, Person ironer, Person packer, UUID area) {
   private static final AtomicInteger BOOKINGS = new AtomicInteger();
+  private static final AtomicInteger BAGS = new AtomicInteger(100);
 
   /** The shop's days, not the ones of the computer that runs the tests. */
   public static String day(int fromToday) {
@@ -82,6 +85,29 @@ public record Shop(Person owner, Person operations, Person accounts, Person deli
   public Answer give(UUID stop, Person deliveryMan) {
     return operations.api().put("/admin/stops/delivery-man", "stopIds", List.of(stop.toString()), "deliveryManId", deliveryMan.id(),
         "reason", "Test");
+  }
+
+  /** A tap on a phone, so many minutes ago. */
+  public static Map<String, Object> tap(int minutesAgo) {
+    var now = Instant.now();
+    return Api.fields("id", UUID.randomUUID(), "doneAt", now.minusSeconds(60L * minutesAgo), "sentAt", now);
+  }
+
+  public UUID pickup(UUID order) {
+    return UUID.fromString(operations.api().get("/orders/" + order).ok().text("$.pickup.id"));
+  }
+
+  /** What a delivery man sends when both sides have agreed: so many pieces of each line. */
+  public Map<String, Object> count(UUID order, Number total, int... counted) {
+    List<String> items = operations.api().get("/orders/" + order).ok().read("$.items[*].id");
+    var lines = IntStream.range(0, counted.length).mapToObj(n -> Api.fields("itemId", items.get(n), "quantity", counted[n])).toList();
+    return Api.fields("tap", tap(0), "lines", lines, "total", total, "agreedName", "Neighbour Mina", "agreedHow", "phone",
+        "bagNumber", "T" + BAGS.incrementAndGet(), "bagCount", 1, "latitude", 23.75, "longitude", 90.39);
+  }
+
+  /** The shift lead takes the bag of this order from the delivery man. */
+  public Answer receive(UUID order) {
+    return shiftLead.api().post("/shop/bags/" + operations.api().get("/orders/" + order).ok().text("$.bagNumber") + "/receive");
   }
 
   /** What the customer sees of the order. */

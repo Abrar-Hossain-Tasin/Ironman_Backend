@@ -86,7 +86,7 @@ public class StopService {
       if (!StopState.NOT_FINISHED.contains(stop.getState())) {
         throw new BadRequestException("The visit of " + order.getOrderNumber() + " is already over.");
       }
-      if (stop.getKind() == StopKind.delivery && order.getStatus() == OrderStatus.out_for_delivery) {
+      if (order.hasLeftWith(stop)) {
         throw new BadRequestException("The parcel of " + order.getOrderNumber() + " is with " + before.getFullName()
             + ". It has to come back to the shop first.");
       }

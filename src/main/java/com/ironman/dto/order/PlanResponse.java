@@ -1,7 +1,6 @@
 package com.ironman.dto.order;
 
 import com.ironman.model.LaundryOrder;
-import com.ironman.model.OrderItem;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.Stop;
 import java.math.BigDecimal;
@@ -24,7 +23,7 @@ public record PlanResponse(LocalDate day, List<Row> stops, List<Row> leftOver, L
     public static Row from(Stop stop) {
       LaundryOrder order = stop.getOrder();
       return new Row(StopResponse.from(stop, true), order.getId(), order.getOrderNumber(), order.getStatus(),
-          order.getCustomer().getFullName(), order.getItems().stream().mapToInt(OrderItem::getQuantity).sum(),
+          order.getCustomer().getFullName(), order.pieceCount(),
           order.getBagNumber(), order.getTotalAmount());
     }
   }

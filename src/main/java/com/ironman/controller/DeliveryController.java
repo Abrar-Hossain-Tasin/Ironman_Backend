@@ -2,14 +2,26 @@ package com.ironman.controller;
 
 import com.ironman.config.Needs;
 import com.ironman.config.Right;
+import com.ironman.dto.delivery.CountRequest;
+import com.ironman.dto.delivery.DoorStopResponse;
+import com.ironman.dto.delivery.MyDayResponse;
+import com.ironman.dto.delivery.NobodyHomeRequest;
+import com.ironman.dto.delivery.TapRequest;
 import com.ironman.dto.location.LocationResponse;
 import com.ironman.dto.location.LocationUpdateRequest;
+import com.ironman.service.DoorService;
 import com.ironman.service.LocationService;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -18,6 +30,38 @@ import org.springframework.web.bind.annotation.RestController;
 @Needs(Right.DELIVER)
 public class DeliveryController {
   private final LocationService locationService;
+  private final DoorService doorService;
+
+  /** @param day a later day. Empty: today, with everything that is left over */
+  @GetMapping("/stops")
+  public MyDayResponse stops(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate day) {
+    return doorService.myDay(day);
+  }
+
+  @GetMapping("/stops/{id}")
+  public DoorStopResponse stop(@PathVariable UUID id) {
+    return doorService.myStop(id);
+  }
+
+  @PostMapping("/stops/{id}/on-my-way")
+  public DoorStopResponse onMyWay(@PathVariable UUID id, @Valid @RequestBody TapRequest request) {
+    return doorService.onMyWay(id, request);
+  }
+
+  @PostMapping("/stops/{id}/arrived")
+  public DoorStopResponse arrived(@PathVariable UUID id, @Valid @RequestBody TapRequest request) {
+    return doorService.arrived(id, request);
+  }
+
+  @PostMapping("/stops/{id}/nobody-home")
+  public DoorStopResponse nobodyHome(@PathVariable UUID id, @Valid @RequestBody NobodyHomeRequest request) {
+    return doorService.nobodyHome(id, request);
+  }
+
+  @PostMapping("/stops/{id}/count")
+  public DoorStopResponse count(@PathVariable UUID id, @Valid @RequestBody CountRequest request) {
+    return doorService.count(id, request);
+  }
 
   /** Where the delivery man is now. */
   @PostMapping("/location")

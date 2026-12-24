@@ -1,0 +1,313 @@
+package com.ironman.service;
+
+import com.ironman.config.BadRequestException;
+import com.ironman.config.NotFoundException;
+import com.ironman.config.ShopTime;
+import com.ironman.dto.delivery.CountRequest;
+import com.ironman.dto.delivery.DoorStopResponse;
+import com.ironman.dto.delivery.MyDayResponse;
+import com.ironman.dto.delivery.NobodyHomeRequest;
+import com.ironman.dto.delivery.TapRequest;
+import com.ironman.model.AgreedHow;
+import com.ironman.model.CountKind;
+import com.ironman.model.LaundryOrder;
+import com.ironman.model.OrderItem;
+import com.ironman.model.OrderNote;
+import com.ironman.model.OrderStatus;
+import com.ironman.model.Piece;
+import com.ironman.model.PieceCount;
+import com.ironman.model.Stop;
+import com.ironman.model.StopKind;
+import com.ironman.model.StopState;
+import com.ironman.model.User;
+import com.ironman.repository.LaundryOrderRepository;
+import com.ironman.repository.OrderNoteRepository;
+import com.ironman.repository.PieceCountRepository;
+import com.ironman.repository.PieceRepository;
+import com.ironman.repository.StopRepository;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** What a delivery man does at a door. Only his own visits; somebody else's gets the same answer as one that does not exist. */
+@Service
+@RequiredArgsConstructor
+public class DoorService {
+  /** So long he waits, and he calls twice. */
+  private static final Duration WAIT = Duration.ofMinutes(5);
+
+  private final PrincipalService principalService;
+  private final StopRepository stopRepository;
+  private final LaundryOrderRepository orderRepository;
+  private final PieceCountRepository countRepository;
+  private final PieceRepository pieceRepository;
+  private final OrderNoteRepository noteRepository;
+  private final PhoneActionService phoneActions;
+  private final BookingService bookingService;
+  private final CouponService couponService;
+  private final OrderSteps orderSteps;
+  private final NotificationService notificationService;
+
+  /** @param wanted a later day. Empty: today, with everything that is left over */
+  @Transactional(readOnly = true)
+  public MyDayResponse myDay(LocalDate wanted) {
+    User me = principalService.currentUser();
+    LocalDate today = ShopTime.today();
+    boolean later = wanted != null && wanted.isAfter(today);
+    LocalDate day = later ? wanted : today;
+    var stops = stopRepository.findOfDeliveryMan(me.getId(), later ? day : LocalDate.EPOCH, day, StopState.NOT_FINISHED,
+        ShopTime.startOf(later ? day.plusDays(1) : today));
+    return new MyDayResponse(day,
+        stops.stream().filter(DoorService::hasSomethingToDo).map(this::shown).toList(),
+        orderRepository.findCollectedBy(me.getId(), OrderStatus.picked_up).stream().map(MyDayResponse.Bag::from).toList());
+  }
+
+  @Transactional(readOnly = true)
+  public DoorStopResponse myStop(UUID id) {
+    Stop stop = stopRepository.findById(id).orElseThrow(DoorService::notFound);
+    return shown(checked(stop));
+  }
+
+  /** This visit is next. If he was on the way to another one, that one waits again. */
+  @Transactional
+  public DoorStopResponse onMyWay(UUID id, TapRequest request) {
+    Stop stop = lockMine(id);
+    if (phoneActions.isNew(request.tap(), "on_my_way", stop) && isOpen(stop).getState() == StopState.planned) {
+      User me = stop.getDeliveryMan();
+      for (UUID other : stopRepository.findIdsByDeliveryManIdAndState(me.getId(), StopState.on_the_way)) {
+        Stop before = lockMine(other);
+        before.setState(StopState.planned);
+        before.setOnTheWayAt(null);
+        if (before.getKind() == StopKind.pickup) {
+          orderSteps.to(before.getOrder(), OrderStatus.pickup_planned, me, Instant.now(), null);
+        }
+      }
+      Instant when = request.tap().when();
+      stop.setState(StopState.on_the_way);
+      stop.setOnTheWayAt(when);
+      showOnTheWay(stop, when);
+      notificationService.notifyUser(stop.getOrder().getCustomer(), me.getFullName() + " is on the way to you",
+          (stop.getKind() == StopKind.pickup ? "To collect the clothes of " : "To bring back ") + stop.getOrder().getOrderNumber() + ".",
+          "order_status", stop.getOrder().getId());
+    }
+    return shown(stop);
+  }
+
+  @Transactional
+  public DoorStopResponse arrived(UUID id, TapRequest request) {
+    Stop stop = lockMine(id);
+    if (phoneActions.isNew(request.tap(), "arrived", stop) && isOpen(stop).getState() != StopState.arrived) {
+      Instant when = notBefore(stop.getOnTheWayAt(), request.tap().when());
+      stop.setState(StopState.arrived);
+      stop.setArrivedAt(when);
+      showOnTheWay(stop, when);
+    }
+    return shown(stop);
+  }
+
+  /** The time, the place and both calls stay with the visit. The customer chooses a new time. */
+  @Transactional
+  public DoorStopResponse nobodyHome(UUID id, NobodyHomeRequest request) {
+    Stop stop = lockMine(id);
+    if (!phoneActions.isNew(request.tap(), "nobody_home", stop)) {
+      return shown(stop);
+    }
+    if (isOpen(stop).getState() != StopState.arrived) {
+      throw new BadRequestException("Please tap \"I am here\" first.");
+    }
+    Instant when = notBefore(stop.getArrivedAt(), request.tap().when());
+    if (request.firstCallAt() == null || request.secondCallAt() == null) {
+      throw new BadRequestException("Please call twice first.");
+    }
+    if (when.isBefore(stop.getArrivedAt().plus(WAIT))) {
+      throw new BadRequestException("Please wait five minutes. Maybe somebody still comes to the door.");
+    }
+    stop.setState(StopState.nobody_home);
+    stop.setFirstCallAt(earlier(request.tap().corrected(request.firstCallAt()), when));
+    stop.setSecondCallAt(earlier(request.tap().corrected(request.secondCallAt()), when));
+    stop.setShopAtFault(wasOutsideTheWindow(stop, when));
+    finish(stop, when, request.latitude(), request.longitude());
+    LaundryOrder order = stop.getOrder();
+    orderSteps.nobodyHome(stop, stop.getDeliveryMan(), when);
+
+    boolean pickup = stop.getKind() == StopKind.pickup;
+    notificationService.notifyUser(order.getCustomer(), "Nobody was home",
+        stop.getDeliveryMan().getFullName() + " was at your door for " + order.getOrderNumber() + " and called twice. "
+            + "Please choose a new time" + (order.nextTripCost(stop.getKind()).signum() == 0 ? ", it is free." : "."),
+        "order_status", order.getId());
+    notificationService.notifyAdmins("Nobody home: " + order.getOrderNumber(),
+        (pickup ? "Pickup" : "Return") + ", " + StopService.timeOf(stop) + ", " + stop.getDeliveryMan().getFullName() + "."
+            + (stop.isShopAtFault() ? " We came outside the time that was promised." : ""),
+        "order_status", order.getId());
+    return shown(stop);
+  }
+
+  /** Both sides agree on the pieces and on the total. From here on every piece exists by itself. */
+  @Transactional
+  public DoorStopResponse count(UUID id, CountRequest request) {
+    Stop stop = lockMine(id);
+    if (!phoneActions.isNew(request.tap(), "door_count", stop)) {
+      return shown(stop);
+    }
+    if (isOpen(stop).getKind() != StopKind.pickup) {
+      throw new BadRequestException("Clothes are counted when they are collected.");
+    }
+    if (request.agreedHow() == AgreedHow.call || (request.agreedHow() == AgreedHow.slip) == isEmpty(request.slipNumber())) {
+      throw new BadRequestException("The customer says yes on this phone, or signs a slip. A slip needs its number.");
+    }
+    LaundryOrder order = stop.getOrder();
+    int booked = order.pieceCount();
+    Map<OrderItem, Integer> counted = countedLines(order, request);
+    int pieces = counted.values().stream().mapToInt(Integer::intValue).sum();
+    if (pieces == 0) {
+      throw new BadRequestException("Without a piece there is nothing to collect. Please call the shop.");
+    }
+
+    var services = PriceRule.services(counted.entrySet().stream()
+        .map(line -> new PriceRule.Line(line.getValue(), line.getKey().getUnitPrice())).toList());
+    var bill = PriceRule.bill(services, order.getSettings(), order.getExtraTripCharge(), couponService.recount(order, services),
+        order.getCreditAmount());
+    if (bill.total().compareTo(request.total()) != 0) {
+      throw new BadRequestException("The total is " + bill.total().stripTrailingZeros().toPlainString()
+          + " taka. Please load the page again and show it to the customer.");
+    }
+    Instant when = notBefore(stop.getArrivedAt() == null ? stop.getOnTheWayAt() : stop.getArrivedAt(), request.tap().when());
+    User me = stop.getDeliveryMan();
+
+    var count = new PieceCount();
+    count.setOrder(order);
+    count.setKind(CountKind.door);
+    count.setCountedBy(me);
+    count.setAgreedName(request.agreedName().trim());
+    count.setAgreedHow(request.agreedHow());
+    count.setAgreedTotal(bill.total());
+    count.setSlipNumber(isEmpty(request.slipNumber()) ? null : request.slipNumber().trim().toUpperCase(Locale.ROOT));
+    count.setCountedAt(when);
+    counted.forEach((item, quantity) -> count.getLines().add(new PieceCount.Line(item, quantity)));
+    order.getCounts().add(countRepository.save(count));
+    counted.forEach((item, quantity) -> IntStream.range(0, quantity)
+        .forEach(n -> order.getPieces().add(pieceRepository.save(new Piece(item)))));
+
+    bill.writeInto(order);
+    order.setBagNumber(request.bagNumber().toUpperCase(Locale.ROOT));
+    order.setBagCount(request.bagCount());
+    if (stop.getArrivedAt() == null) {
+      stop.setArrivedAt(when);
+    }
+    stop.setState(StopState.done);
+    finish(stop, when, request.latitude(), request.longitude());
+    orderSteps.to(order, OrderStatus.picked_up, me, when, null);
+
+    String total = "BDT " + bill.total().stripTrailingZeros().toPlainString();
+    notificationService.notifyUser(order.getCustomer(), "We have your clothes: " + order.getOrderNumber(),
+        pieces + (pieces == 1 ? " piece, " : " pieces, ") + total + ". Counted by " + me.getFullName() + ", agreed by "
+            + count.getAgreedName() + ".", "order_status", order.getId());
+    if (pieces != booked) {
+      notificationService.notifyAdmins("Other count at the door: " + order.getOrderNumber(),
+          pieces + " instead of " + booked + ". The total is now " + total + ".", "order_status", order.getId());
+    }
+    return shown(stop);
+  }
+
+  // ── Small steps ──────────────────────────────────────────────────────────────
+
+  private Map<OrderItem, Integer> countedLines(LaundryOrder order, CountRequest request) {
+    Map<UUID, Integer> given = new HashMap<>();
+    request.lines().forEach(line -> given.put(line.itemId(), line.quantity()));
+    var booked = List.copyOf(order.getItems());
+    if (given.size() != request.lines().size() || !given.keySet().equals(booked.stream().map(OrderItem::getId).collect(Collectors.toSet()))) {
+      throw new BadRequestException("Please load the page again and count every line.");
+    }
+    Map<OrderItem, Integer> counted = new LinkedHashMap<>();
+    booked.forEach(item -> counted.put(item, given.get(item.getId())));
+    if (request.more() != null && !request.more().isEmpty()) {
+      request.more().forEach(line -> counted.put(bookingService.addLineAtTheDoor(order, line), line.quantity()));
+      orderRepository.flush(); // the new lines get their ids
+    }
+    return counted;
+  }
+
+  /** First the order, then the visit: whoever comes second sees what the first one did. */
+  private Stop lockMine(UUID id) {
+    stopRepository.findOrdersOf(List.of(id)).forEach(orderRepository::findForUpdate);
+    return checked(stopRepository.findById(id).orElseThrow(DoorService::notFound));
+  }
+
+  private Stop checked(Stop stop) {
+    boolean mine = stop.getDeliveryMan() != null && stop.getDeliveryMan().getId().equals(principalService.currentUser().getId());
+    boolean over = stop.getState() == StopState.cancelled
+        || stop.getFinishedAt() != null && stop.getFinishedAt().isBefore(ShopTime.startOf(ShopTime.today()));
+    if (!mine || over) {
+      throw notFound();
+    }
+    return stop;
+  }
+
+  private static Stop isOpen(Stop stop) {
+    if (!StopState.NOT_FINISHED.contains(stop.getState())) {
+      throw new BadRequestException("This visit is already over.");
+    }
+    if (stop.getKind() == StopKind.delivery && !stop.getOrder().hasLeftWith(stop)) {
+      throw new BadRequestException("The parcel is not with you yet.");
+    }
+    return stop;
+  }
+
+  private void showOnTheWay(Stop stop, Instant when) {
+    if (stop.getKind() == StopKind.pickup) {
+      orderSteps.to(stop.getOrder(), OrderStatus.on_the_way_to_pickup, stop.getDeliveryMan(), when, null);
+    }
+  }
+
+  private static void finish(Stop stop, Instant when, BigDecimal latitude, BigDecimal longitude) {
+    stop.setFinishedAt(when);
+    stop.setFinishedLatitude(latitude);
+    stop.setFinishedLongitude(longitude);
+  }
+
+  /** He came after the promised time, or he left before it had begun. Then the next visit is free. */
+  private static boolean wasOutsideTheWindow(Stop stop, Instant left) {
+    return stop.getArrivedAt().isAfter(ShopTime.at(stop.getDay(), stop.getWindow().getEndsAt()))
+        || left.isBefore(ShopTime.at(stop.getDay(), stop.getWindow().getStartsAt()));
+  }
+
+  /** Before the pickup there is nothing to bring back. */
+  private static boolean hasSomethingToDo(Stop stop) {
+    OrderStatus status = stop.getOrder().getStatus();
+    return stop.getKind() == StopKind.pickup || status != OrderStatus.cancelled && !OrderStatus.BEFORE_PICKUP.contains(status);
+  }
+
+  private DoorStopResponse shown(Stop stop) {
+    UUID order = stop.getOrder().getId();
+    return DoorStopResponse.from(stop, noteRepository.findByOrderIdOrderByCreatedAtDesc(order).stream().map(OrderNote::getBody).toList(),
+        couponService.ofOrder(stop.getOrder()).map(DoorStopResponse.Coupon::from).orElse(null));
+  }
+
+  private static Instant notBefore(Instant earliest, Instant when) {
+    return earliest != null && when.isBefore(earliest) ? earliest : when;
+  }
+
+  private static Instant earlier(Instant one, Instant other) {
+    return one.isBefore(other) ? one : other;
+  }
+
+  private static boolean isEmpty(String text) {
+    return text == null || text.isBlank();
+  }
+
+  private static NotFoundException notFound() {
+    return new NotFoundException("Visit not found");
+  }
+}

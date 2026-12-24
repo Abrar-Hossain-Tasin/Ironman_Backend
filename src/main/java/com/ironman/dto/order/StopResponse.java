@@ -27,10 +27,13 @@ public record StopResponse(
     Place place,
     Instant onTheWayAt,
     Instant arrivedAt,
+    Instant firstCallAt,
+    Instant secondCallAt,
     Instant finishedAt,
+    boolean shopAtFault,
     String receivedByName
 ) {
-  /** Empty for who may not see addresses. */
+  /** Empty for who may not see addresses. Where the delivery man stood when he finished is in it as well. */
   public record Place(
       String contactName,
       String contactPhone,
@@ -43,7 +46,9 @@ public record StopResponse(
       BigDecimal latitude,
       BigDecimal longitude,
       ContactWay contactWay,
-      List<String> people
+      List<String> people,
+      BigDecimal stoodAtLatitude,
+      BigDecimal stoodAtLongitude
   ) {}
 
   public static StopResponse from(Stop stop, boolean withPlace) {
@@ -63,7 +68,10 @@ public record StopResponse(
         withPlace ? placeOf(stop) : null,
         stop.getOnTheWayAt(),
         stop.getArrivedAt(),
+        stop.getFirstCallAt(),
+        stop.getSecondCallAt(),
         stop.getFinishedAt(),
+        stop.isShopAtFault(),
         stop.getReceivedByName()
     );
   }
@@ -81,7 +89,9 @@ public record StopResponse(
         stop.getLatitude(),
         stop.getLongitude(),
         stop.getContactWay(),
-        stop.getPeople()
+        stop.getPeople(),
+        stop.getFinishedLatitude(),
+        stop.getFinishedLongitude()
     );
   }
 }

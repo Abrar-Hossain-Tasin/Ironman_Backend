@@ -100,7 +100,17 @@ class RightsTest extends ApiTest {
         """);
     TABLE.put(Set.of(delivery_man, owner), """
         POST /delivery/location
+        GET /delivery/stops
+        GET /delivery/stops/{id}
+        POST /delivery/stops/{id}/on-my-way
+        POST /delivery/stops/{id}/arrived
+        POST /delivery/stops/{id}/nobody-home
+        POST /delivery/stops/{id}/count
         POST /location/me
+        """);
+    TABLE.put(Set.of(shift_lead, owner), """
+        GET /shop/bags
+        POST /shop/bags/{number}/receive
         """);
     TABLE.put(Set.of(operations_admin, accounts_admin, owner), """
         GET /admin/orders/{id}/notes

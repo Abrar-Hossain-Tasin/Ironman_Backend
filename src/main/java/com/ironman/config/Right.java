@@ -45,6 +45,8 @@ public enum Right {
   DELIVER(delivery_man, owner),
   /** The own work in the shop. */
   SHOP_WORK(shift_lead, stain_expert, ironer, packer, owner),
+  /** Take the bags in, open them, move the orders on, and give work to the ironers. */
+  LEAD_SHOP(shift_lead, owner),
 
   SEE_ALL_ORDERS(operations_admin, accounts_admin, owner),
   /** Confirm orders, give out work, see where everybody is. */
