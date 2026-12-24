@@ -9,7 +9,9 @@ import com.ironman.model.OrderStatus;
 import com.ironman.model.PartKind;
 import com.ironman.model.PartStep;
 import com.ironman.model.PaymentMethod;
+import com.ironman.model.Piece;
 import com.ironman.model.PieceCount;
+import com.ironman.model.PieceMark;
 import com.ironman.model.StopKind;
 import com.ironman.model.StopState;
 import com.ironman.model.UserRole;
@@ -38,6 +40,9 @@ public record OrderResponse(
     StopResponse delivery,
     List<StopResponse> missedVisits,
     Count count,
+    Count shopCount,
+    int waitingPieces,
+    List<Missing> missingPieces,
     LocalDate promisedDay,
     int serviceDays,
     String specialInstructions,
@@ -76,6 +81,18 @@ public record OrderResponse(
     }
   }
 
+  /**
+   * A piece that nobody finds. The search goes on, and the rest of the order too.
+   *
+   * @param lastPerson only for the office
+   */
+  public record Missing(String clothing, String service, Instant since, String lastPlace, String lastPerson) {
+    static Missing from(Piece piece, boolean withName) {
+      return new Missing(piece.getItem().getClothingType().getName(), piece.getItem().getServiceCategory().getName(), piece.getMissingSince(),
+          piece.getLastPlace(), withName && piece.getLastPerson() != null ? piece.getLastPerson().getFullName() : null);
+    }
+  }
+
   public static OrderResponse from(LaundryOrder order, UserRole viewer) {
     boolean withPlace = Right.SEE_ADDRESS.allows(viewer);
     return new OrderResponse(
@@ -88,6 +105,10 @@ public record OrderResponse(
         StopResponse.from(order.visit(StopKind.delivery), withPlace),
         order.getStops().stream().filter(stop -> StopState.MISSED.contains(stop.getState())).map(stop -> StopResponse.from(stop, withPlace)).toList(),
         Count.from(order.doorCount()),
+        Count.from(order.shopCount()),
+        (int) order.getPieces().stream().filter(piece -> piece.getMark() == PieceMark.waiting).count(),
+        order.getPieces().stream().filter(piece -> piece.getMark() == PieceMark.missing)
+            .map(piece -> Missing.from(piece, Right.SEE_ALL_ORDERS.allows(viewer))).toList(),
         order.getPromisedDay(),
         order.serviceDays(),
         order.getSpecialInstructions(),

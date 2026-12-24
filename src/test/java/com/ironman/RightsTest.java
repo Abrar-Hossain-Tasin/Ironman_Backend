@@ -111,6 +111,21 @@ class RightsTest extends ApiTest {
     TABLE.put(Set.of(shift_lead, owner), """
         GET /shop/bags
         POST /shop/bags/{number}/receive
+        GET /shop/board
+        POST /shop/orders/{id}/pieces
+        POST /shop/parts/{id}/next
+        POST /shop/parts/{id}/back
+        PUT /shop/parts/{id}/ironer
+        """);
+    TABLE.put(Set.of(ironer, owner), """
+        GET /shop/my-work
+        POST /shop/parts/{id}/ironed
+        """);
+    TABLE.put(Set.of(packer, shift_lead, owner), """
+        GET /shop/checks
+        POST /shop/parts/{id}/check
+        POST /shop/pieces/{id}/missing
+        POST /shop/pieces/{id}/found
         """);
     TABLE.put(Set.of(operations_admin, accounts_admin, owner), """
         GET /admin/orders/{id}/notes
@@ -119,6 +134,8 @@ class RightsTest extends ApiTest {
         """);
     TABLE.put(Set.of(operations_admin, owner), """
         POST /admin/orders/{id}/notes
+        GET /admin/orders/{id}/extra-pieces
+        POST /admin/orders/{id}/extra-pieces
         GET /admin/stops
         PUT /admin/stops/delivery-man
         GET /admin/audit/order-tracking

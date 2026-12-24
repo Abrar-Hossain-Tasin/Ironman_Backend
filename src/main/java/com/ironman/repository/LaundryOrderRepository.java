@@ -2,6 +2,7 @@ package com.ironman.repository;
 
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderStatus;
+import com.ironman.model.PartStep;
 import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -27,6 +28,20 @@ public interface LaundryOrderRepository
   Optional<LaundryOrder> findByOrderNumber(String orderNumber);
 
   List<LaundryOrder> findByStatusOrderByPickedUpAt(OrderStatus status);
+
+  List<LaundryOrder> findByStatusIn(Collection<OrderStatus> statuses);
+
+  @Query("select distinct p.order from OrderPart p where p.step = ?1")
+  List<LaundryOrder> findWithPartAt(PartStep step);
+
+  @Query("select distinct p.order from OrderPart p where p.step = com.ironman.model.PartStep.ironing and p.ironer.id = ?1")
+  List<LaundryOrder> findIronedBy(UUID ironer);
+
+  @Query("select p.order.id from OrderPart p where p.id = ?1")
+  Optional<UUID> findIdOfPart(UUID part);
+
+  @Query("select p.order.id from Piece p where p.id = ?1")
+  Optional<UUID> findIdOfPiece(UUID piece);
 
   /** The number of a bag belongs to one order until the bag is opened: the rule bag_number_in_use. */
   @Query("select o.id from LaundryOrder o where upper(o.bagNumber) = upper(?1) and o.status = ?2")

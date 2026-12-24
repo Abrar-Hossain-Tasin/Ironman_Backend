@@ -3,6 +3,7 @@ package com.ironman.dto.order;
 import com.ironman.model.Finish;
 import com.ironman.model.OrderItem;
 import com.ironman.model.PartKind;
+import com.ironman.model.Piece;
 import java.math.BigDecimal;
 import java.util.UUID;
 
@@ -17,12 +18,14 @@ public record OrderItemResponse(
     String serviceCategoryName,
     int quantity,
     Integer counted,
+    Integer inShop,
     BigDecimal unitPrice,
     BigDecimal subtotal,
     Finish finish,
     String notes
 ) {
   public static OrderItemResponse from(OrderItem item) {
+    boolean isBooked = item.getOrder().getPickedUpAt() == null;
     return new OrderItemResponse(
         item.getId(),
         item.getLineNumber(),
@@ -33,8 +36,10 @@ public record OrderItemResponse(
         item.getServiceCategory().getName(),
         item.getQuantity(),
         item.getOrder().countedAtTheDoor(item),
+        item.getOrder().shopCount() == null ? null : item.getOrder().shopCount().of(item),
         item.getUnitPrice(),
-        item.getUnitPrice().multiply(BigDecimal.valueOf(item.getOrder().getPickedUpAt() == null ? item.getQuantity() : item.getOrder().countedAtTheDoor(item))),
+        isBooked ? item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())) : item.getOrder().getPieces().stream()
+            .filter(piece -> piece.isOf(item)).map(Piece::getPrice).reduce(BigDecimal.ZERO, BigDecimal::add),
         item.getFinish(),
         item.getNotes()
     );

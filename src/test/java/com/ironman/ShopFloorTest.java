@@ -1,0 +1,243 @@
+package com.ironman;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.ironman.model.UserRole;
+import com.ironman.support.Api;
+import com.ironman.support.Shop;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+/** The way of the clothes through the shop: the second count, the board, the ironer and the final check. */
+class ShopFloorTest extends ApiTest {
+
+  /** The example of the plan: the two parts get ready one after the other, and the slower one gives the order its status. */
+  @Test
+  void aSuitAndFourShirtsGetReadyOneAfterTheOther() {
+    var shop = shop();
+    var imran = customer();
+    UUID order = shop.inTheShop(imran, shop.item(1, "Suit", "Dry Clean", "hanger", null), shop.item(2, "Shirt", "Wash+Iron", "hanger", null),
+        shop.item(2, "Shirt", "Wash+Iron", "fold", null));
+    shop.open(order, 1, 2, 2).ok();
+    UUID shirts = shop.part(order, "laundry");
+    UUID suit = shop.part(order, "dry_cleaning");
+    assertThat(status(shop, order)).isEqualTo("sorted");
+
+    shop.next(shirts, "sorted").ok();
+    assertThat(status(shop, order)).isEqualTo("sorted"); // the suit still lies there
+    shop.next(shirts, "cleaning").ok();
+    shop.next(suit, "sorted").ok();
+    assertThat(status(shop, order)).isEqualTo("cleaning");
+    assertThat(places(order)).containsExactlyInAnyOrder("1 cleaning null", "4 ironing " + shop.ironer().name());
+
+    var list = shop.ironer().api().get("/shop/my-work").ok();
+    assertThat(list.<List<String>>read("$[?(@.orderId=='" + order + "')].parts[?(@.kind=='laundry')].lines[*].finish")).containsExactly("hanger", "fold");
+    shop.ironer().api().post("/shop/parts/" + shirts + "/ironed").ok();
+    shop.ironer().api().post("/shop/parts/" + shirts + "/ironed").ok(); // a second tap
+    shop.ready(shirts).ok();
+    assertThat(status(shop, order)).isEqualTo("cleaning"); // the shirts wait for the suit
+    assertThat(shop.seenBy(imran, order).<List<String>>read("$.parts[?(@.kind=='laundry')].step")).containsExactly("ready");
+
+    shop.next(suit, "cleaning").ok();
+    shop.next(suit, "ironing").ok(); // the shift lead taps for an ironer without a phone
+    assertThat(status(shop, order)).isEqualTo("final_check");
+    shop.ready(suit).ok();
+    assertThat(status(shop, order)).isEqualTo("delivery_planned"); // ready, and Sohel has the way back
+    assertThat(places(order)).containsExactly("5 packed null");
+    assertThat(shop.operations().api().get("/notifications").ok().text()).contains("Ready: " + shop.seenByOffice(order).text("$.orderNumber"));
+    assertThat(imran.api().get("/orders/" + order + "/tracking").ok().<List<String>>read("$[?(@.part != null)].status"))
+        .containsExactly("cleaning", "ironing", "cleaning", "final_check", "ready", "ironing", "final_check", "ready");
+    assertThat(imran.api().get("/orders/" + order + "/tracking").ok().<List<String>>read("$[?(@.part == null)].status"))
+        .containsExactly("booked", "pickup_planned", "picked_up", "in_shop", "sorted", "ready", "delivery_planned");
+  }
+
+  @Test
+  void shirtsThatAreOnlyIronedAreNotWashedAndWashedOnesAreNotIroned() {
+    var shop = shop();
+    UUID iron = shop.inTheShop(customer(), shop.item(5, "Shirt", "Iron"));
+    shop.open(iron, 5).ok();
+    assertThat(shop.next(shop.part(iron, "laundry"), "sorted").ok().text("$.parts[0].step")).isEqualTo("ironing");
+    UUID wash = shop.inTheShop(customer(), shop.item(2, "Shirt", "Wash"));
+    shop.open(wash, 2).ok();
+    UUID part = shop.part(wash, "laundry");
+    assertThat(shop.next(part, "sorted").ok().text("$.parts[0].step")).isEqualTo("cleaning");
+    assertThat(shop.next(part, "cleaning").ok().text("$.parts[0].step")).isEqualTo("final_check");
+    // One part only: the customer reads about the order, not about a part
+    assertThat(shop.operations().api().get("/orders/" + wash + "/tracking").ok().<List<String>>read("$[?(@.part != null)].status")).isEmpty();
+  }
+
+  @Test
+  void aTapCountsOnceAndAWrongOneCanBeTakenBack() {
+    var shop = shop();
+    var lead = shop.shiftLead().api();
+    UUID order = shop.inTheShop(customer(), shop.item(2, "Shirt", "Wash+Iron"));
+    UUID part = shop.part(order, "laundry");
+    shop.next(part, "waiting").refused(400); // first the count
+    shop.open(order, 2).ok();
+    shop.open(order, 2).refused(400);
+    shop.next(part, "sorted").ok();
+    shop.next(part, "sorted").refused(400); // the second tap
+    lead.post("/shop/parts/" + part + "/next", "from", "cleaning").refused(400); // who irons it?
+    lead.post("/shop/parts/" + part + "/next", "from", "cleaning", "ironerId", shop.packer().id()).refused(400);
+    shop.next(part, "cleaning").ok();
+    shop.next(part, "ironing").ok();
+    shop.next(part, "final_check").refused(400); // only the packer
+    shop.check(shop.packer(), part, false, 1).ok();
+    assertThat(lead.post("/shop/parts/" + part + "/back", "from", "final_check").ok().text("$.parts[0].step")).isEqualTo("ironing");
+    assertThat(db.queryForObject("select count(*) from pieces where order_id = ? and arrived_at is not null", Integer.class, order)).isZero();
+    lead.post("/shop/parts/" + part + "/back", "from", "ironing").ok();
+    assertThat(lead.post("/shop/parts/" + part + "/back", "from", "cleaning").ok().text("$.parts[0].step")).isEqualTo("sorted");
+    lead.post("/shop/parts/" + part + "/back", "from", "sorted").refused(400);
+    assertThat(status(shop, order)).isEqualTo("sorted");
+  }
+
+  /** ST-07: with four of five shirts, "ready" cannot be chosen. */
+  @Test
+  void withFourOfFiveShirtsNothingIsReady() {
+    var shop = shop();
+    UUID order = shop.inTheShop(customer(), shop.item(5, "Shirt", "Iron"));
+    shop.open(order, 5).ok();
+    UUID part = shop.part(order, "laundry");
+    shop.next(part, "sorted").ok();
+    shop.next(part, "ironing").ok();
+    assertThat(shop.check(shop.packer(), part, true, 1).refused(400).text()).contains("4 of 5");
+    shop.check(shop.packer(), part, false, 1).ok();
+    var checks = shop.shiftLead().api().get("/shop/checks").ok(); // everybody sees that one has not arrived
+    assertThat(checks.<List<Boolean>>read("$[?(@.orderId=='" + order + "')].parts[*].lines[*].pieces[*].arrived")).containsOnlyOnce(false);
+
+    // The fifth one does not turn up: the office hears it, and the four go on
+    String gone = checks.<List<String>>read("$[?(@.orderId=='" + order + "')].parts[*].lines[*].pieces[?(@.arrived==false)].id").get(0);
+    shop.packer().api().post("/shop/pieces/" + gone + "/missing").ok();
+    assertThat(shop.seenByOffice(order).text("$.missingPieces[0].lastPerson")).isEqualTo(shop.ironer().name());
+    assertThat(shop.operations().api().get("/notifications").ok().text()).contains("last with " + shop.ironer().name());
+    shop.ready(part).ok();
+    assertThat(status(shop, order)).isEqualTo("delivery_planned");
+    // It turns up before the parcel leaves: the order is not ready any more
+    shop.packer().api().post("/shop/pieces/" + gone + "/found").ok();
+    assertThat(status(shop, order)).isEqualTo("sorted");
+    shop.packer().api().post("/shop/pieces/" + gone + "/found").refused(400);
+  }
+
+  /** ST-01: both numbers and both names. */
+  @Test
+  void aBagWithFourInsteadOfFiveShowsBothCounts() {
+    var shop = shop();
+    var customer = customer();
+    UUID order = shop.inTheShop(customer, shop.item(5, "Shirt", "Iron"));
+    shop.open(order, 4).ok();
+    var office = shop.seenByOffice(order);
+    assertThat(office.text("$.count.countedBy")).isEqualTo(shop.delivery().name());
+    assertThat(office.text("$.shopCount.countedBy")).isEqualTo(shop.shiftLead().name());
+    assertThat(office.<Integer>read("$.items[0].counted")).isEqualTo(5);
+    assertThat(office.<Integer>read("$.items[0].inShop")).isEqualTo(4);
+    assertThat(office.text("$.missingPieces[0].lastPerson")).isEqualTo(shop.delivery().name());
+    assertThat(office.money("$.totalAmount")).isEqualByComparingTo("140"); // it is still looked for
+    assertThat(shop.seenBy(customer, order).<List<Object>>read("$.missingPieces[*].lastPerson")).containsOnlyNulls();
+    var admins = shop.operations().api().get("/notifications").ok().text();
+    assertThat(admins).contains("Door: 5, " + shop.delivery().name(), "Shop: 4, " + shop.shiftLead().name(), "1 × Shirt, Iron is missing");
+    shop.open(shop.inTheShop(customer(), shop.item(1, "Shirt", "Iron")), 0).refused(400);
+  }
+
+  /** One pair of trousers more than at the door waits for the customer's yes. The rest of its part waits with it. */
+  @Test
+  void aPieceTooMuchIsDoneOnlyAfterTheCustomersYes() {
+    var shop = shop();
+    var office = shop.operations().api();
+    var customer = customer();
+    UUID order = shop.inTheShop(customer, shop.item(5, "Shirt", "Iron"));
+    shop.open(order, 7).ok();
+    UUID part = shop.part(order, "laundry");
+    assertThat(shop.seenBy(customer, order).money("$.totalAmount")).isEqualByComparingTo("140");
+    assertThat(shop.seenByOffice(order).<Integer>read("$.waitingPieces")).isEqualTo(2);
+    shop.next(part, "sorted").refused(400);
+    var question = office.get("/admin/orders/" + order + "/extra-pieces").ok();
+    assertThat(question.<Integer>read("$.lines[0].quantity")).isEqualTo(2);
+    assertThat(question.money("$.total")).isEqualByComparingTo("180");
+    office.post("/admin/orders/" + order + "/extra-pieces", "doThem", true, "agreedName", "Rafi", "total", 160).refused(400);
+    var after = office.post("/admin/orders/" + order + "/extra-pieces", "doThem", true, "agreedName", "Rafi", "total", 180).ok();
+    assertThat(after.money("$.totalAmount")).isEqualByComparingTo("180");
+    assertThat(after.money("$.items[0].subtotal")).isEqualByComparingTo("140");
+    office.post("/admin/orders/" + order + "/extra-pieces", "doThem", true, "agreedName", "Rafi", "total", 180).refused(400);
+    assertThat(db.queryForObject("select agreed_name || ' ' || agreed_how || ' ' || agreed_total from counts where order_id = ? and kind = 'office'",
+        String.class, order)).isEqualTo("Rafi call 180.00");
+    shop.next(part, "sorted").ok();
+
+    // No: it comes back as it is and costs nothing
+    UUID other = shop.inTheShop(customer(), shop.item(2, "Shirt", "Wash"));
+    shop.open(other, 3).ok();
+    office.post("/admin/orders/" + other + "/extra-pieces", "doThem", false, "agreedName", "Rafi", "total", 0).ok();
+    UUID washed = shop.part(other, "laundry");
+    shop.next(washed, "sorted").ok();
+    shop.next(washed, "cleaning").ok();
+    assertThat(shop.check(shop.packer(), washed, true, 1).refused(400).text()).contains("2 of 3"); // it has to be in the parcel
+    shop.ready(washed).ok();
+    assertThat(shop.seenByOffice(other).money("$.servicesTotal")).isEqualByComparingTo(shop.seenByOffice(other).money("$.items[0].subtotal"));
+  }
+
+  /** Another kind of clothes was in the bag, and one part was not handed over at all. */
+  @Test
+  void clothesOfAnotherKindGetALineAndAnEmptyPartHoldsNothingUp() {
+    var shop = shop();
+    UUID order = shop.book(customer(), shop.item(3, "Shirt", "Iron"), shop.item(1, "Suit", "Dry Clean"));
+    shop.delivery().api().post("/delivery/stops/" + shop.pickup(order) + "/count", shop.count(order, 100, 3, 0)).ok();
+    shop.receive(order).ok();
+    List<String> items = shop.seenByOffice(order).read("$.items[*].id");
+    shop.shiftLead().api().post("/shop/orders/" + order + "/pieces", "lines",
+        List.of(Api.fields("itemId", items.get(0), "quantity", 3), Api.fields("itemId", items.get(1), "quantity", 0)),
+        "more", List.of(shop.item(1, "Pant", "Iron"))).ok();
+    assertThat(shop.seenByOffice(order).<List<String>>read("$.parts[?(@.kind=='dry_cleaning')].step")).containsExactly("ready");
+    var question = shop.operations().api().get("/admin/orders/" + order + "/extra-pieces").ok();
+    assertThat(question.text("$.lines[0].clothing")).isEqualTo("Pant");
+    shop.operations().api().post("/admin/orders/" + order + "/extra-pieces", "doThem", true, "agreedName", "Rafi", "total", question.money("$.total")).ok();
+    UUID part = shop.part(order, "laundry");
+    shop.next(part, "sorted").ok();
+    shop.next(part, "ironing").ok();
+    shop.ready(part).ok();
+    assertThat(status(shop, order)).isEqualTo("delivery_planned");
+  }
+
+  @Test
+  void theShopFloorSeesNoCustomerAndTheIronerOnlyTheOwnWork() {
+    var shop = shop();
+    var customer = customer();
+    UUID order = shop.inTheShop(customer, shop.item(1, "Shirt", "Iron", "fold", "Old stain"));
+    shop.open(order, 1).ok();
+    UUID part = shop.part(order, "laundry");
+    shop.next(part, "sorted").ok();
+    for (var answer : List.of(shop.shiftLead().api().get("/shop/board"), shop.ironer().api().get("/shop/my-work"))) {
+      assertThat(answer.ok().text()).contains("Old stain").doesNotContain(customer.phone(), customer.name(), "House 7", "unitPrice", "total");
+    }
+    shop.ironer().api().get("/orders/" + order).refused(403);
+    shop.shiftLead().api().get("/orders/" + order).refused(403);
+    var another = staff(UserRole.ironer);
+    assertThat(another.api().get("/shop/my-work").ok().text()).doesNotContain(order.toString());
+    another.api().post("/shop/parts/" + part + "/ironed").refused(404);
+    shop.shiftLead().api().put("/shop/parts/" + part + "/ironer", "ironerId", another.id()).ok();
+    assertThat(shop.ironer().api().get("/notifications").ok().text()).contains("Not yours any more");
+    shop.ironer().api().post("/shop/parts/" + part + "/ironed").refused(404);
+    another.api().post("/shop/parts/" + part + "/ironed").ok();
+  }
+
+  @Test
+  void lateOrdersStandOnTop() {
+    var shop = shop();
+    UUID first = shop.inTheShop(customer(), shop.item(1, "Shirt", "Iron"));
+    UUID late = shop.inTheShop(customer(), shop.item(1, "Shirt", "Iron"));
+    db.update("update stops set day = current_date - 3 where order_id = ? and kind = 'delivery'", late);
+    var board = shop.shiftLead().api().get("/shop/board").ok();
+    assertThat(board.<List<String>>read("$.orders[?(@.late == true)].orderId")).contains(late.toString()).doesNotContain(first.toString());
+    List<String> all = board.read("$.orders[*].orderId");
+    assertThat(all.indexOf(late.toString())).isLessThan(all.indexOf(first.toString()));
+  }
+
+  private String status(Shop shop, UUID order) {
+    return shop.seenByOffice(order).text("$.status");
+  }
+
+  /** "4 ironing Shafiq" */
+  private List<String> places(UUID order) {
+    return db.queryForList("select count(*) || ' ' || place || ' ' || coalesce(full_name, 'null') from piece_places left join users on users.id = person_id "
+        + "where order_id = ? group by place, full_name", String.class, order);
+  }
+}

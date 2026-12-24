@@ -2,9 +2,13 @@ package com.ironman.controller;
 
 import com.ironman.config.Needs;
 import com.ironman.config.Right;
+import com.ironman.dto.order.ExtraPiecesRequest;
+import com.ironman.dto.order.ExtraPiecesResponse;
 import com.ironman.dto.order.OrderNoteRequest;
 import com.ironman.dto.order.OrderNoteResponse;
+import com.ironman.dto.order.OrderResponse;
 import com.ironman.service.OrderService;
+import com.ironman.service.PieceService;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
@@ -21,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class AdminOrderController {
   private final OrderService orderService;
+  private final PieceService pieceService;
 
   @Needs(Right.SEE_ALL_ORDERS)
   @GetMapping("/{id}/notes")
@@ -32,5 +37,19 @@ public class AdminOrderController {
   @PostMapping("/{id}/notes")
   public OrderNoteResponse addNote(@PathVariable UUID id, @Valid @RequestBody OrderNoteRequest request) {
     return orderService.addNote(id, request.body());
+  }
+
+  /** Pieces that nobody counted at the door, and the new total with them. */
+  @Needs(Right.PLAN_WORK)
+  @GetMapping("/{id}/extra-pieces")
+  public ExtraPiecesResponse extraPieces(@PathVariable UUID id) {
+    return pieceService.extras(id);
+  }
+
+  /** What the customer said about them. */
+  @Needs(Right.PLAN_WORK)
+  @PostMapping("/{id}/extra-pieces")
+  public OrderResponse answerExtraPieces(@PathVariable UUID id, @Valid @RequestBody ExtraPiecesRequest request) {
+    return pieceService.answerExtras(id, request);
   }
 }

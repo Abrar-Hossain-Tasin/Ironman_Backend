@@ -1,5 +1,6 @@
 package com.ironman.model;
 
+import com.ironman.config.ShopTime;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -20,9 +21,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -35,8 +34,6 @@ import org.hibernate.annotations.UpdateTimestamp;
 @Entity
 @Table(name = "orders")
 public class LaundryOrder {
-  private static final Set<PieceMark> NEVER_HERE = EnumSet.of(PieceMark.not_handed_over, PieceMark.typed_by_mistake);
-
   @Id
   @GeneratedValue(strategy = GenerationType.UUID)
   private UUID id;
@@ -192,19 +189,44 @@ public class LaundryOrder {
   /** What was booked, and from the count at the door on what there really is. */
   public int pieceCount() {
     return pickedUpAt == null ? items.stream().mapToInt(OrderItem::getQuantity).sum()
-        : (int) pieces.stream().filter(piece -> !NEVER_HERE.contains(piece.getMark())).count();
+        : (int) pieces.stream().filter(piece -> !PieceMark.NEVER_HERE.contains(piece.getMark())).count();
   }
 
   /** Empty before the pickup. */
   public Integer countedAtTheDoor(OrderItem item) {
     return pickedUpAt == null ? null : (int) pieces.stream()
-        .filter(piece -> piece.getItem().getId().equals(item.getId()) && !piece.isExtra() && piece.getMark() != PieceMark.typed_by_mistake)
+        .filter(piece -> piece.isOf(item) && !piece.isExtra() && piece.getMark() != PieceMark.typed_by_mistake)
         .count();
   }
 
   /** What both sides agreed on. Empty before the pickup. */
   public PieceCount doorCount() {
-    return counts.stream().filter(count -> count.getKind() == CountKind.door && count.getStruckAt() == null).findFirst().orElse(null);
+    return count(CountKind.door);
+  }
+
+  /** The second count, when the bag was opened. */
+  public PieceCount shopCount() {
+    return count(CountKind.shop);
+  }
+
+  private PieceCount count(CountKind kind) {
+    return counts.stream().filter(count -> count.getKind() == kind && count.getStruckAt() == null).reduce((one, later) -> later).orElse(null);
+  }
+
+  /** The parts that have something in them. Of a suit that was booked and not handed over, the part is empty. */
+  public List<OrderPart> busyParts() {
+    return parts.stream().filter(part -> !part.piecesHere().isEmpty()).toList();
+  }
+
+  /** The part that is furthest behind gives the order its status. */
+  public PartStep slowestStep() {
+    return parts.stream().map(OrderPart::getStep).min(Comparator.naturalOrder()).orElseThrow();
+  }
+
+  /** The parcel has to be packed by then. */
+  public Instant dueAt() {
+    Stop visit = visit(StopKind.delivery);
+    return ShopTime.at(visit.getDay(), visit.getWindow().getStartsAt());
   }
 
   /** Free until the clothes are handed over. After that only the office can stop the work. */

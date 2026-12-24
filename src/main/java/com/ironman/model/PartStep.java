@@ -8,5 +8,10 @@ public enum PartStep {
   cleaning,
   ironing,
   final_check,
-  ready
+  ready;
+
+  /** The status of an order whose slowest part is here. */
+  public OrderStatus ofOrder() {
+    return this == waiting ? OrderStatus.in_shop : OrderStatus.valueOf(name());
+  }
 }

@@ -1,30 +1,47 @@
 package com.ironman.service;
 
+import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
 import com.ironman.dto.shop.BagResponse;
+import com.ironman.dto.shop.BoardResponse;
+import com.ironman.dto.shop.IronerRequest;
+import com.ironman.dto.shop.ShopOrderResponse;
+import com.ironman.dto.shop.StepRequest;
 import com.ironman.model.Handover;
 import com.ironman.model.HandoverDirection;
 import com.ironman.model.LaundryOrder;
+import com.ironman.model.OrderPart;
 import com.ironman.model.OrderStatus;
+import com.ironman.model.PartStep;
 import com.ironman.model.Stop;
 import com.ironman.model.StopKind;
 import com.ironman.model.User;
+import com.ironman.model.UserRole;
 import com.ironman.repository.HandoverRepository;
 import com.ironman.repository.LaundryOrderRepository;
+import com.ironman.repository.UserRepository;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** What happens to the clothes in the shop. */
+/** The bags that come in, and the way of every order through the shop. */
 @Service
 @RequiredArgsConstructor
 public class ShopFloorService {
   private final PrincipalService principalService;
   private final LaundryOrderRepository orderRepository;
   private final HandoverRepository handoverRepository;
+  private final UserRepository userRepository;
   private final OrderSteps orderSteps;
   private final NotificationService notificationService;
+
+  // ── Bags in ──────────────────────────────────────────────────────────────────
 
   @Transactional(readOnly = true)
   public List<BagResponse> bags() {
@@ -52,5 +69,126 @@ public class ShopFloorService {
     notificationService.notifyUser(pickup.getDeliveryMan(), "Bag " + order.getBagNumber() + " received",
         me.getFullName() + " has it now. Order " + order.getOrderNumber() + ".", "bag", order.getId());
     return BagResponse.from(order);
+  }
+
+  // ── The board ────────────────────────────────────────────────────────────────
+
+  @Transactional(readOnly = true)
+  public BoardResponse board() {
+    List<LaundryOrder> orders = orderRepository.findByStatusIn(EnumSet.range(OrderStatus.in_shop, OrderStatus.final_check));
+    var inWork = orders.stream().flatMap(order -> order.getParts().stream()).filter(part -> part.getStep() == PartStep.ironing)
+        .collect(Collectors.groupingBy(part -> part.getIroner().getId(), Collectors.summingInt(part -> part.piecesHere().size())));
+    return new BoardResponse(firstDueFirst(orders),
+        userRepository.findByRoleInOrderByFullName(List.of(UserRole.ironer)).stream().filter(User::isActive)
+            .map(ironer -> new BoardResponse.Ironer(ironer.getId(), ironer.getFullName(), inWork.getOrDefault(ironer.getId(), 0))).toList());
+  }
+
+  /** One tap, and the whole order or its dry cleaning is one step further. */
+  @Transactional
+  public ShopOrderResponse next(UUID id, StepRequest request) {
+    OrderPart part = lockPart(id, request.from());
+    if (part.getStep() == PartStep.waiting) {
+      throw new BadRequestException("Please open the bag and count first.");
+    }
+    if (part.getStep() == PartStep.final_check) {
+      throw new BadRequestException("The final check says when it is ready.");
+    }
+    if (part.isWaitingForTheCustomer()) {
+      throw new BadRequestException("One piece waits for the customer's answer. The office is asking.");
+    }
+    goOn(part, request.ironerId());
+    return ShopOrderResponse.from(part.getOrder());
+  }
+
+  /** For a tap that was wrong. */
+  @Transactional
+  public ShopOrderResponse back(UUID id, StepRequest request) {
+    OrderPart part = lockPart(id, request.from());
+    PartStep before = part.stepBefore();
+    if (part.getStep() == PartStep.ready || before == null || before == PartStep.waiting) {
+      throw new BadRequestException("From here nothing goes back.");
+    }
+    part.piecesHere().forEach(piece -> piece.setArrivedAt(null));
+    if (before == PartStep.ironing && part.getIroner() == null) {
+      throw new BadRequestException("Nobody has ironed it yet.");
+    }
+    orderSteps.part(part, before, principalService.currentUser());
+    return ShopOrderResponse.from(part.getOrder());
+  }
+
+  @Transactional
+  public ShopOrderResponse giveToIroner(UUID id, IronerRequest request) {
+    OrderPart part = lockPart(id, PartStep.ironing);
+    if (!part.getIroner().getId().equals(request.ironerId())) {
+      User before = part.getIroner();
+      part.setIroner(ironer(request.ironerId()));
+      tellIroner(part);
+      notificationService.notifyUser(before, "Not yours any more: " + part.getOrder().getOrderNumber(),
+          part.getIroner().getFullName() + " irons it now.", "ironing", part.getOrder().getId());
+    }
+    return ShopOrderResponse.from(part.getOrder());
+  }
+
+  // ── The ironer's own list ────────────────────────────────────────────────────
+
+  @Transactional(readOnly = true)
+  public List<ShopOrderResponse> myIroning() {
+    return firstDueFirst(orderRepository.findIronedBy(principalService.currentUser().getId()));
+  }
+
+  /** Once for the whole order. The clothes go to the final check. */
+  @Transactional
+  public ShopOrderResponse ironed(UUID id) {
+    OrderPart part = lockPart(id, null);
+    if (part.getIroner() == null || !part.getIroner().getId().equals(principalService.currentUser().getId())) {
+      throw new NotFoundException("This is not on your list.");
+    }
+    if (part.getStep() == PartStep.ironing) {
+      goOn(part, null);
+    }
+    return ShopOrderResponse.from(part.getOrder());
+  }
+
+  // ── Small steps ──────────────────────────────────────────────────────────────
+
+  private void goOn(OrderPart part, UUID ironerId) {
+    PartStep next = part.nextStep();
+    if (next == PartStep.ironing) {
+      if (ironerId == null) {
+        throw new BadRequestException("Please choose who irons it.");
+      }
+      part.setIroner(ironer(ironerId));
+    }
+    orderSteps.part(part, next, principalService.currentUser());
+    if (next == PartStep.ironing) {
+      tellIroner(part);
+    }
+  }
+
+  private void tellIroner(OrderPart part) {
+    int pieces = part.piecesHere().size();
+    notificationService.notifyUser(part.getIroner(), "New work: " + part.getOrder().getOrderNumber(),
+        pieces + (pieces == 1 ? " piece" : " pieces") + " to iron.", "ironing", part.getOrder().getId());
+  }
+
+  private User ironer(UUID id) {
+    return userRepository.findById(id).filter(user -> user.getRole() == UserRole.ironer && user.isActive())
+        .orElseThrow(() -> new BadRequestException("Please choose an ironer whose account is switched on."));
+  }
+
+  /** @param from where the screen showed it. Empty: anywhere */
+  private OrderPart lockPart(UUID id, PartStep from) {
+    LaundryOrder order = orderRepository.findIdOfPart(id).flatMap(orderRepository::findForUpdate)
+        .orElseThrow(() -> new NotFoundException("Order not found"));
+    OrderPart part = order.getParts().stream().filter(one -> one.getId().equals(id)).findFirst().orElseThrow();
+    if (!OrderStatus.IN_THE_SHOP.contains(order.getStatus()) || from != null && part.getStep() != from) {
+      throw new BadRequestException("Somebody was faster. The order is already at another step.");
+    }
+    return part;
+  }
+
+  static List<ShopOrderResponse> firstDueFirst(Collection<LaundryOrder> orders) {
+    return orders.stream().sorted(Comparator.comparing(LaundryOrder::dueAt).thenComparing(LaundryOrder::getOrderNumber))
+        .map(ShopOrderResponse::from).toList();
   }
 }

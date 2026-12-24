@@ -110,6 +110,49 @@ public record Shop(Person owner, Person operations, Person accounts, Person deli
     return shiftLead.api().post("/shop/bags/" + operations.api().get("/orders/" + order).ok().text("$.bagNumber") + "/receive");
   }
 
+  /** Books, and brings the clothes into the shop. All of them were handed over. */
+  @SafeVarargs
+  public final UUID inTheShop(Person customer, Map<String, Object>... items) {
+    UUID order = book(customer, items);
+    int[] all = Arrays.stream(items).mapToInt(item -> (int) item.get("quantity")).toArray();
+    delivery.api().post("/delivery/stops/" + pickup(order) + "/count", count(order, seenByOffice(order).money("$.totalAmount"), all)).ok();
+    receive(order).ok();
+    return order;
+  }
+
+  /** The shift lead opens the bag and counts again. */
+  public Answer open(UUID order, int... counted) {
+    List<String> items = seenByOffice(order).read("$.items[*].id");
+    return shiftLead.api().post("/shop/orders/" + order + "/pieces", "lines",
+        IntStream.range(0, counted.length).mapToObj(n -> Api.fields("itemId", items.get(n), "quantity", counted[n])).toList());
+  }
+
+  /** "laundry" or "dry_cleaning" of this order. */
+  public UUID part(UUID order, String kind) {
+    List<String> ids = seenByOffice(order).read("$.parts[?(@.kind=='" + kind + "')].id");
+    return UUID.fromString(ids.get(0));
+  }
+
+  /** One tap on the board. */
+  public Answer next(UUID part, String from) {
+    return shiftLead.api().post("/shop/parts/" + part + "/next", "from", from, "ironerId", ironer.id());
+  }
+
+  /** All pieces of this part are at the packer, and good. */
+  public Answer ready(UUID part) {
+    return check(packer, part, true, 0);
+  }
+
+  /** @param without so many have not arrived */
+  public Answer check(Person who, UUID part, boolean ready, int without) {
+    List<String> pieces = who.api().get("/shop/checks").ok().read("$[*].parts[?(@.id=='" + part + "')].lines[*].pieces[?(@.mark != 'missing')].id");
+    return who.api().post("/shop/parts/" + part + "/check", "arrived", pieces.subList(0, pieces.size() - without), "ready", ready);
+  }
+
+  public Answer seenByOffice(UUID order) {
+    return operations.api().get("/orders/" + order).ok();
+  }
+
   /** What the customer sees of the order. */
   public Answer seenBy(Person customer, UUID order) {
     return customer.api().get("/orders/" + order).ok();

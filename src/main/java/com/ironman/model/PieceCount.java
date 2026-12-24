@@ -76,6 +76,10 @@ public class PieceCount {
   @CollectionTable(name = "count_lines", joinColumns = @JoinColumn(name = "count_id"))
   private List<Line> lines = new ArrayList<>();
 
+  public int of(OrderItem item) {
+    return lines.stream().filter(line -> line.item.getId().equals(item.getId())).mapToInt(Line::getQuantity).sum();
+  }
+
   /** So many pieces of one line. */
   @Getter
   @NoArgsConstructor

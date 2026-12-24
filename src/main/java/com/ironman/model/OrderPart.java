@@ -13,7 +13,10 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -51,4 +54,37 @@ public class OrderPart {
 
   @Version
   private int version;
+
+  /** Without the ones that are missing. */
+  public List<Piece> piecesHere() {
+    return order.getPieces().stream().filter(piece -> piece.isHere() && piece.getItem().getPart().getId().equals(id)).toList();
+  }
+
+  /** Somebody has to ask the customer first. */
+  public boolean isWaitingForTheCustomer() {
+    return piecesHere().stream().anyMatch(piece -> piece.getMark() == PieceMark.waiting);
+  }
+
+  /** The step after this one that the services need. Shirts that are only ironed are not washed. */
+  public PartStep nextStep() {
+    return Arrays.stream(PartStep.values()).filter(next -> next.compareTo(step) > 0 && needs(next)).findFirst().orElse(null);
+  }
+
+  public PartStep stepBefore() {
+    return Arrays.stream(PartStep.values()).filter(before -> before.compareTo(step) < 0 && needs(before))
+        .reduce((one, later) -> later).orElse(null);
+  }
+
+  private boolean needs(PartStep one) {
+    return switch (one) {
+      case waiting, sorted, final_check, ready -> true;
+      case cleaning -> services().anyMatch(ServiceCategory::isNeedsCleaning);
+      case ironing -> services().anyMatch(ServiceCategory::isNeedsIroning);
+    };
+  }
+
+  /** A piece that goes back untouched needs no work. */
+  private Stream<ServiceCategory> services() {
+    return piecesHere().stream().filter(piece -> piece.getMark() != PieceMark.refused).map(piece -> piece.getItem().getServiceCategory());
+  }
 }

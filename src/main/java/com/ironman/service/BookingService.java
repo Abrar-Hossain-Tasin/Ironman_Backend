@@ -264,6 +264,13 @@ public class BookingService {
     return line;
   }
 
+  /** The same for something that nobody counted at the door. The office asks the customer, and then the day as well. */
+  OrderItem addLineInTheShop(LaundryOrder order, OrderItemRequest request) {
+    OrderItem line = addLine(order, request);
+    line.setQuantity(0);
+    return line;
+  }
+
   private OrderItem addLine(LaundryOrder order, OrderItemRequest request) {
     ServicePricing price = priceOf(request);
     PartKind kind = price.getServiceCategory().getPart();

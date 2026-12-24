@@ -103,10 +103,45 @@ public class Piece {
   @Version
   private int version;
 
+  /** Compared by id, because Hibernate can stand in for either of the two. */
+  public boolean isOf(OrderItem line) {
+    return item.getId().equals(line.getId());
+  }
+
+  /** In the shop, and not lost on the way. */
+  public boolean isHere() {
+    return !PieceMark.NOT_HERE.contains(mark);
+  }
+
   /** One piece of this line, at the price of the booking. */
   public Piece(OrderItem item) {
     this.order = item.getOrder();
     this.item = item;
     this.price = item.getUnitPrice();
+  }
+
+  /** Found in the bag, but not in the count at the door. It costs nothing until the customer has said yes. */
+  public static Piece foundInTheBag(OrderItem item) {
+    var piece = new Piece(item);
+    piece.extra = true;
+    piece.mark = PieceMark.waiting;
+    piece.price = BigDecimal.ZERO;
+    piece.priceReason = "Not in the count at the door, waits for the customer's yes";
+    return piece;
+  }
+
+  public void isMissing(String lastPlace, User lastPerson) {
+    this.mark = PieceMark.missing;
+    this.missingSince = Instant.now();
+    this.lastPlace = lastPlace;
+    this.lastPerson = lastPerson;
+    this.arrivedAt = null;
+  }
+
+  public void isFound() {
+    this.mark = price.signum() == 0 ? PieceMark.refused : null; // nothing is done with a piece that costs nothing
+    this.missingSince = null;
+    this.lastPlace = null;
+    this.lastPerson = null;
   }
 }

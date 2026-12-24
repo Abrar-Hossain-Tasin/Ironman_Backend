@@ -66,13 +66,18 @@ public class CouponService {
   /** What the coupon takes off after the count at the door: the same rule as at the booking. The same work gives the same discount. */
   @Transactional(propagation = Propagation.MANDATORY)
   public BigDecimal recount(LaundryOrder order, BigDecimal services) {
+    BigDecimal discount = discountFor(order, services);
+    redemptionRepository.findByOrderId(order.getId()).ifPresent(redemption -> redemption.setDiscountAmount(discount));
+    return discount;
+  }
+
+  /** What the coupon of this order takes off, if the work costs this much. */
+  public BigDecimal discountFor(LaundryOrder order, BigDecimal services) {
     if (services.compareTo(order.getServicesTotal()) == 0) {
       return order.getDiscountAmount();
     }
-    return redemptionRepository.findByOrderId(order.getId()).map(redemption -> {
-      redemption.setDiscountAmount(PriceRule.discount(services, redemption.getCoupon()));
-      return redemption.getDiscountAmount();
-    }).orElse(BigDecimal.ZERO);
+    return redemptionRepository.findByOrderId(order.getId()).map(redemption -> PriceRule.discount(services, redemption.getCoupon()))
+        .orElse(BigDecimal.ZERO);
   }
 
   public Optional<Coupon> ofOrder(LaundryOrder order) {

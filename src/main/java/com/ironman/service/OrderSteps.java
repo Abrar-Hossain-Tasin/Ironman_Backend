@@ -14,8 +14,11 @@ import static com.ironman.model.OrderStatus.ready;
 
 import com.ironman.config.BadRequestException;
 import com.ironman.model.LaundryOrder;
+import com.ironman.model.OrderPart;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.OrderTracking;
+import com.ironman.model.PartKind;
+import com.ironman.model.PartStep;
 import com.ironman.model.Stop;
 import com.ironman.model.StopKind;
 import com.ironman.model.User;
@@ -76,6 +79,33 @@ public class OrderSteps {
     write(order, next.name(), who, when, why);
   }
 
+  /** The bag was opened: every part begins. A part without a piece has nothing to do. */
+  void opened(LaundryOrder order, User who) {
+    order.getParts().forEach(part -> {
+      part.setStep(part.piecesHere().isEmpty() ? PartStep.ready : PartStep.sorted);
+      part.setStepSince(Instant.now());
+    });
+    to(order, order.slowestStep().ofOrder(), who, Instant.now(), null);
+  }
+
+  /** One part goes on or back. The order follows its slowest part. */
+  void part(OrderPart part, PartStep next, User who) {
+    LaundryOrder order = part.getOrder();
+    var now = Instant.now();
+    part.setStep(next);
+    part.setStepSince(now);
+    OrderStatus slowest = order.slowestStep().ofOrder();
+    boolean alone = order.busyParts().size() < 2;
+    if (!alone) {
+      write(order, part.getKind(), next.name(), who, now, null);
+    }
+    if (alone || slowest == ready) {
+      to(order, slowest, who, now, null);
+    } else {
+      order.setStatus(slowest);
+    }
+  }
+
   /** Nobody opened the door. An order that should be collected waits for a new time again. */
   void nobodyHome(Stop visit, User who, Instant when) {
     if (visit.getKind() == StopKind.pickup) {
@@ -85,8 +115,13 @@ public class OrderSteps {
   }
 
   private void write(LaundryOrder order, String status, User who, Instant when, String why) {
+    write(order, null, status, who, when, why);
+  }
+
+  private void write(LaundryOrder order, PartKind part, String status, User who, Instant when, String why) {
     var line = new OrderTracking();
     line.setOrder(order);
+    line.setPart(part);
     line.setStatus(status);
     line.setDescription(why == null || why.isBlank() ? null : why.trim());
     line.setUpdatedBy(who);
