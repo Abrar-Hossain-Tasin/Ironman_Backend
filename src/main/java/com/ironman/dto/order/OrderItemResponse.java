@@ -4,6 +4,7 @@ import com.ironman.model.Finish;
 import com.ironman.model.OrderItem;
 import com.ironman.model.PartKind;
 import com.ironman.model.Piece;
+import com.ironman.model.PieceMark;
 import java.math.BigDecimal;
 import java.util.UUID;
 
@@ -19,6 +20,7 @@ public record OrderItemResponse(
     int quantity,
     Integer counted,
     Integer inShop,
+    Integer pieces,
     BigDecimal unitPrice,
     BigDecimal subtotal,
     Finish finish,
@@ -37,6 +39,8 @@ public record OrderItemResponse(
         item.getQuantity(),
         item.getOrder().countedAtTheDoor(item),
         item.getOrder().shopCount() == null ? null : item.getOrder().shopCount().of(item),
+        isBooked ? null : (int) item.getOrder().getPieces().stream()
+            .filter(piece -> piece.isOf(item) && !PieceMark.NEVER_HERE.contains(piece.getMark())).count(),
         item.getUnitPrice(),
         isBooked ? item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())) : item.getOrder().getPieces().stream()
             .filter(piece -> piece.isOf(item)).map(Piece::getPrice).reduce(BigDecimal.ZERO, BigDecimal::add),

@@ -158,6 +158,7 @@ class ShopFloorTest extends ApiTest {
     var after = office.post("/admin/orders/" + order + "/extra-pieces", "doThem", true, "agreedName", "Rafi", "total", 180).ok();
     assertThat(after.money("$.totalAmount")).isEqualByComparingTo("180");
     assertThat(after.money("$.items[0].subtotal")).isEqualByComparingTo("140");
+    assertThat(after.<Integer>read("$.items[0].pieces")).isEqualTo(7);
     office.post("/admin/orders/" + order + "/extra-pieces", "doThem", true, "agreedName", "Rafi", "total", 180).refused(400);
     assertThat(db.queryForObject("select agreed_name || ' ' || agreed_how || ' ' || agreed_total from counts where order_id = ? and kind = 'office'",
         String.class, order)).isEqualTo("Rafi call 180.00");
