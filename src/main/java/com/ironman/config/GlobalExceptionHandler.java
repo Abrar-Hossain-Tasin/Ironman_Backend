@@ -2,6 +2,8 @@ package com.ironman.config;
 
 import jakarta.persistence.PersistenceException;
 import java.net.URI;
+import static java.util.Map.entry;
+
 import java.util.Map;
 import org.postgresql.util.PSQLException;
 import org.springframework.dao.DataAccessException;
@@ -23,16 +25,24 @@ public class GlobalExceptionHandler {
   /** Two people wanted the same two things in different order. One of them has to try again. */
   private static final String DEADLOCK = "40P01";
   /** What a rule means for the person. All other rules get the general text. */
-  private static final Map<String, String> RULES = Map.of(
-      "window_is_full", "This time is full. Please choose another one.",
-      "day_is_full", "Too many pieces are promised for this return day already. Please choose a later one.",
-      "day_is_off", "The shop is closed on this day. Please choose another one.",
-      "coupon_is_used_up", "This coupon has been used up.",
-      "bag_number_in_use", "Another order still has this bag number. Please look at the number on the bag again.",
-      "bkash_number_once", "This bKash number has been used already. Please look at the message of bKash again.",
-      "condition_before_work", "The work on this piece had begun already. Please write it down as found during the work.",
-      "tag_number_in_use", "This tag is on another piece. Please look at the number again.",
-      "slip_number_once", "This slip number has been used already. Please look at the slip again.");
+  private static final Map<String, String> RULES = Map.ofEntries(
+      entry("window_is_full", "This time is full. Please choose another one."),
+      entry("day_is_full", "Too many pieces are promised for this return day already. Please choose a later one."),
+      entry("day_is_off", "The shop is closed on this day. Please choose another one."),
+      entry("coupon_is_used_up", "This coupon has been used up."),
+      entry("bag_number_in_use", "Another order still has this bag number. Please look at the number on the bag again."),
+      entry("bkash_number_once", "This bKash number has been used already. Please look at the message of bKash again."),
+      entry("condition_before_work", "The work on this piece had begun already. Please write it down as found during the work."),
+      entry("tag_number_in_use", "This tag is on another piece. Please look at the number again."),
+      entry("slip_number_once", "This slip number has been used already. Please look at the slip again."),
+      entry("envelope_expects_his_cash", "The list has changed a moment ago. Please look again."),
+      entry("refund_not_more_than_paid", "This is more than was paid for the order."),
+      entry("day_is_closed", "The money of this day is closed. Please write it down for today."),
+      entry("day_is_not_over", "Today can be closed from tomorrow on."),
+      entry("closing_needs_envelopes", "A delivery man still has cash or change of this day without an envelope."),
+      entry("closing_needs_counts", "An envelope of this day is not counted yet."),
+      entry("closing_needs_explanations", "A difference of this day has no explanation yet."),
+      entry("closing_needs_bkash_checks", "A bKash number of this day is not checked yet."));
 
   @ExceptionHandler(NotFoundException.class)
   ProblemDetail notFound(NotFoundException ex) {

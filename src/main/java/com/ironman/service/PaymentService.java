@@ -17,6 +17,7 @@ import com.ironman.model.PaidWith;
 import com.ironman.model.Payment;
 import com.ironman.model.Stop;
 import com.ironman.model.User;
+import com.ironman.repository.CashEnvelopeRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.PaymentRepository;
 import java.math.BigDecimal;
@@ -37,6 +38,7 @@ public class PaymentService {
   private final OrderAccess orderAccess;
   private final LaundryOrderRepository orderRepository;
   private final PaymentRepository paymentRepository;
+  private final CashEnvelopeRepository envelopeRepository;
   private final MoneyService moneyService;
   private final HistoryService historyService;
   private final NotificationService notificationService;
@@ -181,6 +183,7 @@ public class PaymentService {
     payment.setCashHolder(method == PaidWith.cash ? stop.getDeliveryMan() : null);
     payment.setPaymentReference(method == PaidWith.bkash ? cleaned(transactionId) : null);
     payment.setCollectedAt(when);
+    putIntoItsEnvelope(payment);
     paymentRepository.save(payment);
   }
 
@@ -193,7 +196,16 @@ public class PaymentService {
     payment.setCashHolder(principalService.currentUser());
     payment.setCollectedAt(when);
     payment.setToCheck(why);
+    putIntoItsEnvelope(payment);
     paymentRepository.save(payment);
+  }
+
+  /** A phone without internet reports it later. The envelope of that evening is closed already, and the money was in it. */
+  private void putIntoItsEnvelope(Payment payment) {
+    if (payment.getCashHolder() != null) {
+      envelopeRepository.findFirstByDeliveryManIdAndClosedAtGreaterThanEqualOrderByClosedAt(payment.getCashHolder().getId(), payment.getCollectedAt())
+          .ifPresent(payment::setEnvelope);
+    }
   }
 
   /** A number can pay only once. At the door nobody without internet can know that it was used before. */

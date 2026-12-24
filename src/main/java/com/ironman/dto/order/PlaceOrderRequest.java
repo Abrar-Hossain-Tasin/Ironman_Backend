@@ -10,7 +10,10 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
-/** @param total what the customer saw before the last button. Nobody books for another price without knowing it */
+/**
+ * @param total     what the customer saw before the last button. Nobody books for another price without knowing it
+ * @param useCredit false: the customer keeps the credits for a later order
+ */
 public record PlaceOrderRequest(
     @NotNull UUID pickupAddressId,
     @NotNull UUID deliveryAddressId,
@@ -22,5 +25,6 @@ public record PlaceOrderRequest(
     PaymentMethod paymentMethod,
     String couponCode,
     @Valid @NotEmpty @Size(max = 100) List<OrderItemRequest> items,
-    @NotNull BigDecimal total
+    @NotNull BigDecimal total,
+    Boolean useCredit
 ) {}

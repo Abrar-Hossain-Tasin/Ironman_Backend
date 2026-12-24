@@ -99,6 +99,11 @@ public class Payment {
   @Column(name = "to_check", updatable = false)
   private String toCheck;
 
+  /** The envelope it went into. Empty: the delivery man still has it, or it never was cash at the door. */
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "envelope_id")
+  private CashEnvelope envelope;
+
   @Column(name = "struck_at")
   private Instant struckAt;
 

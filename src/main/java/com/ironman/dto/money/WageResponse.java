@@ -1,0 +1,27 @@
+package com.ironman.dto.money;
+
+import com.ironman.model.Expense;
+import com.ironman.model.UserRole;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * One person and the chosen days.
+ *
+ * @param pieces      ironers only: pieces that the packer accepted
+ * @param earned      ironers only: these pieces times their rates
+ * @param withoutRate so many pieces have no rate yet
+ * @param left        ironers only: what is not paid yet
+ * @param paid        what was paid for days that touch the chosen ones
+ */
+public record WageResponse(UUID personId, String name, UserRole role, Long pieces, BigDecimal earned, long withoutRate, BigDecimal left, List<Paid> paid) {
+
+  public record Paid(LocalDate from, LocalDate until, BigDecimal amount, Instant at, String paidBy) {
+    public static Paid from(Expense wage) {
+      return new Paid(wage.getPeriodFrom(), wage.getPeriodTo(), wage.getAmount(), wage.getPaidAt(), wage.getPaidBy().getFullName());
+    }
+  }
+}

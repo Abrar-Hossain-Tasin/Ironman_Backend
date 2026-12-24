@@ -1,5 +1,6 @@
 package com.ironman.repository;
 
+import com.ironman.model.PaidWith;
 import com.ironman.model.Payment;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -35,6 +36,33 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
   @EntityGraph(attributePaths = {"order", "order.customer", "collectedBy", "verifiedBy"})
   @Query("select p from Payment p where p.businessDay between ?1 and ?2 order by p.collectedAt desc")
   List<Payment> findBetween(LocalDate from, LocalDate to);
+
+  // ── Cash of the delivery men ─────────────────────────────────────────────────
+
+  /** What a delivery man still carries, the newest first. */
+  @EntityGraph(attributePaths = "order")
+  @Query("select p from Payment p where p.cashHolder.id = ?1 and p.envelope is null and p.struckAt is null order by p.collectedAt desc")
+  List<Payment> findWithoutEnvelope(UUID holder);
+
+  @Query("select coalesce(sum(p.amount), 0) from Payment p where p.cashHolder.id = ?1 and p.envelope is null and p.struckAt is null")
+  BigDecimal sumWithoutEnvelope(UUID holder);
+
+  @EntityGraph(attributePaths = {"order", "order.customer", "collectedBy", "verifiedBy"})
+  List<Payment> findByEnvelopeIdOrderByCollectedAt(UUID envelope);
+
+  interface TakenIn {
+    PaidWith getMethod();
+
+    /** Only for bKash. Empty: nobody has looked it up. */
+    Boolean getFound();
+
+    BigDecimal getTotal();
+  }
+
+  @Query("""
+      select p.method as method, p.bkashFound as found, sum(p.amount) as total from Payment p
+      where p.businessDay = ?1 and p.struckAt is null and (p.bkashFound is null or p.bkashFound = true) group by p.method, p.bkashFound""")
+  List<TakenIn> sumsOf(LocalDate day);
 
   // ── Sums for the report ──────────────────────────────────────────────────────
 

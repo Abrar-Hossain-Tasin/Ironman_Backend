@@ -1,5 +1,6 @@
 package com.ironman.dto.shop;
 
+import com.ironman.dto.money.WageResponse;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -13,9 +14,10 @@ import java.util.UUID;
  * @param sentBack    by the ironer's own fault, so these ironings are not paid
  * @param amount      empty for people who may not see the pay
  * @param withoutRate so many pieces have no rate yet
+ * @param paid        the last wages, only in the own count
  * @param atThePacker ironed, and not checked yet. They count when they are good
  */
-public record IroningCountResponse(UUID ironerId, String ironer, long pieces, long sentBack, BigDecimal amount, long withoutRate, long atThePacker, List<Day> days) {
+public record IroningCountResponse(UUID ironerId, String ironer, long pieces, long sentBack, BigDecimal amount, long withoutRate, long atThePacker, List<Day> days, List<WageResponse.Paid> paid) {
   public record Day(LocalDate day, long pieces, long sentBack, BigDecimal amount) {}
 
   /**

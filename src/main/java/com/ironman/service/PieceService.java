@@ -494,7 +494,7 @@ public class PieceService {
 
   private PriceRule.Bill billWithExtras(LaundryOrder order) {
     BigDecimal services = waiting(order).stream().map(piece -> piece.getItem().getUnitPrice()).reduce(order.getServicesTotal(), BigDecimal::add);
-    return PriceRule.bill(services, order.getSettings(), order.getExtraTripCharge(), couponService.discountFor(order, services), order.getCreditAmount());
+    return PriceRule.bill(services, order.getSettings(), order.getExtraTripCharge(), couponService.discountFor(order, services), order.creditsTogether());
   }
 
   private static List<Piece> waiting(LaundryOrder order) {

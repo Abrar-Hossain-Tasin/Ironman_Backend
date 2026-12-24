@@ -80,6 +80,16 @@ public enum Right {
   PRICES(accounts_admin, owner),
   CHECK_PAYMENTS(accounts_admin, owner),
   REFUNDS(accounts_admin, owner),
+  /** Something off the next order. The operations admin only up to the limit. */
+  CREDITS(operations_admin, accounts_admin, owner),
+  /** Count envelopes, give change, close a day. */
+  CASH(accounts_admin, owner),
+  /** Take missing cash off the name of a delivery man. */
+  FORGIVE_SHORTAGE(owner),
+  /** Write down money that goes out, also wages. */
+  EXPENSES(accounts_admin, owner),
+  /** Taken in, spent, and where every taka is. */
+  SEE_MONEY(accounts_admin, owner),
   /** Let a customer take the parcel and pay later. */
   PAY_LATER(owner),
   COUPONS(owner),

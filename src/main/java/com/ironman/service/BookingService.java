@@ -3,6 +3,7 @@ package com.ironman.service;
 import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
 import com.ironman.config.ShopTime;
+import com.ironman.dto.money.CreditResponse;
 import com.ironman.dto.order.OrderItemRequest;
 import com.ironman.dto.order.OrderResponse;
 import com.ironman.dto.order.PlaceOrderRequest;
@@ -10,6 +11,7 @@ import com.ironman.dto.order.QuoteRequest;
 import com.ironman.dto.order.QuoteResponse;
 import com.ironman.dto.order.RescheduleRequest;
 import com.ironman.model.Address;
+import com.ironman.model.Credit;
 import com.ironman.model.Finish;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.MessageKind;
@@ -31,6 +33,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -50,6 +53,7 @@ public class BookingService {
   private final SlotService slotService;
   private final SettingsService settingsService;
   private final CouponService couponService;
+  private final CreditService creditService;
   private final MoneyService moneyService;
   private final HistoryService historyService;
   private final NotificationService notificationService;
@@ -68,9 +72,12 @@ public class BookingService {
     }
     BigDecimal services = PriceRule.services(lines.stream().map(line -> new PriceRule.Line(line.quantity(), line.unitPrice())).toList());
     var coupon = couponService.check(request.couponCode(), services, principalService.currentUser());
-    var bill = PriceRule.bill(services, numbers, BigDecimal.ZERO, coupon == null ? BigDecimal.ZERO : coupon.discount(), BigDecimal.ZERO);
+    List<Credit> credits = creditService.usable(principalService.currentUser());
+    var bill = PriceRule.bill(services, numbers, BigDecimal.ZERO, coupon == null ? BigDecimal.ZERO : coupon.discount(),
+        Boolean.FALSE.equals(request.useCredit()) ? BigDecimal.ZERO : CreditService.sum(credits));
+    BigDecimal lost = CreditService.sum(needed(credits, bill.credit())).subtract(bill.credit());
     return new QuoteResponse(lines, bill.services(), bill.delivery(), numbers.getFreeDeliveryFrom(), bill.discount(),
-        coupon == null ? null : coupon.coupon().getCode(), bill.total(), days,
+        coupon == null ? null : coupon.coupon().getCode(), bill.credit(), lost, credits.stream().map(credit -> CreditResponse.from(credit, false)).toList(), bill.total(), days,
         request.pickupDay() == null ? null : request.pickupDay().plusDays(days));
   }
 
@@ -93,8 +100,8 @@ public class BookingService {
     BigDecimal services = PriceRule.services(order.getItems().stream()
         .map(item -> new PriceRule.Line(item.getQuantity(), item.getUnitPrice())).toList());
     var coupon = couponService.take(request.couponCode(), services, customer);
-    PriceRule.bill(services, order.getSettings(), BigDecimal.ZERO, coupon == null ? BigDecimal.ZERO : coupon.discount(), BigDecimal.ZERO)
-        .writeInto(order);
+    List<Credit> credits = Boolean.FALSE.equals(request.useCredit()) ? List.of() : creditService.usable(customer);
+    PriceRule.bill(services, order.getSettings(), BigDecimal.ZERO, coupon == null ? BigDecimal.ZERO : coupon.discount(), CreditService.sum(credits)).writeInto(order);
     order.setCouponCode(coupon == null ? null : coupon.coupon().getCode());
     if (order.getTotalAmount().compareTo(request.total()) != 0) {
       throw new BadRequestException("The price has changed. The total is now " + order.getTotalAmount().stripTrailingZeros().toPlainString()
@@ -104,6 +111,8 @@ public class BookingService {
     // The number comes last, because all bookings of this day wait for each other from here on
     order.setOrderNumber(orderRepository.nextNumber());
     orderRepository.saveAndFlush(order);
+    order.getCredits().addAll(needed(credits, order.getCreditAmount()));
+    order.spreadCredits();
     orderSteps.booked(order, customer);
     stopService.showInOrder(pickup, null);
     couponService.redeem(coupon, order);
@@ -114,6 +123,20 @@ public class BookingService {
     notificationService.notifyUser(customer, MessageKind.booked, order, order.getId(), "Your order " + order.getOrderNumber(),
         pieces + (pieces == 1 ? " piece, " : " pieces, ") + MoneyService.text(order.getTotalAmount()) + ".\n" + visitsOf(order));
     return moneyService.shown(order);
+  }
+
+  /** The credits that this much takes, the one that ends first in front. */
+  private static List<Credit> needed(List<Credit> credits, BigDecimal used) {
+    var needed = new ArrayList<Credit>();
+    BigDecimal left = used;
+    for (Credit credit : credits) {
+      if (left.signum() <= 0) {
+        break;
+      }
+      needed.add(credit);
+      left = left.subtract(credit.getAmount());
+    }
+    return needed;
   }
 
   /** Another time or address for the pickup, the return or both. */
@@ -222,7 +245,7 @@ public class BookingService {
     order.getStops().add(visit);
     if (cost.signum() > 0) {
       PriceRule.bill(order.getServicesTotal(), order.getSettings(), order.getExtraTripCharge().add(cost), order.getDiscountAmount(),
-          order.getCreditAmount()).writeInto(order);
+          order.creditsTogether()).writeInto(order);
     }
     orderRepository.flush();
     stopService.showInOrder(visit, null);
@@ -250,6 +273,7 @@ public class BookingService {
     order.setCancelReason(cleaned(reason));
     orderSteps.to(order, OrderStatus.cancelled, who, Instant.now(), reason);
     couponService.giveBack(order);
+    creditService.giveBack(order);
     BigDecimal paid = moneyService.of(order).paid();
     if (paid.signum() > 0) {
       notificationService.notifyAccounts(MessageKind.payment, order, order.getId(), "Money to give back: " + order.getOrderNumber(),

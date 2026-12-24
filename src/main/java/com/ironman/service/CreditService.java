@@ -1,0 +1,114 @@
+package com.ironman.service;
+
+import com.ironman.config.BadRequestException;
+import com.ironman.config.NotFoundException;
+import com.ironman.config.ShopTime;
+import com.ironman.dto.money.CreditRequest;
+import com.ironman.dto.money.CreditResponse;
+import com.ironman.model.Credit;
+import com.ironman.model.LaundryOrder;
+import com.ironman.model.MessageKind;
+import com.ironman.model.OrderStatus;
+import com.ironman.model.User;
+import com.ironman.model.UserRole;
+import com.ironman.repository.CreditRepository;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Credits for the next order. They are used at the booking by themselves, unless the customer keeps them. */
+@Service
+@RequiredArgsConstructor
+public class CreditService {
+  private static final int DAYS_SHOWN = 60;
+
+  private final PrincipalService principalService;
+  private final OrderAccess orderAccess;
+  private final CreditRepository creditRepository;
+  private final SettingsService settingsService;
+  private final NotificationService notificationService;
+
+  /** What the customer who asks can use today. */
+  @Transactional(readOnly = true)
+  public List<CreditResponse> mine() {
+    return usable(principalService.currentUser()).stream().map(credit -> CreditResponse.from(credit, false)).toList();
+  }
+
+  List<CreditResponse> given() {
+    return creditRepository.findByGivenAtGreaterThanEqualOrderByGivenAtDesc(ShopTime.startOf(ShopTime.today().minusDays(DAYS_SHOWN))).stream()
+        .map(credit -> CreditResponse.from(credit, true)).toList();
+  }
+
+  List<CreditResponse> givenFor(LaundryOrder order, boolean forOffice) {
+    return creditRepository.findByFromOrderIdOrderByGivenAtDesc(order.getId()).stream().filter(credit -> forOffice || credit.getStruckAt() == null)
+        .map(credit -> CreditResponse.from(credit, forOffice)).toList();
+  }
+
+  /** For something that went wrong with this order. The operations admin has a limit for each order, also in several steps. */
+  @Transactional
+  public CreditResponse give(UUID orderId, CreditRequest request) {
+    LaundryOrder order = orderAccess.loadForUpdate(orderId);
+    User me = principalService.currentUser();
+    var numbers = settingsService.numbers();
+    if (me.getRole() == UserRole.operations_admin) {
+      BigDecimal before = creditRepository.sumGivenFor(orderId, UserRole.operations_admin);
+      if (before.add(request.amount()).compareTo(numbers.getCreditLimit()) > 0) {
+        throw new BadRequestException("You can give up to " + MoneyService.text(numbers.getCreditLimit()) + " for an order"
+            + (before.signum() > 0 ? ", and " + MoneyService.text(before) + " are given already" : "") + ". For more, please ask the accounts admin.");
+      }
+    }
+    var credit = new Credit();
+    credit.setCustomer(order.getCustomer());
+    credit.setFromOrder(order);
+    credit.setAmount(request.amount());
+    credit.setReason(request.reason().trim());
+    credit.setGivenBy(me);
+    credit.setExpiresOn(ShopTime.today().plusDays(numbers.getCreditDays()));
+    creditRepository.saveAndFlush(credit);
+    notificationService.notifyUser(order.getCustomer(), MessageKind.credit, order, credit.getId(), "A credit for you: " + MoneyService.text(credit.getAmount()),
+        credit.getReason() + ". It is taken off your next order, until " + credit.getExpiresOn() + ".");
+    if (me.getRole() == UserRole.operations_admin) {
+      notificationService.notifyAccounts(MessageKind.credit, order, credit.getId(), "Credit of " + MoneyService.text(credit.getAmount()) + ": " + order.getOrderNumber(),
+          "Given by " + me.getFullName() + ": " + credit.getReason());
+    }
+    return CreditResponse.from(credit, true);
+  }
+
+  /** Only before it is used. The operations admin takes back only the own ones. */
+  @Transactional
+  public CreditResponse strikeOut(UUID id, String reason) {
+    Credit credit = creditRepository.findById(id).orElseThrow(() -> new NotFoundException("Credit not found"));
+    User me = principalService.currentUser();
+    if (me.getRole() == UserRole.operations_admin && !credit.getGivenBy().getId().equals(me.getId())) {
+      throw new BadRequestException("Only the accounts admin or the owner can take back a credit of somebody else.");
+    }
+    if (credit.getUsedOn() != null || credit.getStruckAt() != null) {
+      throw new BadRequestException(credit.getUsedOn() != null ? "This credit is used already." : "This credit is struck out already.");
+    }
+    credit.strikeOut(me, reason.trim());
+    creditRepository.flush();
+    return CreditResponse.from(credit, true);
+  }
+
+  // ── Used by the booking ──────────────────────────────────────────────────────
+
+  List<Credit> usable(User customer) {
+    return customer.getRole() == UserRole.customer ? creditRepository.findUsable(customer.getId(), ShopTime.today()) : List.of();
+  }
+
+  /** The order was cancelled before the pickup, so the customer can use it again. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  void giveBack(LaundryOrder order) {
+    order.getCredits().forEach(Credit::giveBack);
+    order.getCredits().clear();
+  }
+
+  static BigDecimal sum(List<Credit> credits) {
+    return credits.stream().map(Credit::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+  }
+}

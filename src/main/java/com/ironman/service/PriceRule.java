@@ -30,6 +30,7 @@ public final class PriceRule {
       order.setDiscountAmount(discount);
       order.setCreditAmount(credit);
       order.setTotalAmount(total);
+      order.spreadCredits();
     }
   }
 

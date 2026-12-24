@@ -191,7 +191,7 @@ public class DoorService {
     var services = PriceRule.services(counted.entrySet().stream()
         .map(line -> new PriceRule.Line(line.getValue(), line.getKey().getUnitPrice())).toList());
     var bill = PriceRule.bill(services, order.getSettings(), order.getExtraTripCharge(), couponService.recount(order, services),
-        order.getCreditAmount());
+        order.creditsTogether());
     if (bill.total().compareTo(request.total()) != 0) {
       if (request.tap().cameLate()) {
         // The clothes are with him, and the customer has said yes to the other amount. The office calls

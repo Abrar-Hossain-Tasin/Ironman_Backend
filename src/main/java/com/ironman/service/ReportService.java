@@ -10,6 +10,7 @@ import com.ironman.model.OrderStatus;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.LaundryOrderRepository.OrdersOfAStatus;
 import com.ironman.repository.OrderItemRepository;
+import com.ironman.repository.MoneyPlaceRepository;
 import com.ironman.repository.PaymentRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -35,6 +36,7 @@ public class ReportService {
   private final LaundryOrderRepository orderRepository;
   private final OrderItemRepository orderItemRepository;
   private final PaymentRepository paymentRepository;
+  private final MoneyPlaceRepository placeRepository;
 
   @Transactional(readOnly = true)
   public ReportSummaryResponse summary(int windowDays) {
@@ -61,9 +63,9 @@ public class ReportService {
     List<TopService> topServices = orderItemRepository.findTopServicesSince(from, Limit.of(5));
     List<CollectorRow> collectors = paymentRepository.sumCashByPersonSince(firstDay, Limit.of(5)).stream()
         .map(row -> new CollectorRow(row.getName(), row.getTotal(), row.getCount())).toList();
-    // Nobody gets money back before part 4 of the change plan
+    BigDecimal refunds = placeRepository.days(firstDay, today).stream().map(MoneyPlaceRepository.Day::getRefunds).reduce(BigDecimal.ZERO, BigDecimal::add);
     var summary = new ReportSummaryResponse(days, all, brought, cancelled, finished == 0 ? null : brought * 100.0 / finished,
-        received, BigDecimal.ZERO, received, paymentRepository.sumToCheck(),
+        received, refunds, received.subtract(refunds), paymentRepository.sumToCheck(),
         all == cancelled ? BigDecimal.ZERO : booked.divide(BigDecimal.valueOf(all - cancelled), 0, RoundingMode.HALF_UP),
         topServices, collectors, daily);
     return Right.CHECK_PAYMENTS.allows(principalService.currentUser().getRole()) ? summary : summary.withoutMoney();

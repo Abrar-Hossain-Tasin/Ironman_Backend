@@ -170,6 +170,31 @@ public class LaundryOrder {
   @OneToMany(mappedBy = "order")
   private List<Piece> pieces = new ArrayList<>();
 
+  /** Credits that are used here, the one that ends first in front. */
+  @OneToMany(mappedBy = "usedOn")
+  @OrderBy("expiresOn, givenAt")
+  private List<Credit> credits = new ArrayList<>();
+
+  /** The most that the credits of this order can take off, also when the bill grows at the door. */
+  public BigDecimal creditsTogether() {
+    return credits.stream().map(Credit::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+  }
+
+  /** Each credit says how much of it was used. One that is not needed after all goes back to the customer. */
+  public void spreadCredits() {
+    BigDecimal left = creditAmount;
+    for (Credit credit : List.copyOf(credits)) {
+      BigDecimal used = credit.getAmount().min(left);
+      left = left.subtract(used);
+      if (used.signum() > 0) {
+        credit.use(this, used);
+      } else {
+        credit.giveBack();
+        credits.remove(credit);
+      }
+    }
+  }
+
   /** The newest visit of this kind. The ones before it did not work out. */
   public Stop visit(StopKind kind) {
     return stops.stream().filter(stop -> stop.getKind() == kind).max(Comparator.comparing(Stop::getTripNumber)).orElseThrow();

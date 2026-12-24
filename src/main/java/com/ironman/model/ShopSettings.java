@@ -29,6 +29,18 @@ public class ShopSettings {
   @Column(name = "extra_trip_charge", nullable = false)
   private BigDecimal extraTripCharge;
 
+  /** The most that the operations admin gives for one order. */
+  @Column(name = "credit_limit", nullable = false)
+  private BigDecimal creditLimit;
+
+  /** So long a credit can be used. */
+  @Column(name = "credit_days", nullable = false)
+  private int creditDays;
+
+  /** Coins and small notes for a delivery man in the morning. */
+  @Column(name = "change_amount", nullable = false)
+  private BigDecimal changeAmount;
+
   /** So long a customer can report a problem. After that the order is closed. */
   @Column(name = "claim_hours", nullable = false)
   private int claimHours;

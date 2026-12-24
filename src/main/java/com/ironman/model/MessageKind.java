@@ -26,6 +26,10 @@ public enum MessageKind {
   payment("payment", true),
   payment_not_found("payment", true),
   pay_later("payment"),
+  /** Money back to the customer. */
+  refund("payment", true),
+  /** Something off the next order. */
+  credit("payment"),
   /** What a customer has done alone. The message is only a copy. */
   own_change("order_status"),
   complaint("issue_updated"),
@@ -35,6 +39,9 @@ public enum MessageKind {
   bag("bag"),
   ironing("ironing"),
   stain("stain"),
+  /** Envelopes and change. */
+  cash("payment"),
+  wage("payment"),
 
   // Not about an order
   account("account"),

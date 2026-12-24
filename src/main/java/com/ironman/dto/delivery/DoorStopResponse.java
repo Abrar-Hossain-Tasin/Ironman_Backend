@@ -73,7 +73,7 @@ public record DoorStopResponse(
         order.getPaymentMethod(),
         order.getTotalAmount(),
         new Numbers(order.getSettings().getDeliveryCharge(), order.getSettings().getFreeDeliveryFrom(), order.getExtraTripCharge(),
-            order.getCreditAmount(), order.getServicesTotal(), order.getDiscountAmount(), coupon),
+            order.creditsTogether(), order.getServicesTotal(), order.getDiscountAmount(), coupon),
         money.paid(),
         money.dueNow().max(BigDecimal.ZERO),
         order.isPayLater()

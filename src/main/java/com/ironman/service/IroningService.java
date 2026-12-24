@@ -4,17 +4,20 @@ import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
 import com.ironman.config.Right;
 import com.ironman.config.ShopTime;
+import com.ironman.dto.money.WageResponse;
 import com.ironman.dto.shop.CorrectCheckRequest;
 import com.ironman.dto.shop.IroningCountResponse;
 import com.ironman.dto.shop.IroningRateRequest;
 import com.ironman.dto.shop.IroningRateResponse;
 import com.ironman.model.CheckResult;
 import com.ironman.model.ClothingType;
+import com.ironman.model.ExpenseKind;
 import com.ironman.model.IroningRate;
 import com.ironman.model.PartStep;
 import com.ironman.model.PieceCheck;
 import com.ironman.model.User;
 import com.ironman.repository.ClothingTypeRepository;
+import com.ironman.repository.ExpenseRepository;
 import com.ironman.repository.IroningRateRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.PieceCheckRepository;
@@ -44,6 +47,7 @@ public class IroningService {
   private final IroningRateRepository rateRepository;
   private final ClothingTypeRepository clothingTypeRepository;
   private final LaundryOrderRepository orderRepository;
+  private final ExpenseRepository expenseRepository;
   private final ShopFloorService shopFloorService;
   private final HistoryService historyService;
 
@@ -58,8 +62,10 @@ public class IroningService {
   @Transactional(readOnly = true)
   public IroningCountResponse mine(LocalDate from, LocalDate until) {
     User me = principalService.currentUser();
+    var paid = expenseRepository.findTop12ByTakenByIdAndKindAndStruckAtIsNullOrderByPaidAtDesc(me.getId(), ExpenseKind.wage).stream().map(WageResponse.Paid::from).toList();
     return count(from, until, me.getId(), true).stream().findFirst()
-        .orElseGet(() -> new IroningCountResponse(me.getId(), me.getFullName(), 0, 0, BigDecimal.ZERO, 0, atThePacker().getOrDefault(me.getId(), 0L), List.of()));
+        .map(one -> new IroningCountResponse(one.ironerId(), one.ironer(), one.pieces(), one.sentBack(), one.amount(), one.withoutRate(), one.atThePacker(), one.days(), paid))
+        .orElseGet(() -> new IroningCountResponse(me.getId(), me.getFullName(), 0, 0, BigDecimal.ZERO, 0, atThePacker().getOrDefault(me.getId(), 0L), List.of(), paid));
   }
 
   private List<IroningCountResponse> count(LocalDate from, LocalDate until, UUID ironer, boolean withPay) {
@@ -74,7 +80,7 @@ public class IroningService {
             days.stream().mapToLong(IronedOnADay::getSentBack).sum(),
             withPay ? days.stream().map(IronedOnADay::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add) : null,
             days.stream().mapToLong(IronedOnADay::getWithoutRate).sum(), atThePacker.getOrDefault(days.get(0).getIroner(), 0L),
-            days.stream().map(day -> new IroningCountResponse.Day(day.getDay(), day.getCounted(), day.getSentBack(), withPay ? day.getAmount() : null)).toList()))
+            days.stream().map(day -> new IroningCountResponse.Day(day.getDay(), day.getCounted(), day.getSentBack(), withPay ? day.getAmount() : null)).toList(), List.of()))
         .sorted(Comparator.comparing(IroningCountResponse::ironer)).toList();
   }
 
