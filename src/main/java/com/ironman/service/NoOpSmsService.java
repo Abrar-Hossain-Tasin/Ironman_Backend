@@ -6,8 +6,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 /**
- * Default SMS transport that simply logs. Active until a real provider
- * implementation is added.
+ * The test sender for SMS, until the shop has an account at an SMS company. The office reads the text on the page
+ * "Messages", and nobody else gets it. Codes for signing in are shown on the page while testing.
  */
 @Slf4j
 @Service

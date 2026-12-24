@@ -14,6 +14,7 @@ import com.ironman.dto.auth.RegisterRequest;
 import com.ironman.dto.auth.ResetPasswordRequest;
 import com.ironman.dto.auth.VerifyEmailRequest;
 import com.ironman.model.AuthCodePurpose;
+import com.ironman.model.MessageKind;
 import com.ironman.model.User;
 import com.ironman.model.UserRole;
 import com.ironman.repository.UserRepository;
@@ -35,6 +36,7 @@ public class AuthService {
   private final SessionService sessionService;
   private final PrincipalService principalService;
   private final EmailService emailService;
+  private final NotificationService notificationService;
   private final SmsService smsService;
   private final BrandingProperties branding;
   private final boolean showCodes;
@@ -44,7 +46,7 @@ public class AuthService {
 
   public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuthCodeService authCodeService,
                      SessionService sessionService, PrincipalService principalService, EmailService emailService,
-                     SmsService smsService, BrandingProperties branding,
+                     NotificationService notificationService, SmsService smsService, BrandingProperties branding,
                      @Value("${app.auth.show-codes}") boolean showCodes) {
     this.userRepository = userRepository;
     this.passwordEncoder = passwordEncoder;
@@ -52,6 +54,7 @@ public class AuthService {
     this.sessionService = sessionService;
     this.principalService = principalService;
     this.emailService = emailService;
+    this.notificationService = notificationService;
     this.smsService = smsService;
     this.branding = branding;
     this.showCodes = showCodes;
@@ -110,7 +113,7 @@ public class AuthService {
   public AuthResponse register(RegisterRequest request, String device) {
     String phone = PhoneNumbers.required(request.phone());
     String email = cleanEmail(request.email());
-    AuthResponse answer = authCodeService.ifRight(phone, AuthCodePurpose.phone_verification, request.code(), () -> {
+    return authCodeService.ifRight(phone, AuthCodePurpose.phone_verification, request.code(), () -> {
       // The office may have made an account without a password, for an order on the phone.
       User user = userRepository.findByPhone(phone).orElseGet(User::new);
       if (user.getPasswordHash() != null || user.getRole() != UserRole.customer || !user.isActive()) {
@@ -124,12 +127,11 @@ public class AuthService {
       user.setEmailVerified(false);
       user.setPasswordHash(passwordEncoder.encode(request.password()));
       user.setLanguage("en".equals(request.language()) ? "en" : "bn");
-      return sessionService.start(userRepository.save(user), device);
+      User saved = userRepository.save(user);
+      notificationService.notifyUser(saved, MessageKind.account, null, null, "Welcome to " + branding.getName(),
+          "Your account is ready. You can book a pickup, and see at any time where your clothes are.");
+      return sessionService.start(saved, device);
     });
-    if (email != null) {
-      emailService.sendWelcome(email, request.fullName().trim());
-    }
-    return answer;
   }
 
   // ── Email verification ───────────────────────────────────────────────────
@@ -201,10 +203,10 @@ public class AuthService {
           .orElseThrow(() -> new BadRequestException("This account cannot be used any more."));
       user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
       sessionService.endAll(user.getId(), "password_changed");
+      notificationService.passwordChanged(user);
       return user;
     });
     wrongPasswords.forget(changed.getId().toString());
-    emailService.sendPasswordChanged(changed.getEmail(), changed.getFullName());
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────────

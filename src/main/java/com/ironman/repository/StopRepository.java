@@ -40,6 +40,13 @@ public interface StopRepository extends JpaRepository<Stop, UUID> {
   @Query("select s from Stop s where s.day < ?1 and s.state in ?2 order by s.day, s.window.startsAt, s.order.orderNumber")
   List<Stop> findLeftOver(LocalDate today, Collection<StopState> notFinished);
 
+  /** Clothes that are ready and come back on this day, and it is known who brings them. */
+  @EntityGraph(attributePaths = {"order", "order.customer", "window", "deliveryMan"})
+  @Query("""
+      select s from Stop s where s.day = ?1 and s.kind = com.ironman.model.StopKind.delivery and s.state = com.ironman.model.StopState.planned
+      and s.order.status = com.ironman.model.OrderStatus.delivery_planned order by s.window.startsAt, s.order.orderNumber""")
+  List<Stop> findPlannedReturns(LocalDate day);
+
   boolean existsByOrderIdAndDeliveryManIdAndStateIn(UUID order, UUID deliveryMan, Collection<StopState> states);
 
   /** Who brought it. */

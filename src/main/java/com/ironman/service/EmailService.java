@@ -1,6 +1,8 @@
 package com.ironman.service;
 
 import com.ironman.config.BrandingProperties;
+import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -14,12 +16,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
 /**
- * Sends transactional emails via the Resend HTTP API (https://resend.com).
- * Uses HTTPS on port 443 — not SMTP — so it works on Render and similar
- * platforms that block outbound port 587/465.
- *
- * Disabled mode (app.mail.enabled=false) just logs and returns; useful in
- * local dev where RESEND_API_KEY is not configured.
+ * Sends e-mails with Resend (https://resend.com), over HTTPS and not SMTP, because Render and others block the SMTP ports.
+ * Switched off (app.mail.enabled=false) it sends nothing. Messages about orders come from {@link MessageSender}, which
+ * tries again when it did not work. Codes and receipts go out directly.
  */
 @Slf4j
 @Service
@@ -41,107 +40,67 @@ public class EmailService {
   @Value("${app.mail.enabled:false}")
   private boolean mailEnabled;
 
-  // ─── Low-level send ──────────────────────────────────────────────────────
+  /** Whether an e-mail would arrive. */
+  public boolean works() {
+    return mailEnabled && apiKey != null && !apiKey.isBlank();
+  }
+
+  /**
+   * A message from the list. Ends with an exception if it was not taken.
+   *
+   * @param link the page of the order, or nothing
+   * @param key  the same for every try, so that Resend sends it only once
+   */
+  public void sendMessage(String to, String title, String body, String link, String key) {
+    post(to, title, templates.message(title, body, link), key, null, null);
+  }
 
   @Async
-  public void send(String to, String subject, String body) {
-    sendHtml(to, subject, templates.genericNotification(subject, body));
+  public void sendWithAttachment(String to, String subject, String body, String filename, byte[] attachment, String contentType) {
+    inBackground(subject, () -> post(to, subject, templates.message(subject, body, null), null, filename, attachment));
   }
 
   @Async
   public void sendHtml(String to, String subject, String html) {
-    if (to == null || to.isBlank()) {
-      return; // many accounts have only a phone number
-    }
-    if (!mailEnabled) {
-      log.info("[EMAIL SKIPPED] {}", forLog(subject));
-      return;
-    }
-    if (apiKey == null || apiKey.isBlank()) {
-      log.warn("[EMAIL SKIPPED] RESEND_API_KEY not set: {}", forLog(subject));
-      return;
-    }
+    inBackground(subject, () -> post(to, subject, html, null, null, null));
+  }
+
+  private void inBackground(String subject, Runnable sending) {
     try {
-      HttpHeaders headers = new HttpHeaders();
-      headers.setContentType(MediaType.APPLICATION_JSON);
-      headers.setBearerAuth(apiKey);
-
-      Map<String, Object> body = Map.of(
-          "from", branding.getName() + " <" + fromAddress + ">",
-          "to", List.of(to),
-          "subject", subject,
-          "html", html,
-          "text", templates.toPlainText(html)
-      );
-
-      restTemplate.postForObject(RESEND_API, new HttpEntity<>(body, headers), Map.class);
-      log.info("Email sent: {}", forLog(subject));
-    } catch (Exception ex) {
+      sending.run();
+    } catch (RuntimeException ex) {
       log.error("Email failed: {}: {}", forLog(subject), forLog(ex.getMessage()));
     }
   }
 
-  @Async
-  public void sendWithAttachment(String to, String subject, String body,
-                                 String filename, byte[] attachment,
-                                 String contentType) {
-    if (!mailEnabled) {
-      log.info("[EMAIL SKIPPED] {} | Attachment: {} ({} bytes)",
-          forLog(subject), filename, attachment == null ? 0 : attachment.length);
+  private void post(String to, String subject, String html, String key, String filename, byte[] attachment) {
+    if (to == null || to.isBlank()) {
+      return; // many accounts have only a phone number
+    }
+    if (!works()) {
+      log.info("E-mail not sent, it is not switched on: {}", forLog(subject));
       return;
     }
-    // Resend supports attachments as base64 in the JSON payload
-    if (apiKey == null || apiKey.isBlank()) {
-      log.warn("[EMAIL SKIPPED] RESEND_API_KEY not set — attachment email dropped");
-      return;
+    var headers = new HttpHeaders();
+    headers.setContentType(MediaType.APPLICATION_JSON);
+    headers.setBearerAuth(apiKey);
+    if (key != null) {
+      headers.set("Idempotency-Key", key);
     }
-    try {
-      HttpHeaders headers = new HttpHeaders();
-      headers.setContentType(MediaType.APPLICATION_JSON);
-      headers.setBearerAuth(apiKey);
-
-      String html = templates.genericNotification(subject, body);
-
-      var payload = new java.util.HashMap<String, Object>();
-      payload.put("from", branding.getName() + " <" + fromAddress + ">");
-      payload.put("to", List.of(to));
-      payload.put("subject", subject);
-      payload.put("html", html);
-      payload.put("text", templates.toPlainText(html));
-
-      if (attachment != null && filename != null) {
-        String encoded = java.util.Base64.getEncoder().encodeToString(attachment);
-        payload.put("attachments", List.of(Map.of(
-            "filename", filename,
-            "content", encoded
-        )));
-      }
-
-      restTemplate.postForObject(RESEND_API, new HttpEntity<>(payload, headers), Map.class);
-      log.info("Email with attachment sent: {} ({})", forLog(subject), filename);
-    } catch (Exception ex) {
-      log.error("Email with attachment failed: {}: {}", forLog(subject), forLog(ex.getMessage()));
+    var payload = new HashMap<String, Object>();
+    payload.put("from", branding.getName() + " <" + fromAddress + ">");
+    payload.put("to", List.of(to));
+    payload.put("subject", subject);
+    payload.put("html", html);
+    payload.put("text", templates.toPlainText(html));
+    if (attachment != null && filename != null) {
+      payload.put("attachments", List.of(Map.of("filename", filename, "content", Base64.getEncoder().encodeToString(attachment))));
     }
+    restTemplate.postForObject(RESEND_API, new HttpEntity<>(payload, headers), Map.class);
+    log.info("Email sent: {}", forLog(subject));
   }
 
-  /** The log is no place for e-mail addresses, or for the six digits of a sign-in code. */
-  static String forLog(String text) {
-    return text == null ? "" : text
-        .replaceAll("[\\w.+-]+@[\\w.-]+", "(address)")
-        .replaceAll("\\b\\d{6}\\b", "(code)");
-  }
-
-  // ─── Templates ───────────────────────────────────────────────────────────
-
-  public void sendWelcome(String to, String name) {
-    String inner = "<p style=\"margin:0;font:400 15px/1.6 'Helvetica Neue',Arial,sans-serif;color:#374151;\">"
-        + "Welcome aboard! Your account is ready. You can now place laundry orders, "
-        + "schedule pickups, and track everything live from the app."
-        + "</p>"
-        + templates.button("Open the app", branding.getWebsite());
-    sendHtml(to, "Welcome to " + branding.getName(),
-        templates.wrap("Welcome, " + escape(name) + " 👋", "", inner));
-  }
+  // ─── Codes ───────────────────────────────────────────────────────────────
 
   public void sendOtpVerification(String to, String name, String code, int expiryMinutes) {
     String intro = "Hi " + escape(name) + ", use the verification code below to confirm your email "
@@ -163,121 +122,7 @@ public class EmailService {
         templates.wrap("Reset your password", intro, inner));
   }
 
-  public void sendPasswordChanged(String to, String name) {
-    String inner = "<p style=\"margin:0;font:400 15px/1.6 'Helvetica Neue',Arial,sans-serif;color:#374151;\">"
-        + "Hi " + escape(name) + ", your password was just updated. If this wasn't you, "
-        + "contact support immediately.</p>";
-    sendHtml(to, "Your password was changed",
-        templates.wrap("Password updated", "", inner));
-  }
-
-  public void sendOrderPlaced(String to, String name, String orderNo, String amount) {
-    Map<String, String> rows = EmailTemplateService.rows();
-    rows.put("Order", orderNo);
-    rows.put("Amount", "BDT " + amount);
-    rows.put("Status", "Awaiting confirmation");
-    String inner = templates.detailsTable(rows)
-        + templates.button("Track this order", linkToOrder(orderNo));
-    sendHtml(to, "Order placed — " + orderNo,
-        templates.wrap("We received your order",
-            "Dear " + escape(name) + ", thanks for placing your order with us. "
-                + "We'll confirm and assign a pickup agent shortly.", inner));
-  }
-
-  public void sendOrderConfirmed(String to, String name, String orderNo) {
-    Map<String, String> rows = EmailTemplateService.rows();
-    rows.put("Order", orderNo);
-    rows.put("Status", "Confirmed");
-    String inner = templates.detailsTable(rows)
-        + templates.button("View order details", linkToOrder(orderNo));
-    sendHtml(to, "Order confirmed — " + orderNo,
-        templates.wrap("Your order is confirmed",
-            "Hi " + escape(name) + ", your order has been confirmed. A pickup agent will be assigned soon.",
-            inner));
-  }
-
-  public void sendPickupAssigned(String to, String name, String orderNo, String agent) {
-    Map<String, String> rows = EmailTemplateService.rows();
-    rows.put("Order", orderNo);
-    rows.put("Pickup agent", agent);
-    String inner = templates.detailsTable(rows)
-        + "<p style=\"margin:14px 0 0 0;font:400 14px/1.6 'Helvetica Neue',Arial,sans-serif;color:#374151;\">"
-        + "Please keep your items ready and a contact reachable at the pickup window.</p>";
-    sendHtml(to, "Pickup assigned — " + orderNo,
-        templates.wrap("Pickup is on the way",
-            "Hi " + escape(name) + ", a pickup agent has been assigned to your order.", inner));
-  }
-
-  public void sendOrderStatusUpdate(String to, String name, String orderNo,
-                                    String statusLabel, String detail) {
-    Map<String, String> rows = EmailTemplateService.rows();
-    rows.put("Order", orderNo);
-    rows.put("Status", statusLabel);
-    if (detail != null && !detail.isBlank()) rows.put("Detail", detail);
-    String inner = templates.detailsTable(rows)
-        + templates.button("Track live", linkToOrder(orderNo));
-    sendHtml(to, statusLabel + " — " + orderNo,
-        templates.wrap("Order update", "Hi " + escape(name) + ", your order status has changed.", inner));
-  }
-
-  public void sendDeliveryAssigned(String to, String name, String orderNo, String agent) {
-    Map<String, String> rows = EmailTemplateService.rows();
-    rows.put("Order", orderNo);
-    rows.put("Delivery agent", agent);
-    String inner = templates.detailsTable(rows)
-        + templates.button("Track delivery", linkToOrder(orderNo));
-    sendHtml(to, "Out for delivery — " + orderNo,
-        templates.wrap("Your order is on its way",
-            "Hi " + escape(name) + ", your laundry is ready. "
-                + escape(agent) + " will deliver it soon.", inner));
-  }
-
-  public void sendOrderDelivered(String to, String name, String orderNo) {
-    Map<String, String> rows = EmailTemplateService.rows();
-    rows.put("Order", orderNo);
-    rows.put("Status", "Delivered");
-    String inner = templates.detailsTable(rows)
-        + "<p style=\"margin:14px 0 0 0;font:400 15px/1.6 'Helvetica Neue',Arial,sans-serif;color:#374151;\">"
-        + "We hope you love the results. A quick rating helps us keep our standards high.</p>"
-        + templates.button("Rate your order", linkToOrder(orderNo));
-    sendHtml(to, "Delivered — " + orderNo,
-        templates.wrap("Delivered. Thank you!",
-            "Hi " + escape(name) + ", your order has been delivered.", inner));
-  }
-
-  public void sendStaffAssignment(String to, String name, String task,
-                                  String orderNo, String notes) {
-    Map<String, String> rows = EmailTemplateService.rows();
-    rows.put("Task", task);
-    rows.put("Order", orderNo);
-    if (notes != null && !notes.isBlank()) rows.put("Notes", notes);
-    String inner = templates.detailsTable(rows)
-        + templates.button("Open the app", branding.getWebsite());
-    sendHtml(to, "New task — " + task + " for " + orderNo,
-        templates.wrap("You have a new assignment",
-            "Hi " + escape(name) + ", a new task has been assigned to you.", inner));
-  }
-
-  public void sendAdminNewOrder(String to, String customer, String orderNo, String amount) {
-    Map<String, String> rows = EmailTemplateService.rows();
-    rows.put("Customer", customer);
-    rows.put("Order", orderNo);
-    rows.put("Amount", "BDT " + amount);
-    String inner = templates.detailsTable(rows)
-        + templates.button("Open admin panel", branding.getWebsite());
-    sendHtml(to, "[Admin] New order — " + orderNo,
-        templates.wrap("A new order needs confirmation",
-            "An order was just placed and is waiting in the admin queue.", inner));
-  }
-
   // ─── helpers ─────────────────────────────────────────────────────────────
-
-  private String linkToOrder(String orderNo) {
-    String base = branding.getWebsite();
-    if (base == null || base.isBlank()) return "";
-    String trimmed = base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
-    return trimmed + "/track?order=" + orderNo;
-  }
 
   private static String escape(String value) {
     if (value == null) return "";
@@ -286,5 +131,12 @@ public class EmailService {
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace("\"", "&quot;");
+  }
+
+  /** The log is no place for e-mail addresses, or for the six digits of a sign-in code. */
+  static String forLog(String text) {
+    return text == null ? "" : text
+        .replaceAll("[\\w.+-]+@[\\w.-]+", "(address)")
+        .replaceAll("\\b\\d{6}\\b", "(code)");
   }
 }

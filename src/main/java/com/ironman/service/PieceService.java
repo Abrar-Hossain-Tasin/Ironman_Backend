@@ -11,6 +11,7 @@ import com.ironman.dto.shop.ShopOrderResponse;
 import com.ironman.model.AgreedHow;
 import com.ironman.model.CountKind;
 import com.ironman.model.LaundryOrder;
+import com.ironman.model.MessageKind;
 import com.ironman.model.OrderItem;
 import com.ironman.model.OrderPart;
 import com.ironman.model.OrderStatus;
@@ -82,15 +83,20 @@ public class PieceService {
         differences.add(Math.abs(difference) + " × " + nameOf(item) + (difference < 0 ? " is missing." : " too much. Please ask the customer."));
       }
     });
+    boolean tooFew = order.getPieces().stream().anyMatch(piece -> piece.getMark() == PieceMark.missing);
+    boolean tooMany = order.getPieces().stream().anyMatch(piece -> piece.getMark() == PieceMark.waiting);
     if (count.getLines().stream().allMatch(line -> line.getQuantity() == 0)) {
       throw new BadRequestException("Nothing was in the bag? Please tell the office.");
     }
     order.getCounts().add(countRepository.save(count));
     orderSteps.opened(order, me);
     if (!differences.isEmpty()) {
-      notificationService.notifyAdmins("Other count in the shop: " + order.getOrderNumber(),
+      notificationService.notifyAdmins(MessageKind.pieces, order, count.getId(), "Other count in the shop: " + order.getOrderNumber(),
           "Door: " + total(order.doorCount()) + ", " + order.doorCount().getCountedBy().getFullName() + ". Shop: " + total(count) + ", "
-              + me.getFullName() + ". " + String.join(" ", differences), "order_status", order.getId());
+              + me.getFullName() + ". " + String.join(" ", differences));
+      notificationService.notifyUser(order.getCustomer(), MessageKind.pieces, order, count.getId(), "Another count in the shop: " + order.getOrderNumber(),
+          "At the door we counted " + total(order.doorCount()) + ", in the shop " + total(count) + " pieces. " + (tooFew ? "We look for what is missing. " : "")
+              + (tooMany ? "We ask you about what is too much. " : "") + "You hear from us.");
     }
     return ShopOrderResponse.from(order);
   }
@@ -147,8 +153,8 @@ public class PieceService {
     if (request.ready()) {
       orderSteps.part(part, PartStep.ready, me);
       if (order.getStatus() == OrderStatus.ready) {
-        notificationService.notifyAdmins("Ready: " + order.getOrderNumber(),
-            "Return: " + StopService.timeOf(order.visit(StopKind.delivery)) + ".", "order_status", order.getId());
+        notificationService.notifyAdmins(MessageKind.ready, order, null, "Ready: " + order.getOrderNumber(),
+            "Return: " + StopService.visitText(order.visit(StopKind.delivery)) + ".");
         stopService.showInOrder(order.visit(StopKind.delivery), null);
       }
     }
@@ -169,10 +175,12 @@ public class PieceService {
     OrderPart part = piece.getItem().getPart();
     // At the final check it is missed by the packer. The one who had it before is the ironer
     piece.isMissing(place.getPlace(), last != null ? last : part.getIroner());
-    notificationService.notifyAdmins("A piece is missing: " + part.getOrder().getOrderNumber(),
-        nameOf(piece.getItem()) + (piece.getLastPerson() == null ? "." : ", last with " + piece.getLastPerson().getFullName() + "."), "order_status",
-        part.getOrder().getId());
-    return ShopOrderResponse.from(part.getOrder());
+    LaundryOrder order = part.getOrder();
+    notificationService.notifyAdmins(MessageKind.pieces, order, null, "A piece is missing: " + order.getOrderNumber(),
+        nameOf(piece.getItem()) + (piece.getLastPerson() == null ? "." : ", last with " + piece.getLastPerson().getFullName() + "."));
+    notificationService.notifyUser(order.getCustomer(), MessageKind.pieces, order, null, "We are looking for a piece: " + order.getOrderNumber(),
+        nameOf(piece.getItem()) + " is not where it should be. The other pieces go on, and you hear from us.");
+    return ShopOrderResponse.from(order);
   }
 
   /** It goes on with its part. If that was ready already, it is not ready any more. */
@@ -192,8 +200,8 @@ public class PieceService {
       }
       orderSteps.part(part, PartStep.sorted, me);
     }
-    notificationService.notifyAdmins("Found: " + order.getOrderNumber(), nameOf(piece.getItem()) + ", by " + me.getFullName() + ".",
-        "order_status", order.getId());
+    notificationService.notifyAdmins(MessageKind.pieces, order, null, "Found: " + order.getOrderNumber(), nameOf(piece.getItem()) + ", by " + me.getFullName() + ".");
+    notificationService.notifyUser(order.getCustomer(), MessageKind.pieces, order, null, "Found: " + order.getOrderNumber(), nameOf(piece.getItem()) + " is here and goes on.");
     return ShopOrderResponse.from(order);
   }
 
@@ -241,6 +249,8 @@ public class PieceService {
       order.getItems().forEach(item -> count.getLines().add(new PieceCount.Line(item, (int) order.getPieces().stream()
           .filter(piece -> piece.isOf(item) && !PieceMark.NEVER_HERE.contains(piece.getMark())).count())));
       order.getCounts().add(countRepository.save(count));
+      notificationService.notifyUser(order.getCustomer(), MessageKind.count, order, count.getId(), "New count for " + order.getOrderNumber(),
+          total(count) + " pieces, " + MoneyService.text(bill.total()) + ". Agreed by " + count.getAgreedName() + " in a call.");
     } else {
       extras.forEach(piece -> {
         piece.setMark(PieceMark.refused);

@@ -112,6 +112,9 @@ app:
     codes-a-day: ${SMS_CODES_A_DAY:100}
   push:
     enabled: ${PUSH_ENABLED:false}
+  messages:
+    # Whether a live system may start although SMS, app messages or e-mails are only written down
+    test-senders: ${ALLOW_TEST_SENDERS:false}
   payments:
     enabled: ${PAYMENTS_ENABLED:false}
     webhook-secret: ${PAYMENT_WEBHOOK_SECRET:}

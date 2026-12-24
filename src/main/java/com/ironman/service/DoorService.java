@@ -13,6 +13,7 @@ import com.ironman.dto.payment.Money;
 import com.ironman.model.AgreedHow;
 import com.ironman.model.CountKind;
 import com.ironman.model.LaundryOrder;
+import com.ironman.model.MessageKind;
 import com.ironman.model.OrderItem;
 import com.ironman.model.OrderNote;
 import com.ironman.model.OrderStatus;
@@ -105,9 +106,9 @@ public class DoorService {
       stop.setState(StopState.on_the_way);
       stop.setOnTheWayAt(when);
       showOnTheWay(stop, when);
-      notificationService.notifyUser(stop.getOrder().getCustomer(), me.getFullName() + " is on the way to you",
-          (stop.getKind() == StopKind.pickup ? "To collect the clothes of " : "To bring back ") + stop.getOrder().getOrderNumber() + ".",
-          "order_status", stop.getOrder().getId());
+      notificationService.notifyUser(stop.getOrder().getCustomer(), MessageKind.on_the_way, stop.getOrder(), null,
+          me.getFullName() + " is on the way to you",
+          (stop.getKind() == StopKind.pickup ? "To collect the clothes of " : "To bring back ") + stop.getOrder().getOrderNumber() + ".");
     }
     return shown(stop);
   }
@@ -150,14 +151,12 @@ public class DoorService {
     orderSteps.missed(stop, stop.getDeliveryMan(), when);
 
     boolean pickup = stop.getKind() == StopKind.pickup;
-    notificationService.notifyUser(order.getCustomer(), "Nobody was home",
+    notificationService.notifyUser(order.getCustomer(), MessageKind.nobody_home, order, stop.getId(), "Nobody was home",
         stop.getDeliveryMan().getFullName() + " was at your door for " + order.getOrderNumber() + " and called twice. "
-            + "Please choose a new time" + (order.nextTripCost(stop.getKind()).signum() == 0 ? ", it is free." : "."),
-        "order_status", order.getId());
-    notificationService.notifyAdmins("Nobody home: " + order.getOrderNumber(),
+            + "Please choose a new time" + (order.nextTripCost(stop.getKind()).signum() == 0 ? ", it is free." : "."));
+    notificationService.notifyAdmins(MessageKind.nobody_home, order, stop.getId(), "Nobody home: " + order.getOrderNumber(),
         (pickup ? "Pickup" : "Return") + ", " + StopService.timeOf(stop) + ", " + stop.getDeliveryMan().getFullName() + "."
-            + (stop.isShopAtFault() ? " We came outside the time that was promised." : ""),
-        "order_status", order.getId());
+            + (stop.isShopAtFault() ? " We came outside the time that was promised." : ""));
     return shown(stop);
   }
 
@@ -218,12 +217,12 @@ public class DoorService {
     orderSteps.to(order, OrderStatus.picked_up, me, when, null);
 
     String total = "BDT " + bill.total().stripTrailingZeros().toPlainString();
-    notificationService.notifyUser(order.getCustomer(), "We have your clothes: " + order.getOrderNumber(),
+    notificationService.notifyUser(order.getCustomer(), MessageKind.count, order, stop.getId(), "We have your clothes: " + order.getOrderNumber(),
         pieces + (pieces == 1 ? " piece, " : " pieces, ") + total + ". Counted by " + me.getFullName() + ", agreed by "
-            + count.getAgreedName() + ".", "order_status", order.getId());
+            + count.getAgreedName() + ".");
     if (pieces != booked) {
-      notificationService.notifyAdmins("Other count at the door: " + order.getOrderNumber(),
-          pieces + " instead of " + booked + ". The total is now " + total + ".", "order_status", order.getId());
+      notificationService.notifyAdmins(MessageKind.count, order, stop.getId(), "Other count at the door: " + order.getOrderNumber(),
+          pieces + " instead of " + booked + ". The total is now " + total + ".");
     }
     return shown(stop);
   }
@@ -271,8 +270,8 @@ public class DoorService {
     String paid = (cash.signum() > 0 ? " " + MoneyService.text(cash) + " paid in cash." : "")
         + (bkash.signum() > 0 ? " " + MoneyService.text(bkash) + " with bKash, we look up the number." : "")
         + (rest.signum() > 0 ? " " + MoneyService.text(rest) + " are still due." : "");
-    notificationService.notifyUser(order.getCustomer(), "Delivered: " + order.getOrderNumber(),
-        me.getFullName() + " gave the parcel to " + receiver + "." + paid + " Your receipt is on the page of the order.", "order_status", order.getId());
+    notificationService.notifyUser(order.getCustomer(), paid.isEmpty() ? MessageKind.delivered : MessageKind.payment, order, stop.getId(),
+        "Delivered: " + order.getOrderNumber(), me.getFullName() + " gave the parcel to " + receiver + "." + paid + " Your receipt is on the page of the order.");
     return shown(stop);
   }
 
@@ -295,11 +294,11 @@ public class DoorService {
     stop.setState(StopState.not_paid);
     finish(stop, when, null, null);
     orderSteps.missed(stop, stop.getDeliveryMan(), when);
-    notificationService.notifyUser(order.getCustomer(), "Your parcel goes back to the shop: " + order.getOrderNumber(),
+    notificationService.notifyUser(order.getCustomer(), MessageKind.not_paid, order, stop.getId(), "Your parcel goes back to the shop: " + order.getOrderNumber(),
         MoneyService.text(due) + " have to be paid first, in cash or with bKash. Please choose a new time"
-            + (order.nextTripCost(StopKind.delivery).signum() == 0 ? ", it is free." : "."), "order_status", order.getId());
-    notificationService.notifyAdmins("Not paid: " + order.getOrderNumber(),
-        MoneyService.text(due) + " were not there. " + stop.getDeliveryMan().getFullName() + " brings the parcel back to the shop.", "order_status", order.getId());
+            + (order.nextTripCost(StopKind.delivery).signum() == 0 ? ", it is free." : "."));
+    notificationService.notifyAdmins(MessageKind.not_paid, order, stop.getId(), "Not paid: " + order.getOrderNumber(),
+        MoneyService.text(due) + " were not there. " + stop.getDeliveryMan().getFullName() + " brings the parcel back to the shop.");
     return shown(stop);
   }
 

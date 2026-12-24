@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.springframework.core.env.Environment;
 
 public final class ProductionEnvironmentValidator {
@@ -24,6 +25,7 @@ public final class ProductionEnvironmentValidator {
     requirePaymentsIfEnabled(environment, errors);
     requireSentryIfEnabled(environment, errors);
     requireMailIfEnabled(environment, errors);
+    requireRealSenders(environment, errors);
     if (Boolean.parseBoolean(environment.getProperty("app.auth.show-codes", "false"))) {
       errors.add("SHOW_CODES must be false in production. Anybody could take over any account with it.");
     }
@@ -103,6 +105,18 @@ public final class ProductionEnvironmentValidator {
     if (!"none".equalsIgnoreCase(sameSite)) {
       errors.add("AUTH_COOKIE_SAME_SITE must be None for the cross-origin Vercel/Render deployment.");
     }
+  }
+
+  /** With a test sender the messages are only written down, and no customer hears anything. */
+  private static void requireRealSenders(Environment environment, List<String> errors) {
+    if (Boolean.parseBoolean(environment.getProperty("app.messages.test-senders", "false"))) {
+      return;
+    }
+    Map.of("app.sms.enabled", "SMS_ENABLED", "app.push.enabled", "PUSH_ENABLED", "app.mail.enabled", "MAIL_ENABLED").forEach((key, name) -> {
+      if (!Boolean.parseBoolean(environment.getProperty(key, "false"))) {
+        errors.add(name + " must be true in production, or ALLOW_TEST_SENDERS if nobody shall get messages on this way yet.");
+      }
+    });
   }
 
   private static void requireMailIfEnabled(Environment environment, List<String> errors) {

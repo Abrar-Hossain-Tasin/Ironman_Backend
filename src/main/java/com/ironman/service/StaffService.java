@@ -32,7 +32,7 @@ public class StaffService {
   private final SessionService sessionService;
   private final AuthService authService;
   private final HistoryService historyService;
-  private final EmailService emailService;
+  private final NotificationService notificationService;
 
   /** Admins are only shown to who may manage them. */
   @Transactional(readOnly = true)
@@ -113,7 +113,7 @@ public class StaffService {
     user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
     sessionService.endAll(id, "password_changed");
     historyService.accountChanged(id, "password", null, null, request.reason());
-    emailService.sendPasswordChanged(user.getEmail(), user.getFullName());
+    notificationService.passwordChanged(user);
   }
 
   /** Who changed the account, and where the person was signed in. */

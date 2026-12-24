@@ -11,6 +11,7 @@ import com.ironman.dto.payment.PaymentResponse;
 import com.ironman.dto.payment.PaymentState;
 import com.ironman.dto.payment.PaymentsResponse;
 import com.ironman.model.LaundryOrder;
+import com.ironman.model.MessageKind;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.PaidWith;
 import com.ironman.model.Payment;
@@ -87,9 +88,8 @@ public class PaymentService {
     payment.lookedUp(true, me);
     LaundryOrder order = payment.getOrder();
     BigDecimal due = moneyService.of(order).dueNow();
-    notificationService.notifyUser(order.getCustomer(), "Payment received: " + order.getOrderNumber(),
-        MoneyService.text(payment.getAmount()) + " by bKash. Thank you." + (due.signum() > 0 ? " " + MoneyService.text(due) + " are still due." : ""),
-        "payment", order.getId());
+    notificationService.notifyUser(order.getCustomer(), MessageKind.payment, order, payment.getId(), "Payment received: " + order.getOrderNumber(),
+        MoneyService.text(payment.getAmount()) + " by bKash. Thank you." + (due.signum() > 0 ? " " + MoneyService.text(due) + " are still due." : ""));
     return PaymentResponse.from(payment);
   }
 
@@ -104,13 +104,13 @@ public class PaymentService {
     payment.lookedUp(false, principalService.currentUser());
     LaundryOrder order = payment.getOrder();
     String amount = MoneyService.text(payment.getAmount());
-    notificationService.notifyUser(order.getCustomer(), "We cannot find your bKash payment",
+    notificationService.notifyUser(order.getCustomer(), MessageKind.payment_not_found, order, payment.getId(), "We cannot find your bKash payment",
         "The number " + payment.getPaymentReference() + " for " + order.getOrderNumber() + " is not in our list. Please look at the message of bKash again. "
-            + amount + " are due again.", "payment", order.getId());
-    notificationService.notifyAdmins("bKash not found: " + order.getOrderNumber(), "Please call " + order.getCustomer().getFullName() + ". The number "
-        + payment.getPaymentReference() + " is not in the list, and " + amount + " are due again.", "payment", order.getId());
-    order.parcelIsWith().ifPresent(man -> notificationService.notifyUser(man, "Please take money: " + order.getOrderNumber(),
-        "The bKash payment was not found. " + amount + " more are due.", "payment", order.getId()));
+            + amount + " are due again.");
+    notificationService.notifyAdmins(MessageKind.payment_not_found, order, payment.getId(), "bKash not found: " + order.getOrderNumber(), "Please call " + order.getCustomer().getFullName() + ". The number "
+        + payment.getPaymentReference() + " is not in the list, and " + amount + " are due again.");
+    order.parcelIsWith().ifPresent(man -> notificationService.notifyUser(man, MessageKind.payment_not_found, order, payment.getId(),
+        "Please take money: " + order.getOrderNumber(), "The bKash payment was not found. " + amount + " more are due."));
     return PaymentResponse.from(payment);
   }
 
@@ -131,8 +131,8 @@ public class PaymentService {
     payment.setNotes(request.note() == null || request.note().isBlank() ? null : request.note().trim());
     paymentRepository.save(payment);
     if (request.method() == PaidWith.cash) {
-      notificationService.notifyUser(order.getCustomer(), "Payment received: " + order.getOrderNumber(),
-          MoneyService.text(request.amount()) + " in cash, from " + payment.getPaidByName() + ". Thank you.", "payment", order.getId());
+      notificationService.notifyUser(order.getCustomer(), MessageKind.payment, order, payment.getId(), "Payment received: " + order.getOrderNumber(),
+          MoneyService.text(request.amount()) + " in cash, from " + payment.getPaidByName() + ". Thank you.");
     }
     return moneyService.shown(order);
   }
@@ -152,9 +152,9 @@ public class PaymentService {
     order.setPayLaterAt(Instant.now());
     order.setPayLaterReason(request.reason().trim());
     historyService.orderChanged(order.getId(), "order", order.getId(), "pay_later", before, request.allowed(), request.reason().trim());
-    order.parcelIsWith().ifPresent(man -> notificationService.notifyUser(man, order.getOrderNumber() + (request.allowed() ? ": may pay later" : ": has to pay now"),
+    order.parcelIsWith().ifPresent(man -> notificationService.notifyUser(man, MessageKind.pay_later, order, null, order.getOrderNumber() + (request.allowed() ? ": may pay later" : ": has to pay now"),
         request.allowed() ? "The owner allows it. You can hand over the parcel without the whole amount."
-            : "Please hand over the parcel only for the whole amount.", "payment", order.getId()));
+            : "Please hand over the parcel only for the whole amount."));
     return moneyService.shown(order);
   }
 

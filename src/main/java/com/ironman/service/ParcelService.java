@@ -9,6 +9,7 @@ import com.ironman.dto.shop.TakeBackRequest;
 import com.ironman.model.Handover;
 import com.ironman.model.HandoverDirection;
 import com.ironman.model.LaundryOrder;
+import com.ironman.model.MessageKind;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.Piece;
 import com.ironman.model.Stop;
@@ -95,8 +96,8 @@ public class ParcelService {
     handoverRepository.save(handover(order, visit, HandoverDirection.back_to_shop, me, request.bagCount()));
     orderSteps.to(order, OrderStatus.ready, me, Instant.now(), "Back from " + visit.getDeliveryMan().getFullName());
     stopService.showInOrder(order.visit(StopKind.delivery), me);
-    notificationService.notifyUser(visit.getDeliveryMan(), "Parcel " + order.getOrderNumber() + " is back in the shop",
-        me.getFullName() + " has it now.", "bag", order.getId());
+    notificationService.notifyUser(visit.getDeliveryMan(), MessageKind.bag, order, null, "Parcel " + order.getOrderNumber() + " is back in the shop",
+        me.getFullName() + " has it now.");
     return shown(order, moneyService.of(order), null);
   }
 

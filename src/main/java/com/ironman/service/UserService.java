@@ -30,7 +30,7 @@ public class UserService {
   private final UserRepository userRepository;
   private final AddressRepository addressRepository;
   private final PasswordEncoder passwordEncoder;
-  private final EmailService emailService;
+  private final NotificationService notificationService;
   private final AuthService authService;
   private final AuthCodeService authCodeService;
   private final SessionService sessionService;
@@ -130,7 +130,7 @@ public class UserService {
     }
     user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
     sessionService.endOthers(user.getId(), principalService.currentSessionId(), "password_changed");
-    emailService.sendPasswordChanged(user.getEmail(), user.getFullName());
+    notificationService.passwordChanged(user);
   }
 
   /** The phones and browsers on which this account is signed in. */

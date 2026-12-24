@@ -12,6 +12,7 @@ import com.ironman.dto.order.RescheduleRequest;
 import com.ironman.model.Address;
 import com.ironman.model.Finish;
 import com.ironman.model.LaundryOrder;
+import com.ironman.model.MessageKind;
 import com.ironman.model.OrderItem;
 import com.ironman.model.OrderPart;
 import com.ironman.model.OrderStatus;
@@ -52,7 +53,6 @@ public class BookingService {
   private final MoneyService moneyService;
   private final HistoryService historyService;
   private final NotificationService notificationService;
-  private final EmailService emailService;
 
   @Transactional(readOnly = true)
   public QuoteResponse quote(QuoteRequest request) {
@@ -108,10 +108,11 @@ public class BookingService {
     stopService.showInOrder(pickup, null);
     couponService.redeem(coupon, order);
     stopService.tellAboutNewVisits(order);
-    notificationService.notifyAdmins("New order " + order.getOrderNumber(),
-        customer.getFullName() + " booked for BDT " + order.getTotalAmount() + ". Pickup " + StopService.timeOf(pickup) + ".",
-        "order_created", order.getId());
-    emailService.sendOrderPlaced(customer.getEmail(), customer.getFullName(), order.getOrderNumber(), order.getTotalAmount().toPlainString());
+    int pieces = order.getItems().stream().mapToInt(OrderItem::getQuantity).sum();
+    notificationService.notifyAdmins(MessageKind.booked, order, order.getId(), "New order " + order.getOrderNumber(),
+        customer.getFullName() + " booked for " + MoneyService.text(order.getTotalAmount()) + ". Pickup " + StopService.timeOf(pickup) + ".");
+    notificationService.notifyUser(customer, MessageKind.booked, order, order.getId(), "Your order " + order.getOrderNumber(),
+        pieces + (pieces == 1 ? " piece, " : " pieces, ") + MoneyService.text(order.getTotalAmount()) + ".\n" + visitsOf(order));
     return moneyService.shown(order);
   }
 
@@ -135,12 +136,15 @@ public class BookingService {
     if (request.pickup() != null) {
       checkReturnDay(order);
     }
-    if (!who.getId().equals(order.getCustomer().getId())) {
-      notificationService.notifyUser(order.getCustomer(), "New time for " + order.getOrderNumber(),
-          "Pickup: " + StopService.timeOf(order.visit(StopKind.pickup)) + ". Return: " + StopService.timeOf(order.visit(StopKind.delivery)) + ".",
-          "order_status", order.getId());
-    }
+    boolean own = who.getId().equals(order.getCustomer().getId());
+    notificationService.notifyUser(order.getCustomer(), own ? MessageKind.own_change : MessageKind.new_time, order, null,
+        "New time for " + order.getOrderNumber(), visitsOf(order));
     return moneyService.shown(order);
+  }
+
+  private static String visitsOf(LaundryOrder order) {
+    String pickup = order.getPickedUpAt() == null ? "Pickup: " + StopService.visitText(order.visit(StopKind.pickup)) + ".\n" : "";
+    return pickup + "Return: " + StopService.timeOf(order.visit(StopKind.delivery)) + ".";
   }
 
   private void moveVisit(LaundryOrder order, StopKind kind, RescheduleRequest.Visit wish, User who, String reason) {
@@ -220,8 +224,8 @@ public class BookingService {
     stopService.showInOrder(visit, null);
     stopService.tellAboutMovedVisit(visit, null, null);
     if (who.getId().equals(order.getCustomer().getId())) {
-      notificationService.notifyAdmins("New time for " + order.getOrderNumber(),
-          (visit.getKind() == StopKind.pickup ? "Pickup " : "Return ") + StopService.timeOf(visit) + ".", "order_status", order.getId());
+      notificationService.notifyAdmins(MessageKind.new_time, order, visit.getId(), "New time for " + order.getOrderNumber(),
+          (visit.getKind() == StopKind.pickup ? "Pickup " : "Return ") + StopService.timeOf(visit) + ".");
     }
   }
 
@@ -244,15 +248,17 @@ public class BookingService {
     couponService.giveBack(order);
     BigDecimal paid = moneyService.of(order).paid();
     if (paid.signum() > 0) {
-      notificationService.notifyAccounts("Money to give back: " + order.getOrderNumber(),
-          MoneyService.text(paid) + " were paid with bKash before the order was cancelled.", "payment", order.getId());
+      notificationService.notifyAccounts(MessageKind.payment, order, order.getId(), "Money to give back: " + order.getOrderNumber(),
+          MoneyService.text(paid) + " were paid with bKash before the order was cancelled.");
     }
-    if (who.getId().equals(order.getCustomer().getId())) {
-      notificationService.notifyAdmins("Cancelled: " + order.getOrderNumber(), "The customer cancelled before the pickup.", "order_status", order.getId());
-    } else {
-      notificationService.notifyUser(order.getCustomer(), "Order " + order.getOrderNumber() + " is cancelled",
-          paid.signum() > 0 ? "Your " + MoneyService.text(paid) + " come back within 5 working days." : "Nothing has to be paid.", "order_status", order.getId());
+    boolean own = who.getId().equals(order.getCustomer().getId());
+    if (own) {
+      notificationService.notifyAdmins(MessageKind.cancelled, order, order.getId(), "Cancelled: " + order.getOrderNumber(),
+          "The customer cancelled before the pickup.");
     }
+    notificationService.notifyUser(order.getCustomer(), own ? MessageKind.own_change : MessageKind.cancelled, order, null,
+        "Order " + order.getOrderNumber() + " is cancelled",
+        paid.signum() > 0 ? "Your " + MoneyService.text(paid) + " come back within 5 working days." : "Nothing has to be paid.");
     return moneyService.shown(order);
   }
 

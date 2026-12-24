@@ -5,6 +5,8 @@ import com.ironman.service.EmailService;
 import com.ironman.service.EmailTemplateService;
 import com.ironman.service.SmsService;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Pattern;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -15,7 +17,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.client.RestTemplate;
 
 /**
- * Keeps the e-mails and SMS instead of sending them, so that a test can read the code that a person would get.
+ * Keeps the e-mails and SMS instead of sending them, so that a test can read what a person would get.
  * Passwords are hashed with less work than in the shop, because the tests make hundreds of accounts.
  */
 @TestConfiguration
@@ -23,6 +25,7 @@ public class Outbox {
   private static final Pattern CODE = Pattern.compile("\\b\\d{6}\\b");
   private final List<Mail> mails = new CopyOnWriteArrayList<>();
   private final List<Sms> messages = new CopyOnWriteArrayList<>();
+  private final Set<String> broken = ConcurrentHashMap.newKeySet();
 
   public record Mail(String to, String subject, String body, byte[] attachment) {}
 
@@ -45,6 +48,9 @@ public class Outbox {
 
       @Override
       public void send(String phone, String message) {
+        if (broken.contains(phone)) {
+          throw new IllegalStateException("The SMS company does not answer");
+        }
         messages.add(new Sms(phone, message));
       }
     };
@@ -55,8 +61,13 @@ public class Outbox {
   EmailService emailsAreKept(EmailTemplateService templates, BrandingProperties branding, RestTemplate restTemplate) {
     return new EmailService(templates, branding, restTemplate) {
       @Override
-      public void send(String to, String subject, String body) {
-        keep(new Mail(to, subject, body, null));
+      public boolean works() {
+        return true;
+      }
+
+      @Override
+      public void sendMessage(String to, String title, String body, String link, String key) {
+        keep(new Mail(to, title, body, null));
       }
 
       @Override
@@ -101,6 +112,20 @@ public class Outbox {
 
   public String code(String email, String words) {
     return codeIn(waitFor(email, words).subject());
+  }
+
+  /** From now on no SMS to this number goes through, or it does again. */
+  public void breakSms(String phone, boolean isBroken) {
+    if (isBroken) {
+      broken.add(phone);
+    } else {
+      broken.remove(phone);
+    }
+  }
+
+  /** Every SMS so far, to anybody. */
+  public List<Sms> allSms() {
+    return List.copyOf(messages);
   }
 
   public List<Sms> smsTo(String phone) {

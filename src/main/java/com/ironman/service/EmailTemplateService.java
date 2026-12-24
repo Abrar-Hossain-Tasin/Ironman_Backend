@@ -1,8 +1,6 @@
 package com.ironman.service;
 
 import com.ironman.config.BrandingProperties;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -121,25 +119,6 @@ public class EmailTemplateService {
         + "</td></tr></table></body></html>";
   }
 
-  /** Renders a label/value table the way the receipt does, but for emails. */
-  public String detailsTable(Map<String, String> rows) {
-    if (rows == null || rows.isEmpty()) return "";
-    StringBuilder sb = new StringBuilder();
-    sb.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" ")
-      .append("style=\"background:#eef0f8;border-radius:10px;padding:6px 10px;\">");
-    for (Map.Entry<String, String> e : rows.entrySet()) {
-      sb.append("<tr>")
-        .append("<td style=\"padding:8px 10px;font:600 12px/1.4 'Helvetica Neue',Arial,sans-serif;")
-        .append("color:#1B2454;text-transform:uppercase;letter-spacing:0.4px;width:40%;\">")
-        .append(escape(e.getKey())).append("</td>")
-        .append("<td style=\"padding:8px 10px;font:400 14px/1.4 'Helvetica Neue',Arial,sans-serif;color:#374151;\">")
-        .append(e.getValue() == null ? "—" : escape(e.getValue())).append("</td>")
-        .append("</tr>");
-    }
-    sb.append("</table>");
-    return sb.toString();
-  }
-
   /** A theme-colored CTA button. URL is optional; falls back to a static badge. */
   public String button(String label, String url) {
     String accent = safeColor(branding.getThemeColor());
@@ -170,15 +149,11 @@ public class EmailTemplateService {
         + "</div></div>";
   }
 
-  /** Convenience: wraps a plain notification body in the email shell. */
-  public String genericNotification(String heading, String body) {
+  /** A plain text in the shell of the shop, with a button to the order if there is a link. */
+  public String message(String heading, String body, String link) {
     String inner = "<p style=\"margin:0;font:400 15px/1.6 'Helvetica Neue',Arial,sans-serif;color:#374151;white-space:pre-line;\">"
-        + escape(body == null ? "" : body) + "</p>";
+        + escape(body == null ? "" : body) + "</p>" + (link == null ? "" : button("See the order", link));
     return wrap(heading, "", inner);
-  }
-
-  public static Map<String, String> rows() {
-    return new LinkedHashMap<>();
   }
 
   // ─── helpers ─────────────────────────────────────────────────────────────

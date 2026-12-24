@@ -139,6 +139,7 @@ class RightsTest extends ApiTest {
         """);
     TABLE.put(Set.of(operations_admin, accounts_admin, owner), """
         GET /admin/orders/{id}/notes
+        GET /admin/orders/{id}/messages
         GET /admin/reports/summary
         POST /admin/notifications/broadcast
         """);
@@ -150,6 +151,8 @@ class RightsTest extends ApiTest {
         PUT /admin/stops/delivery-man
         GET /admin/audit/order-tracking
         GET /location/all
+        GET /admin/messages
+        PUT /admin/messages/{id}/told
         GET /admin/customers
         GET /admin/customers/{id}
         GET /admin/issues

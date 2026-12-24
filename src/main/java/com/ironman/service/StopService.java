@@ -6,6 +6,7 @@ import com.ironman.config.ShopTime;
 import com.ironman.dto.order.GiveStopsRequest;
 import com.ironman.dto.order.PlanResponse;
 import com.ironman.model.LaundryOrder;
+import com.ironman.model.MessageKind;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.Stop;
 import com.ironman.model.StopKind;
@@ -36,7 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class StopService {
   /** From this time on a delivery man looks at the list of the next day, and every change is one message. */
-  private static final LocalTime LIST_IS_OUT = LocalTime.of(18, 0);
+  static final LocalTime LIST_IS_OUT = LocalTime.of(18, 0);
   private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH);
 
   private final PrincipalService principalService;
@@ -108,6 +109,9 @@ public class StopService {
     }
     tell(man, News.YOURS, given, null);
     losers.forEach((id, before) -> tell(before, News.NOT_YOURS, lost.get(id), null));
+    // About the way back they hear the evening before, from DeliveryNews
+    given.stream().filter(stop -> stop.getKind() == StopKind.pickup).forEach(stop -> notificationService.notifyUser(stop.getOrder().getCustomer(),
+        MessageKind.pickup_planned, stop.getOrder(), null, "We collect your clothes: " + stop.getOrder().getOrderNumber(), visitText(stop) + "."));
   }
 
   // ── Used by the booking ──────────────────────────────────────────────────────
@@ -159,6 +163,11 @@ public class StopService {
     return visit.getDay().format(DAY) + ", " + visit.getWindow().getStartsAt() + "-" + visit.getWindow().getEndsAt();
   }
 
+  /** The same with the name of the delivery man, if somebody has the visit. */
+  static String visitText(Stop visit) {
+    return timeOf(visit) + (visit.getDeliveryMan() == null ? "" : ", " + visit.getDeliveryMan().getFullName());
+  }
+
   @RequiredArgsConstructor
   private enum News {
     YOURS("New visit for you", " new visits for you"),
@@ -180,15 +189,18 @@ public class StopService {
         .map(visit -> (visit.getKind() == StopKind.pickup ? "Pickup " : "Delivery ") + visit.getOrder().getOrderNumber()
             + ", " + (oldTime == null ? timeOf(visit) : oldTime) + ", " + visit.getArea().getName())
         .collect(Collectors.joining("\n"));
-    notificationService.notifyUser(man, seen.size() == 1 ? news.one : seen.size() + news.many, body, "stop",
-        seen.get(0).getOrder().getId());
+    notificationService.notifyUser(man, MessageKind.visits, seen.get(0).getOrder(), null, seen.size() == 1 ? news.one : seen.size() + news.many, body);
   }
 
   private static boolean isSame(User one, User other) {
     return one != null && other != null && one.getId().equals(other.getId());
   }
 
-  private static boolean isListOut(LocalDate day) {
-    return !Instant.now().isBefore(ShopTime.at(day.minusDays(1), LIST_IS_OUT));
+  static boolean isListOut(LocalDate day) {
+    return !Instant.now().isBefore(listIsOutAt(day));
+  }
+
+  static Instant listIsOutAt(LocalDate day) {
+    return ShopTime.at(day.minusDays(1), LIST_IS_OUT);
   }
 }

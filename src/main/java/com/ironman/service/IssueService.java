@@ -7,6 +7,7 @@ import com.ironman.dto.order.IssueResponse;
 import com.ironman.dto.order.ResolveIssueRequest;
 import com.ironman.model.IssueStatus;
 import com.ironman.model.LaundryOrder;
+import com.ironman.model.MessageKind;
 import com.ironman.model.OrderIssue;
 import com.ironman.model.User;
 import com.ironman.repository.OrderIssueRepository;
@@ -44,10 +45,9 @@ public class IssueService {
     }
     issue = issueRepository.save(issue);
 
-    notificationService.notifyAdmins(
+    notificationService.notifyAdmins(MessageKind.complaint, order, issue.getId(),
         "Issue reported — " + order.getOrderNumber(),
-        customer.getFullName() + " filed a " + request.type().name() + " complaint.",
-        "issue_created", order.getId());
+        customer.getFullName() + " filed a " + request.type().name() + " complaint.");
     return IssueResponse.from(issue);
   }
 
@@ -94,10 +94,9 @@ public class IssueService {
       case resolved -> "has been resolved";
       case rejected -> "was reviewed and not accepted";
     };
-    notificationService.notifyUser(issue.getReportedBy(),
+    notificationService.notifyUser(issue.getReportedBy(), MessageKind.complaint, issue.getOrder(), null,
         "Complaint update — " + issue.getOrder().getOrderNumber(),
-        "Your complaint " + label + ".",
-        "issue_updated", issue.getOrder().getId());
+        "Your complaint " + label + ".");
 
     return IssueResponse.from(issue);
   }

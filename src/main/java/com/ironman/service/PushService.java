@@ -1,12 +1,14 @@
 package com.ironman.service;
 
-import com.ironman.model.User;
 import java.util.UUID;
 
 /**
- * Outbound push notification transport. Concrete provider (FCM, web-push…)
- * should implement this. {@link NoOpPushService} is the default no-op.
+ * Sends a message to the app. The class of the real sender (part 2) replaces {@link NoOpPushService}.
  */
 public interface PushService {
-  void send(User user, String title, String body, String type, UUID referenceId);
+  /** Whether a message would arrive. */
+  boolean works();
+
+  /** @param order what it is about, or nothing */
+  void send(UUID person, String title, String body, UUID order);
 }

@@ -10,6 +10,7 @@ import com.ironman.dto.shop.StepRequest;
 import com.ironman.model.Handover;
 import com.ironman.model.HandoverDirection;
 import com.ironman.model.LaundryOrder;
+import com.ironman.model.MessageKind;
 import com.ironman.model.OrderPart;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.PartStep;
@@ -66,8 +67,8 @@ public class ShopFloorService {
     handover.setBagCount(order.getBagCount());
     handoverRepository.save(handover);
     orderSteps.to(order, OrderStatus.in_shop, me, handover.getHandedAt(), null);
-    notificationService.notifyUser(pickup.getDeliveryMan(), "Bag " + order.getBagNumber() + " received",
-        me.getFullName() + " has it now. Order " + order.getOrderNumber() + ".", "bag", order.getId());
+    notificationService.notifyUser(pickup.getDeliveryMan(), MessageKind.bag, order, pickup.getId(), "Bag " + order.getBagNumber() + " received",
+        me.getFullName() + " has it now. Order " + order.getOrderNumber() + ".");
     return BagResponse.from(order);
   }
 
@@ -123,8 +124,8 @@ public class ShopFloorService {
       User before = part.getIroner();
       part.setIroner(ironer(request.ironerId()));
       tellIroner(part);
-      notificationService.notifyUser(before, "Not yours any more: " + part.getOrder().getOrderNumber(),
-          part.getIroner().getFullName() + " irons it now.", "ironing", part.getOrder().getId());
+      notificationService.notifyUser(before, MessageKind.ironing, part.getOrder(), null, "Not yours any more: " + part.getOrder().getOrderNumber(),
+          part.getIroner().getFullName() + " irons it now.");
     }
     return ShopOrderResponse.from(part.getOrder());
   }
@@ -167,8 +168,8 @@ public class ShopFloorService {
 
   private void tellIroner(OrderPart part) {
     int pieces = part.piecesHere().size();
-    notificationService.notifyUser(part.getIroner(), "New work: " + part.getOrder().getOrderNumber(),
-        pieces + (pieces == 1 ? " piece" : " pieces") + " to iron.", "ironing", part.getOrder().getId());
+    notificationService.notifyUser(part.getIroner(), MessageKind.ironing, part.getOrder(), null, "New work: " + part.getOrder().getOrderNumber(),
+        pieces + (pieces == 1 ? " piece" : " pieces") + " to iron.");
   }
 
   private User ironer(UUID id) {
