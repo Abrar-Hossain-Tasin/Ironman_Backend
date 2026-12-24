@@ -44,6 +44,12 @@ public interface LaundryOrderRepository
       and (p.mark in ?1 or p.laterAgreedAt is not null and (p.mark is null or p.mark = com.ironman.model.PieceMark.refused))""")
   List<LaundryOrder> findWithSinglePieces(Collection<PieceMark> aside);
 
+  /** The numbers of the orders with this service that still have to be finished, the earliest day first. */
+  @Query("""
+      select o.orderNumber from LaundryOrder o where o.status in ?2 and exists (select 1 from OrderItem i where i.order = o and i.serviceCategory.id = ?1)
+      order by o.promisedDay, o.orderNumber""")
+  List<String> findNotReadyWith(UUID service, Collection<OrderStatus> statuses);
+
   @Query("select p.order.id from OrderPart p where p.id = ?1")
   Optional<UUID> findIdOfPart(UUID part);
 

@@ -23,5 +23,6 @@ public enum OrderStatus {
 
   public static final Set<OrderStatus> BEFORE_PICKUP = EnumSet.of(booked, pickup_planned, on_the_way_to_pickup);
   public static final Set<OrderStatus> IN_THE_SHOP = EnumSet.range(in_shop, ready);
+  public static final Set<OrderStatus> NOT_READY = EnumSet.range(booked, final_check);
   public static final Set<OrderStatus> OVER = EnumSet.of(delivered, closed, cancelled);
 }

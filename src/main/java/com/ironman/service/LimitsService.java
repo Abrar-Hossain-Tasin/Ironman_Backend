@@ -8,14 +8,17 @@ import com.ironman.dto.pricing.DayLimitRequest;
 import com.ironman.dto.pricing.LimitsResponse;
 import com.ironman.dto.pricing.UsualLimitRequest;
 import com.ironman.model.MessageKind;
+import com.ironman.model.OrderStatus;
 import com.ironman.model.ServiceCategory;
 import com.ironman.model.ShopDay;
+import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.ServiceCategoryRepository;
 import com.ironman.repository.ShopDayRepository;
 import com.ironman.repository.ShopDayRepository.PiecesOfADay;
 import com.ironman.repository.StopRepository;
 import java.time.LocalDate;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -36,6 +39,7 @@ public class LimitsService {
 
   private final ShopDayRepository dayRepository;
   private final StopRepository stopRepository;
+  private final LaundryOrderRepository orderRepository;
   private final ServiceCategoryRepository serviceRepository;
   private final SettingsService settingsService;
   private final HistoryService historyService;
@@ -75,6 +79,7 @@ public class LimitsService {
     ShopDay shopDay = dayRepository.findForUpdate(day).orElseThrow(() -> new NotFoundException("Day not found"));
     String note = request.open() || request.note() == null || request.note().isBlank() ? null : request.note().trim();
     boolean closes = shopDay.isOpen() && !request.open();
+    boolean less = request.open() && request.limit() < shopDay.getPieceLimit();
     historyService.changedIfOther("day", day, "piece_limit", shopDay.getPieceLimit(), request.limit(), request.reason());
     historyService.changedIfOther("day", day, "open", shopDay.isOpen(), request.open(), request.reason());
     shopDay.setPieceLimit(request.limit());
@@ -86,14 +91,25 @@ public class LimitsService {
       notificationService.notifyAdmins(MessageKind.visits, null, null, ShopTime.text(day) + " is closed now",
           visits + (visits == 1 ? " visit is" : " visits are") + " planned on this day. Please move " + (visits == 1 ? "it" : "them") + " on the page Plan visits. Reason: " + request.reason().trim());
     }
+    long promised = dayRepository.findBookedPieces(day, day).stream().mapToLong(PiecesOfADay::getPieces).sum();
+    if (less && promised > request.limit()) {
+      notificationService.notifyAdmins(MessageKind.visits, null, null, (promised - request.limit()) + " too many on " + ShopTime.text(day),
+          promised + " pieces are promised, and the shop can finish " + request.limit() + ". Please ask customers whether their clothes can come later. Reason: " + request.reason().trim());
+    }
     return limits();
   }
 
-  /** Only for new bookings. */
+  /** Only for new bookings. If it takes longer now, the office hears which orders were promised with the shorter time. */
   @Transactional
   public LimitsResponse changeService(UUID id, int days, String reason) {
     ServiceCategory service = serviceRepository.findById(id).orElseThrow(() -> new NotFoundException("Service not found"));
     historyService.changedIfOther("service", id, "service_days", service.getServiceDays(), days, reason);
+    var waiting = days > service.getServiceDays() ? orderRepository.findNotReadyWith(id, OrderStatus.NOT_READY) : List.<String>of();
+    if (!waiting.isEmpty()) {
+      notificationService.notifyAdmins(MessageKind.visits, null, null, service.getName() + " needs " + days + " days now",
+          "These orders with it are not ready yet and keep their day. Please look whether they can: " + String.join(", ", waiting.stream().limit(20).toList())
+              + (waiting.size() > 20 ? " and " + (waiting.size() - 20) + " more" : "") + ". Reason: " + reason.trim());
+    }
     service.setServiceDays(days);
     serviceRepository.flush();
     return limits();
@@ -114,5 +130,4 @@ public class LimitsService {
     }
     return limits();
   }
-
 }

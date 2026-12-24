@@ -42,6 +42,8 @@ class SettingsTest extends ApiTest {
     assertThat(limits.text("$.changes[0].about")).isEqualTo(day);
     assertThat(limits.text("$.changes[0].oldValue") + limits.text("$.changes[0].newValue") + limits.text("$.changes[0].by")).isEqualTo("54" + shop.shiftLead().name());
 
+    assertThat(shop.operations().api().get("/notifications").ok().text()).contains("1 too many on", "5 pieces are promised, and the shop can finish 4");
+
     // A holiday. The office hears that visits are planned
     ripon.put("/shop/limits/days/" + day, "open", false, "limit", 4, "note", "Eid", "reason", "Holiday").ok();
     var slot = visitor().get("/services/slots?days=1&from=" + day).ok();
@@ -66,7 +68,10 @@ class SettingsTest extends ApiTest {
     assertThat(shop.tryToBook(imran, null, visits, suit).refused(400).text("$.detail")).contains("needs 5 days");
     var limits = ripon.put("/shop/limits/services/" + dryClean, "days", 3, "reason", "It is back").ok();
     assertThat(limits.text("$.changes[0].about")).isEqualTo("Dry Clean");
-    shop.tryToBook(imran, null, visits, suit).ok();
+    String promised = shop.tryToBook(imran, null, visits, suit).ok().text("$.orderNumber");
+    ripon.put("/shop/limits/services/" + dryClean, "days", 4, "reason", "Broken again").ok();
+    assertThat(shop.operations().api().get("/notifications").ok().text()).contains("Dry Clean needs 4 days now", promised);
+    ripon.put("/shop/limits/services/" + dryClean, "days", 3, "reason", "As before").ok();
 
     // Closed on the weekday of the day after tomorrow in three weeks, and 100 pieces on a usual day
     LocalDate free = LocalDate.parse(Shop.day(28));
