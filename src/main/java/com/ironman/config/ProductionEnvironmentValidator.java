@@ -56,6 +56,14 @@ public final class ProductionEnvironmentValidator {
     if (isPlaceholder(password)) {
       errors.add("SPRING_DATASOURCE_PASSWORD or SUPABASE_DB_PASSWORD must be set.");
     }
+
+    String owner = property(environment, "spring.flyway.user");
+    if (isPlaceholder(owner) || owner.equals(username)) {
+      errors.add("SPRING_FLYWAY_USER must be the owner of the tables, and not the login of the backend.");
+    }
+    if (isPlaceholder(property(environment, "spring.flyway.password"))) {
+      errors.add("SPRING_FLYWAY_PASSWORD must be set.");
+    }
   }
 
   private static void requireAllowedOrigins(Environment environment, List<String> errors) {

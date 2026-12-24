@@ -22,6 +22,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -131,6 +133,12 @@ public class LocationService {
         });
 
         return emitter;
+    }
+
+    /** When the backend stops. Otherwise every page that shows a delivery man would hold it up for 30 seconds. */
+    @EventListener(ContextClosedEvent.class)
+    public void endStreams() {
+        subscribers.values().forEach(list -> list.forEach(SseEmitter::complete));
     }
 
     private LaundryOrder scopedOrder(UUID orderId) {

@@ -8,9 +8,6 @@ import com.ironman.support.Outbox;
 import com.ironman.support.Person;
 import com.ironman.support.Shop;
 import com.ironman.support.TestDatabase;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,10 +43,13 @@ public abstract class ApiTest {
   protected Outbox outbox;
 
   @DynamicPropertySource
-  static void settings(DynamicPropertyRegistry settings) throws IOException {
+  static void settings(DynamicPropertyRegistry settings) {
     String database = TestDatabase.empty();
-    TestDatabase.execute(database, Files.readString(Path.of("src/main/resources/db/migration/V1__today.sql")));
-    settings.add("spring.datasource.url", () -> database + "&currentSchema=app");
+    settings.add("spring.datasource.url", () -> database);
+    settings.add("spring.datasource.username", () -> TestDatabase.BACKEND);
+    settings.add("spring.datasource.password", () -> TestDatabase.PASSWORD);
+    settings.add("spring.flyway.user", () -> TestDatabase.OWNER);
+    settings.add("spring.flyway.password", () -> TestDatabase.PASSWORD);
     settings.add("app.payments.webhooks.providers.bkash.secret", () -> "test-only-bkash-secret");
   }
 

@@ -1,15 +1,22 @@
 package com.ironman.config;
 
+import jakarta.persistence.PersistenceException;
 import java.net.URI;
+import org.postgresql.util.PSQLException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+  /** PostgreSQL's error numbers for unique, foreign key, not null and check begin like this. */
+  private static final String BROKEN_RULE = "23";
+
   @ExceptionHandler(NotFoundException.class)
   ProblemDetail notFound(NotFoundException ex) {
     return problem(HttpStatus.NOT_FOUND, "Resource not found", ex.getMessage());
@@ -37,6 +44,21 @@ public class GlobalExceptionHandler {
   @ExceptionHandler(AccessDeniedException.class)
   ProblemDetail accessDenied(AccessDeniedException ex) {
     return problem(HttpStatus.FORBIDDEN, "Access denied", ex.getMessage());
+  }
+
+  /** The database refused, because a rule was broken. All other database errors stay server errors. */
+  @ExceptionHandler({DataAccessException.class, PersistenceException.class, TransactionException.class})
+  ProblemDetail databaseRule(RuntimeException ex) {
+    for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+      if (cause instanceof PSQLException refused && refused.getServerErrorMessage() != null
+          && refused.getSQLState().startsWith(BROKEN_RULE)) {
+        var problem = problem(HttpStatus.CONFLICT, "Not possible",
+            "This is not possible, or somebody else was faster. Load the page again and check.");
+        problem.setProperty("rule", refused.getServerErrorMessage().getConstraint());
+        return problem;
+      }
+    }
+    throw ex;
   }
 
   private ProblemDetail problem(HttpStatus status, String title, String detail) {

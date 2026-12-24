@@ -11,6 +11,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
+import org.springframework.boot.SpringApplication;
 
 /**
  * An empty database for one test run, on this computer only.
@@ -21,27 +22,44 @@ import java.util.stream.Stream;
  * tests can never reach the real database.
  */
 public final class TestDatabase {
+  /** The two logins of database-setup.sql. The owner is no superuser, as on Supabase. */
+  public static final String OWNER = "ironman_owner";
+  public static final String BACKEND = "ironman_backend";
+  public static final String PASSWORD = "test-only-password";
   private static final String NAME = "ironman_test";
   private static String server;
 
   private TestDatabase() {}
 
-  /** Makes the database new and empty and gives its address. */
+  /** Makes the database new and empty, with its logins but without tables, and gives its address. */
   public static synchronized String empty() {
     if (server == null) {
       String given = System.getenv("TEST_DATABASE_URL");
       server = given == null || given.isBlank() ? startOwnServer() : onlyThisComputer(given);
     }
-    execute(server, "drop database if exists " + NAME + " with (force)");
-    execute(server, "create database " + NAME);
-    return server.replaceFirst("(//[^/]+/)[^?]*", "$1" + NAME);
+    execute("drop database if exists " + NAME + " with (force)");
+    execute("do $$ begin if not exists (select 1 from pg_roles where rolname = '" + OWNER + "') then create role "
+        + OWNER + " login createrole; end if; end $$");
+    execute("alter role " + OWNER + " password '" + PASSWORD + "'");
+    execute(setup().replace("replace-me", PASSWORD));
+    execute("create database " + NAME + " owner " + OWNER);
+    return server.replaceFirst("(//[^/]+/).*", "$1" + NAME);
   }
 
-  public static void execute(String url, String sql) {
-    try (Connection connection = DriverManager.getConnection(url); var statement = connection.createStatement()) {
+  /** As the administrator of the test server. */
+  private static void execute(String sql) {
+    try (Connection connection = DriverManager.getConnection(server); var statement = connection.createStatement()) {
       statement.execute(sql);
     } catch (SQLException ex) {
       throw new IllegalStateException("The test database refused: " + ex.getMessage(), ex);
+    }
+  }
+
+  private static String setup() {
+    try {
+      return Files.readString(Path.of("database-setup.sql"));
+    } catch (IOException ex) {
+      throw new IllegalStateException(ex);
     }
   }
 
@@ -69,7 +87,8 @@ public final class TestDatabase {
       String options = "-p " + port + " -c listen_addresses=127.0.0.1 -c fsync=off -c synchronous_commit=off"
           + (windows() ? "" : " -k " + home);
       run(programs, "pg_ctl", "-D", home.toString(), "-l", home + ".log", "-o", options, "-w", "start");
-      Runtime.getRuntime().addShutdownHook(new Thread(() -> stop(programs, home)));
+      // After the backend has stopped. Otherwise it would wait 30 seconds for a database that is gone.
+      SpringApplication.getShutdownHandlers().add(() -> stop(programs, home));
       return "jdbc:postgresql://127.0.0.1:" + port + "/postgres?user=postgres";
     } catch (IOException ex) {
       throw new IllegalStateException("The test database did not start", ex);
