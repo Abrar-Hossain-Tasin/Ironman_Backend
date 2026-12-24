@@ -51,6 +51,7 @@ class RightsTest extends ApiTest {
         POST /auth/reset-password
         GET /services/categories
         GET /services/clothing-types
+        GET /services/areas
         GET /services/pricing
         GET /services/pricing/{categoryId}/{clothingTypeId}
         GET /services/slots
@@ -153,7 +154,7 @@ class RightsTest extends ApiTest {
     TABLE.put(Set.of(accounts_admin, owner), """
         POST /admin/pricing
         GET /admin/pricing/history
-        DELETE /admin/pricing/{id}
+        PUT /admin/pricing/{id}/end
         GET /payments
         GET /payments/reconciliation
         GET /payments/audit

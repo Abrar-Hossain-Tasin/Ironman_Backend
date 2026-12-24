@@ -9,7 +9,7 @@ import java.util.UUID;
 
 /** The people of the shop and the steps of an order. When the steps change, only this class has to follow. */
 public record Shop(Person owner, Person operations, Person accounts, Person delivery, Person otherDelivery, Person shiftLead,
-                   Person stainExpert, Person ironer) {
+                   Person stainExpert, Person ironer, UUID area) {
 
   public static String day(int fromToday) {
     return LocalDate.now().plusDays(fromToday).toString();
@@ -33,7 +33,7 @@ public record Shop(Person owner, Person operations, Person accounts, Person deli
   }
 
   public UUID address(Person customer) {
-    return customer.api().post("/users/me/addresses", "label", "Home", "addressLine1", "House 7, Road 3", "area", "Test area",
+    return customer.api().post("/users/me/addresses", "label", "Home", "addressLine1", "House 7, Road 3", "areaId", area,
         "city", "Dhaka", "defaultAddress", true).ok().id();
   }
 
@@ -45,7 +45,7 @@ public record Shop(Person owner, Person operations, Person accounts, Person deli
     synchronized (Shop.class) {
       return customer.api().post("/orders", "pickupAddressId", address, "deliveryAddressId", address,
           "preferredPickupDate", day(1), "preferredPickupTimeSlot", "10:00-12:00",
-          "preferredDeliveryDate", day(3), "preferredDeliveryTimeSlot", "14:00-18:00",
+          "preferredDeliveryDate", day(3), "preferredDeliveryTimeSlot", "14:00-16:00",
           "paymentMethod", "cod", "couponCode", coupon, "items", Arrays.asList(items));
     }
   }

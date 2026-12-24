@@ -375,9 +375,9 @@ class SignInTest extends ApiTest {
   void addressesBelongToOnePerson() {
     var customer = customer();
     var home = shop().address(customer);
-    var office = customer.api().post("/users/me/addresses", "label", "Office", "addressLine1", "Floor 4", "area", "Test area",
+    var office = customer.api().post("/users/me/addresses", "label", "Office", "addressLine1", "Floor 4", "areaId", shop().area(),
         "city", "Dhaka", "defaultAddress", false).ok().id();
-    customer.api().put("/users/me/addresses/" + office, "label", "Office", "addressLine1", "Floor 5", "area", "Test area",
+    customer.api().put("/users/me/addresses/" + office, "label", "Office", "addressLine1", "Floor 5", "areaId", shop().area(),
         "city", "Dhaka", "defaultAddress", true).ok();
     assertThat(customer.api().get("/users/me/addresses").ok().<List<String>>read("$[?(@.defaultAddress==true)].addressLine1"))
         .containsExactly("Floor 5");

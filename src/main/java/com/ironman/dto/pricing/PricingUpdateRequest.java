@@ -1,14 +1,16 @@
 package com.ironman.dto.pricing;
 
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.UUID;
 
+/** A new price counts from now on. Orders that were booked before keep theirs. */
 public record PricingUpdateRequest(
     @NotNull UUID serviceCategoryId,
     @NotNull UUID clothingTypeId,
-    @NotNull @Positive BigDecimal price,
-    LocalDate effectiveFrom
+    @NotNull @Positive @Digits(integer = 6, fraction = 2) BigDecimal price,
+    @NotBlank String reason
 ) {}

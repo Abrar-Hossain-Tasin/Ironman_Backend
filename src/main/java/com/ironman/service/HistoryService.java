@@ -30,18 +30,22 @@ public class HistoryService {
    * ever, but a customer's data can be deleted.
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public void accountChanged(UUID account, String what, Object oldValue, Object newValue, String reason) {
+  public void changed(String subject, Object id, String what, Object oldValue, Object newValue, String reason) {
     User actor = principalService.currentUser();
     var entry = new ChangeLogEntry();
     entry.setChangedBy(actor.getId());
     entry.setActorRole(actor.getRole());
-    entry.setSubject("account");
-    entry.setSubjectId(account.toString());
+    entry.setSubject(subject);
+    entry.setSubjectId(id.toString());
     entry.setWhat(what);
     entry.setOldValue(oldValue == null ? null : oldValue.toString());
     entry.setNewValue(newValue == null ? null : newValue.toString());
     entry.setReason(reason);
     changes.save(entry);
+  }
+
+  public void accountChanged(UUID account, String what, Object oldValue, Object newValue, String reason) {
+    changed("account", account, what, oldValue, newValue, reason);
   }
 
   /** The newest first, with the names of today. */

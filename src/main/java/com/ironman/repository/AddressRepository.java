@@ -10,4 +10,6 @@ public interface AddressRepository extends JpaRepository<Address, UUID> {
   List<Address> findByUserIdOrderByDefaultAddressDescCreatedAtDesc(UUID userId);
 
   Optional<Address> findByIdAndUserId(UUID id, UUID userId);
+
+  Optional<Address> findByUserIdAndDefaultAddressTrue(UUID userId);
 }

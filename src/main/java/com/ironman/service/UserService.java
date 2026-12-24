@@ -10,6 +10,7 @@ import com.ironman.dto.user.UpdateProfileRequest;
 import com.ironman.dto.user.UserSummary;
 import com.ironman.model.Address;
 import com.ironman.model.AuthCodePurpose;
+import com.ironman.model.ContactWay;
 import com.ironman.model.User;
 import com.ironman.repository.AddressRepository;
 import com.ironman.repository.UserRepository;
@@ -33,6 +34,7 @@ public class UserService {
   private final AuthService authService;
   private final AuthCodeService authCodeService;
   private final SessionService sessionService;
+  private final SettingsService settingsService;
   private final TransactionTemplate transaction;
 
   public UserSummary me() {
@@ -83,6 +85,7 @@ public class UserService {
     return user;
   }
 
+  @Transactional(readOnly = true)
   public List<AddressResponse> myAddresses() {
     return addressRepository.findByUserIdOrderByDefaultAddressDescCreatedAtDesc(principalService.currentUser().getId())
         .stream()
@@ -92,15 +95,9 @@ public class UserService {
 
   @Transactional
   public AddressResponse addAddress(AddressRequest request) {
-    User user = principalService.currentUser();
     var address = new Address();
-    apply(address, request);
-    address.setUser(user);
-    address = addressRepository.save(address);
-    if (request.defaultAddress()) {
-      setOnlyDefault(user.getId(), address.getId());
-    }
-    return AddressResponse.from(address);
+    address.setUser(principalService.currentUser());
+    return save(address, request);
   }
 
   @Transactional
@@ -108,12 +105,7 @@ public class UserService {
     User user = principalService.currentUser();
     Address address = addressRepository.findByIdAndUserId(id, user.getId())
         .orElseThrow(() -> new NotFoundException("Address not found"));
-    apply(address, request);
-    address = addressRepository.save(address);
-    if (request.defaultAddress()) {
-      setOnlyDefault(user.getId(), address.getId());
-    }
-    return AddressResponse.from(address);
+    return save(address, request);
   }
 
   @Transactional
@@ -154,22 +146,27 @@ public class UserService {
     return sessionService.endOthers(principalService.currentUser().getId(), principalService.currentSessionId(), "signed_out");
   }
 
-  private void apply(Address address, AddressRequest request) {
+  private AddressResponse save(Address address, AddressRequest request) {
+    if (request.defaultAddress()) {
+      // The database allows one for each person, so the old one goes first
+      addressRepository.findByUserIdAndDefaultAddressTrue(address.getUser().getId())
+          .filter(other -> !other.getId().equals(address.getId()))
+          .ifPresent(other -> {
+            other.setDefaultAddress(false);
+            addressRepository.saveAndFlush(other);
+          });
+    }
     address.setLabel(request.label());
     address.setAddressLine1(request.addressLine1());
     address.setAddressLine2(request.addressLine2());
-    address.setArea(request.area());
+    address.setArea(settingsService.servedArea(request.areaId()));
     address.setCity(request.city());
     address.setPostalCode(request.postalCode());
     address.setLatitude(request.latitude());
     address.setLongitude(request.longitude());
+    address.setContactWay(request.contactWay() == null ? ContactWay.message : request.contactWay());
+    address.setPeople(request.people() == null ? List.of() : request.people().stream().map(String::trim).toList());
     address.setDefaultAddress(request.defaultAddress());
-  }
-
-  private void setOnlyDefault(UUID userId, UUID selectedId) {
-    addressRepository.findByUserIdOrderByDefaultAddressDescCreatedAtDesc(userId).forEach(address -> {
-      address.setDefaultAddress(address.getId().equals(selectedId));
-      addressRepository.save(address);
-    });
+    return AddressResponse.from(addressRepository.save(address));
   }
 }

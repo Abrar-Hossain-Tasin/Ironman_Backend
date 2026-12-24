@@ -81,7 +81,7 @@ public record AssignmentResponse(
     return java.util.stream.Stream.of(
             address.getAddressLine1(),
             address.getAddressLine2(),
-            address.getArea(),
+            address.getArea().getName(),
             address.getCity(),
             address.getPostalCode()
         )

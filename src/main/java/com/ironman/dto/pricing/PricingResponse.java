@@ -2,7 +2,7 @@ package com.ironman.dto.pricing;
 
 import com.ironman.model.ServicePricing;
 import java.math.BigDecimal;
-import java.time.LocalDate;
+import java.time.Instant;
 import java.util.UUID;
 
 public record PricingResponse(
@@ -13,7 +13,7 @@ public record PricingResponse(
     String clothingTypeName,
     BigDecimal price,
     String currency,
-    LocalDate effectiveFrom
+    Instant effectiveFrom
 ) {
   public static PricingResponse from(ServicePricing pricing) {
     return new PricingResponse(

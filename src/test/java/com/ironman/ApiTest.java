@@ -101,6 +101,14 @@ public abstract class ApiTest {
     return new Person(user.getId(), user.getFullName(), user.getEmail(), user.getPhone(), signedIn(user.getEmail(), PASSWORD));
   }
 
+  /** A part of the town. The names are decided before the opening, so there are none in the files of the database. */
+  protected UUID area(Person usualDeliveryMan, boolean served) {
+    String name = "Area " + COUNT.incrementAndGet();
+    return db.queryForObject("""
+        insert into areas (name, name_bn, usual_delivery_man_id, is_active) values (?, ?, ?, ?) returning id""",
+        UUID.class, name, name, usualDeliveryMan == null ? null : usualDeliveryMan.id(), served);
+  }
+
   /** One more phone of somebody who has an account. */
   protected Api signedIn(String login, String password) {
     var api = visitor();
@@ -115,7 +123,9 @@ public abstract class ApiTest {
         shopPort = port;
         shop = new Shop(staff(UserRole.owner), staff(UserRole.operations_admin), staff(UserRole.accounts_admin),
             staff(UserRole.delivery_man), staff(UserRole.delivery_man), staff(UserRole.shift_lead),
-            staff(UserRole.stain_expert), staff(UserRole.ironer));
+            staff(UserRole.stain_expert), staff(UserRole.ironer), null);
+        shop = new Shop(shop.owner(), shop.operations(), shop.accounts(), shop.delivery(), shop.otherDelivery(), shop.shiftLead(),
+            shop.stainExpert(), shop.ironer(), area(shop.delivery(), true));
       }
       return shop;
     }

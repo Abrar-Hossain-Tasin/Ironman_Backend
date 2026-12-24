@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ironman.model.UserRole;
+import com.ironman.support.Api;
+import com.ironman.support.Api.Answer;
 import com.ironman.support.Shop;
 import java.util.List;
 import java.util.UUID;
@@ -12,20 +14,62 @@ import org.junit.jupiter.api.Test;
 class OfficeTest extends ApiTest {
 
   @Test
-  void aNewPriceCountsFromNowOnAndZeroIsNoPrice() {
+  void aNewPriceNeedsAReasonAndCountsFromNowOn() {
     var shop = shop();
     var admin = shop.accounts().api();
+    var customer = customer();
     UUID jacket = shop.clothing("Jacket");
     UUID steam = shop.service("Steam");
-    for (Object wrong : new Object[] {0, -5, null}) {
-      admin.post("/admin/pricing", "serviceCategoryId", steam, "clothingTypeId", jacket, "price", wrong).refused(400);
+    UUID before = shop.book(customer, shop.item(2, "Jacket", "Steam"));
+    var total = shop.seenBy(customer, before).money("$.totalAmount");
+
+    for (Object wrong : new Object[] {0, -5, null, "9.999"}) {
+      setPrice(admin, steam, jacket, wrong, "Reason").refused(400);
     }
-    UUID price = admin.post("/admin/pricing", "serviceCategoryId", steam, "clothingTypeId", jacket, "price", 95).ok().id();
+    setPrice(admin, steam, jacket, 95, null).refused(400);
+    setPrice(admin, steam, jacket, 95, " ").refused(400);
+    String price = setPrice(admin, steam, jacket, 95, "The new steam machine").ok().text("$.id");
+    setPrice(admin, steam, jacket, 95, "Again").refused(400); // it is the price already
+
     assertThat(visitor().get("/services/pricing/" + steam + "/" + jacket).ok().money("$.price")).isEqualByComparingTo("95");
-    assertThat(admin.get("/admin/pricing/history").ok().text()).contains(price.toString());
-    admin.delete("/admin/pricing/" + price).ok();
+    assertThat(shop.seenBy(customer, before).money("$.totalAmount")).isEqualByComparingTo(total);
+    var history = admin.get("/admin/pricing/history").ok();
+    String now = "$[?(@.id=='" + price + "')]";
+    assertThat(history.<List<String>>read(now + ".reason")).containsExactly("The new steam machine");
+    assertThat(history.<List<String>>read(now + ".setBy")).containsExactly(shop.accounts().name());
+    assertThat(history.<List<Object>>read(now + ".effectiveTo")).containsOnlyNulls();
+    assertThat(history.<List<Object>>read("$[?(@.clothingTypeName=='Jacket' && @.serviceCategoryName=='Steam')]")).hasSize(2);
+
+    admin.put("/admin/pricing/" + price + "/end").refused(400);
+    admin.put("/admin/pricing/" + price + "/end", "reason", "The machine is broken").ok();
+    admin.put("/admin/pricing/" + price + "/end", "reason", "Again").refused(400);
     visitor().get("/services/pricing/" + steam + "/" + jacket).refused(404);
-    shop.tryToBook(customer(), null, shop.item(1, "Jacket", "Steam")).refused(400);
+    shop.tryToBook(customer, null, shop.item(1, "Jacket", "Steam")).refused(400);
+    assertThat(db.queryForObject("select reason from change_log where subject_id = ? and what = 'price_steam'", String.class,
+        jacket.toString())).isEqualTo("The machine is broken");
+    setPrice(admin, steam, jacket, 90, "Repaired").ok();
+    assertThat(visitor().get("/services/pricing/" + steam + "/" + jacket).ok().money("$.price")).isEqualByComparingTo("90");
+  }
+
+  private static Answer setPrice(Api admin, UUID service, UUID clothing, Object price, String reason) {
+    return admin.post("/admin/pricing", "serviceCategoryId", service, "clothingTypeId", clothing, "price", price, "reason", reason);
+  }
+
+  @Test
+  void theShopComesOnlyToItsAreas() {
+    UUID notYet = area(null, false);
+    var customer = customer();
+    var areas = visitor().get("/services/areas").ok();
+    assertThat(areas.<List<String>>read("$[*].id")).contains(shop().area().toString()).doesNotContain(notYet.toString());
+    assertThat(areas.text()).doesNotContain(shop().delivery().id().toString()); // who comes is not for everybody
+    for (Object wrong : new Object[] {notYet, UUID.randomUUID(), null, "Dhaka"}) {
+      customer.api().post("/users/me/addresses", "label", "Home", "addressLine1", "House 7", "areaId", wrong, "city", "Dhaka",
+          "defaultAddress", true).refused(400);
+    }
+    var address = customer.api().post("/users/me/addresses", "label", "Home", "addressLine1", "House 7", "areaId", shop().area(),
+        "city", "Dhaka", "defaultAddress", true).ok();
+    assertThat(address.text("$.area")).startsWith("Area ");
+    assertThat(address.text("$.contactWay")).isEqualTo("message");
   }
 
   @Test

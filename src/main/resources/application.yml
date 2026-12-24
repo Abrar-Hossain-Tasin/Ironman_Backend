@@ -143,19 +143,6 @@ app:
           timestamp-header: X-Card-Timestamp
           event-id-header: X-Card-Event-Id
           idempotency-header: X-Card-Idempotency-Key
-  slots:
-    # Default capacity per slot. Override per-slot via SLOT_CAPACITY_DEFAULT or
-    # by extending this map. Slots list is the source of truth for the order
-    # wizard — adding a row here makes it pickable.
-    capacity-default: ${SLOT_CAPACITY_DEFAULT:20}
-    pickup:
-      - "10:00-12:00"
-      - "14:00-18:00"
-      - "18:00-20:00"
-    delivery:
-      - "10:00-12:00"
-      - "14:00-18:00"
-      - "18:00-20:00"
   sentry:
     enabled: ${SENTRY_ENABLED:false}
   branding:

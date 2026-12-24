@@ -5,8 +5,8 @@ import com.ironman.config.NotFoundException;
 import com.ironman.config.RecentCounts;
 import com.ironman.config.Right;
 import com.ironman.config.TooManyRequestsException;
-import com.ironman.dto.order.OrderItemResponse;
 import com.ironman.dto.order.OrderItemRequest;
+import com.ironman.dto.order.OrderItemResponse;
 import com.ironman.dto.order.OrderResponse;
 import com.ironman.dto.order.PlaceOrderRequest;
 import com.ironman.dto.order.PublicTrackingResponse;
@@ -144,7 +144,7 @@ public class OrderService {
       var category = serviceCategoryRepository.findById(requestItem.serviceCategoryId())
               .orElseThrow(() -> new NotFoundException("Service category not found"));
       var pricing = servicePricingRepository
-              .findByServiceCategoryIdAndClothingTypeIdAndCurrentTrue(
+              .findToday(
                       category.getId(), clothingType.getId())
               .orElseThrow(() -> new BadRequestException(
                       "Pricing is unavailable for " + category.getName()
@@ -217,7 +217,7 @@ public class OrderService {
       var category = serviceCategoryRepository.findById(requestItem.serviceCategoryId())
               .orElseThrow(() -> new NotFoundException("Service category not found"));
       var pricing = servicePricingRepository
-              .findByServiceCategoryIdAndClothingTypeIdAndCurrentTrue(
+              .findToday(
                       category.getId(), clothingType.getId())
               .orElseThrow(() -> new BadRequestException(
                       "Pricing is unavailable for " + category.getName()

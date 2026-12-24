@@ -14,8 +14,6 @@ import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.JdbcType;
-import org.hibernate.dialect.type.PostgreSQLEnumJdbcType;
 
 @Getter
 @Setter
@@ -34,8 +32,7 @@ public class Coupon {
   private String description;
 
   @Enumerated(EnumType.STRING)
-  @JdbcType(PostgreSQLEnumJdbcType.class)
-  @Column(name = "discount_type", nullable = false, columnDefinition = "discount_type")
+  @Column(name = "discount_type", nullable = false)
   private DiscountType discountType;
 
   @Column(name = "discount_value", nullable = false)
@@ -64,6 +61,9 @@ public class Coupon {
 
   @Column(name = "is_active", nullable = false)
   private boolean active = true;
+
+  @Column(name = "created_by")
+  private UUID createdBy;
 
   @Column(name = "created_at", nullable = false)
   private Instant createdAt = Instant.now();

@@ -25,6 +25,13 @@ public class ClothingType {
   @Column(nullable = false, unique = true)
   private String name;
 
+  @Column(name = "name_bn", nullable = false, unique = true)
+  private String nameBn;
+
+  /** Saree, silk, wool: photographed before any work. */
+  @Column(name = "always_photo", nullable = false)
+  private boolean alwaysPhoto;
+
   @Column(name = "icon_url")
   private String iconUrl;
 

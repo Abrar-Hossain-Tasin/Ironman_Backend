@@ -6,6 +6,7 @@ import java.util.UUID;
 public record ClothingTypeResponse(
     UUID id,
     String name,
+    String nameBn,
     String iconUrl,
     int displayOrder
 ) {
@@ -13,6 +14,7 @@ public record ClothingTypeResponse(
     return new ClothingTypeResponse(
         clothingType.getId(),
         clothingType.getName(),
+        clothingType.getNameBn(),
         clothingType.getIconUrl(),
         clothingType.getDisplayOrder()
     );

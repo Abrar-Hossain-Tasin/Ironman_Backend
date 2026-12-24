@@ -204,7 +204,8 @@ class OrderTest extends ApiTest {
     assertThat(quote.money("$.total")).isEqualByComparingTo(quote.money("$.lines[0].subtotal").add(quote.money("$.lines[1].subtotal")));
     assertThat(quote.money("$.lines[0].unitPrice")).isEqualByComparingTo("35");
     var slots = visitor().get("/services/slots?date=" + Shop.day(1)).ok();
-    assertThat(slots.<List<String>>read("$.pickup[*].slot")).contains("10:00-12:00", "18:00-20:00");
+    assertThat(slots.<List<String>>read("$.pickup[*].slot"))
+        .containsExactly("10:00-12:00", "14:00-16:00", "16:00-18:00", "18:00-20:00", "20:00-22:00");
     assertThat(visitor().get("/services/pricing").ok().<Integer>read("$.length()")).isGreaterThan(20);
   }
 }

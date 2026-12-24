@@ -2,6 +2,8 @@ package com.ironman.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -22,10 +24,35 @@ public class ServiceCategory {
   @GeneratedValue(strategy = GenerationType.UUID)
   private UUID id;
 
+  /** wash, dry_clean, iron, wash_iron or steam. */
+  @Column(nullable = false, unique = true)
+  private String code;
+
   @Column(nullable = false, unique = true)
   private String name;
 
+  @Column(name = "name_bn", nullable = false, unique = true)
+  private String nameBn;
+
   private String description;
+
+  @Column(name = "description_bn")
+  private String descriptionBn;
+
+  /** The steps in the shop follow from the next three. */
+  @Enumerated(EnumType.STRING)
+  @Column(nullable = false)
+  private PartKind part;
+
+  @Column(name = "needs_cleaning", nullable = false)
+  private boolean needsCleaning;
+
+  @Column(name = "needs_ironing", nullable = false)
+  private boolean needsIroning;
+
+  /** So many days after the pickup the clothes come back. */
+  @Column(name = "service_days", nullable = false)
+  private int serviceDays;
 
   @Column(name = "icon_url")
   private String iconUrl;

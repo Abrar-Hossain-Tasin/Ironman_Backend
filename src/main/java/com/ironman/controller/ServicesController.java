@@ -2,11 +2,13 @@ package com.ironman.controller;
 
 import com.ironman.config.Needs;
 import com.ironman.config.Right;
+import com.ironman.dto.pricing.AreaResponse;
 import com.ironman.dto.pricing.ClothingTypeResponse;
 import com.ironman.dto.pricing.PricingResponse;
 import com.ironman.dto.pricing.ServiceCategoryResponse;
 import com.ironman.dto.pricing.SlotAvailabilityResponse;
 import com.ironman.service.PricingService;
+import com.ironman.service.SettingsService;
 import com.ironman.service.SlotService;
 import java.time.LocalDate;
 import java.util.List;
@@ -26,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ServicesController {
   private final PricingService pricingService;
   private final SlotService slotService;
+  private final SettingsService settingsService;
 
   @GetMapping("/categories")
   public List<ServiceCategoryResponse> categories() {
@@ -47,10 +50,13 @@ public class ServicesController {
     return pricingService.currentPrice(categoryId, clothingTypeId);
   }
 
-  /**
-   * Pickup/delivery slot availability for a given day. Capacity is set in
-   * application.yml under {@code app.slots}.
-   */
+  /** Where the shop comes to. */
+  @GetMapping("/areas")
+  public List<AreaResponse> areas() {
+    return settingsService.areas();
+  }
+
+  /** The windows of a day and how much room they have. */
   @GetMapping("/slots")
   public SlotAvailabilityResponse slots(
       @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {

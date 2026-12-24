@@ -11,7 +11,6 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -42,21 +41,16 @@ public class ServicePricing {
   private String currency = "BDT";
 
   @Column(name = "effective_from", nullable = false)
-  private LocalDate effectiveFrom = LocalDate.now();
+  private Instant effectiveFrom = Instant.now();
 
+  /** Empty: this is the price of today. An ended price never changes again. */
   @Column(name = "effective_to")
-  private LocalDate effectiveTo;
+  private Instant effectiveTo;
 
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "set_by_admin_id")
   private User setByAdmin;
 
-  @Column(name = "is_current", nullable = false)
-  private boolean current = true;
-
-  @Column(name = "created_at", nullable = false)
-  private Instant createdAt = Instant.now();
-
-  @Column(name = "updated_at", nullable = false)
-  private Instant updatedAt = Instant.now();
+  @Column(nullable = false)
+  private String reason;
 }

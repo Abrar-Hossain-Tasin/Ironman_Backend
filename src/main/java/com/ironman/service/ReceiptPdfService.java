@@ -9,7 +9,6 @@ import com.ironman.model.OrderReceipt;
 import com.ironman.model.PaymentMethod;
 import com.ironman.model.PaymentStatus;
 import com.ironman.model.User;
-import com.lowagie.text.Chunk;
 import com.lowagie.text.Document;
 import com.lowagie.text.Element;
 import com.lowagie.text.Font;
@@ -367,7 +366,7 @@ public class ReceiptPdfService {
     if (address.getAddressLine2() != null && !address.getAddressLine2().isBlank()) {
       sb.append(", ").append(address.getAddressLine2());
     }
-    sb.append(", ").append(safe(address.getArea()));
+    sb.append(", ").append(safe(address.getArea().getName()));
     sb.append(", ").append(safe(address.getCity()));
     if (address.getPostalCode() != null && !address.getPostalCode().isBlank()) {
       sb.append(" — ").append(address.getPostalCode());
