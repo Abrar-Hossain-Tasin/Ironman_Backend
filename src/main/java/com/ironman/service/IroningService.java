@@ -11,10 +11,12 @@ import com.ironman.dto.shop.IroningRateResponse;
 import com.ironman.model.CheckResult;
 import com.ironman.model.ClothingType;
 import com.ironman.model.IroningRate;
+import com.ironman.model.PartStep;
 import com.ironman.model.PieceCheck;
 import com.ironman.model.User;
 import com.ironman.repository.ClothingTypeRepository;
 import com.ironman.repository.IroningRateRepository;
+import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.PieceCheckRepository;
 import com.ironman.repository.PieceCheckRepository.IronedOnADay;
 import java.math.BigDecimal;
@@ -23,6 +25,7 @@ import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -40,6 +43,7 @@ public class IroningService {
   private final PieceCheckRepository checkRepository;
   private final IroningRateRepository rateRepository;
   private final ClothingTypeRepository clothingTypeRepository;
+  private final LaundryOrderRepository orderRepository;
   private final ShopFloorService shopFloorService;
   private final HistoryService historyService;
 
@@ -55,7 +59,7 @@ public class IroningService {
   public IroningCountResponse mine(LocalDate from, LocalDate until) {
     User me = principalService.currentUser();
     return count(from, until, me.getId(), true).stream().findFirst()
-        .orElse(new IroningCountResponse(me.getId(), me.getFullName(), 0, 0, BigDecimal.ZERO, 0, List.of()));
+        .orElseGet(() -> new IroningCountResponse(me.getId(), me.getFullName(), 0, 0, BigDecimal.ZERO, 0, atThePacker().getOrDefault(me.getId(), 0L), List.of()));
   }
 
   private List<IroningCountResponse> count(LocalDate from, LocalDate until, UUID ironer, boolean withPay) {
@@ -64,22 +68,43 @@ public class IroningService {
     if (first.isAfter(last) || first.plusDays(MOST_DAYS).isBefore(last)) {
       throw new BadRequestException("Please choose at most " + MOST_DAYS + " days.");
     }
+    var atThePacker = atThePacker();
     return checkRepository.count(first, last, ironer).stream().collect(Collectors.groupingBy(IronedOnADay::getIroner, LinkedHashMap::new, Collectors.toList())).values().stream()
         .map(days -> new IroningCountResponse(days.get(0).getIroner(), days.get(0).getName(), days.stream().mapToLong(IronedOnADay::getCounted).sum(),
             days.stream().mapToLong(IronedOnADay::getSentBack).sum(),
             withPay ? days.stream().map(IronedOnADay::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add) : null,
-            days.stream().mapToLong(IronedOnADay::getWithoutRate).sum(),
+            days.stream().mapToLong(IronedOnADay::getWithoutRate).sum(), atThePacker.getOrDefault(days.get(0).getIroner(), 0L),
             days.stream().map(day -> new IroningCountResponse.Day(day.getDay(), day.getCounted(), day.getSentBack(), withPay ? day.getAmount() : null)).toList()))
         .sorted(Comparator.comparing(IroningCountResponse::ironer)).toList();
+  }
+
+  /** What is ironed and waits for the check. An evening without it never fits the notebook. */
+  private Map<UUID, Long> atThePacker() {
+    return orderRepository.findWithPartAt(PartStep.final_check).stream().flatMap(order -> order.getParts().stream()).filter(part -> part.getStep() == PartStep.final_check)
+        .flatMap(part -> part.piecesTogether().stream()).filter(piece -> piece.getAcceptedAt() == null && piece.ironedBy() != null)
+        .collect(Collectors.groupingBy(piece -> piece.ironedBy().getId(), Collectors.counting()));
   }
 
   /** Piece by piece, to compare with the notebook. An ironer sees only the own ones. */
   @Transactional(readOnly = true)
   public List<IroningCountResponse.Check> ofDay(UUID ironer, LocalDate day) {
-    return checkRepository.findOfDay(ironer == null ? principalService.currentUser().getId() : ironer, day == null ? ShopTime.today() : day).stream()
+    User me = principalService.currentUser();
+    boolean withPay = ironer == null || Right.SEE_PAY.allows(me.getRole());
+    List<IroningRate> rates = withPay ? rateRepository.findByOrderByEffectiveFromDesc() : List.of();
+    return checkRepository.findOfDay(ironer == null ? me.getId() : ironer, day == null ? ShopTime.today() : day).stream()
         .map(check -> new IroningCountResponse.Check(check.getId(), check.getCheckedAt(), check.getPiece().getOrder().getOrderNumber(), check.getPiece().getTagNumber(),
             PieceService.nameOf(check.getPiece().getItem()), check.getResult() == CheckResult.accepted, check.getReason(), check.getIronerAtFault(),
-            check.getCheckedBy().getFullName(), check.getStruckReason())).toList();
+            check.getCheckedBy().getFullName(), payOf(check, rates), check.getStruckReason())).toList();
+  }
+
+  /** The same rule as the view ironing_pay. */
+  private static BigDecimal payOf(PieceCheck check, List<IroningRate> rates) {
+    if (check.getStruckAt() != null || Boolean.TRUE.equals(check.getIronerAtFault())) {
+      return null;
+    }
+    return rates.stream().filter(rate -> rate.getClothingType().getId().equals(check.getPiece().getItem().getClothingType().getId())
+            && !rate.getEffectiveFrom().isAfter(check.getCheckedAt()) && (rate.getEffectiveTo() == null || rate.getEffectiveTo().isAfter(check.getCheckedAt())))
+        .findFirst().map(IroningRate::getRate).orElse(null);
   }
 
   /** The old entry is struck out and entered again, so both stay readable. */

@@ -99,8 +99,9 @@ public class Outbox {
     gone.add(person);
   }
 
-  public List<AppMessage> inTheAppOf(UUID person) {
-    return inTheApp.stream().filter(message -> message.person().equals(person)).toList();
+  /** Only about this order: the tests share one delivery man, and the office sends news to everybody. */
+  public List<AppMessage> inTheAppOf(UUID person, UUID order) {
+    return inTheApp.stream().filter(message -> message.person().equals(person) && order.equals(message.order())).toList();
   }
 
   @Bean

@@ -13,15 +13,17 @@ import java.util.UUID;
  * @param sentBack    by the ironer's own fault, so these ironings are not paid
  * @param amount      empty for people who may not see the pay
  * @param withoutRate so many pieces have no rate yet
+ * @param atThePacker ironed, and not checked yet. They count when they are good
  */
-public record IroningCountResponse(UUID ironerId, String ironer, long pieces, long sentBack, BigDecimal amount, long withoutRate, List<Day> days) {
+public record IroningCountResponse(UUID ironerId, String ironer, long pieces, long sentBack, BigDecimal amount, long withoutRate, long atThePacker, List<Day> days) {
   public record Day(LocalDate day, long pieces, long sentBack, BigDecimal amount) {}
 
   /**
    * One line of the notebook.
    *
+   * @param amount what is paid for it. Empty without a rate, and for people who may not see the pay
    * @param struck why it does not count any more
    */
   public record Check(long id, Instant at, String orderNumber, Integer tag, String clothing, boolean accepted, String reason, Boolean atFault, String checkedBy,
-                      String struck) {}
+                      BigDecimal amount, String struck) {}
 }

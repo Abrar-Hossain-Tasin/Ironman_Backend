@@ -235,6 +235,7 @@ class PieceTest extends ApiTest {
     shop.shiftLead().api().post("/shop/parts/" + part + "/next", "from", "sorted", "ironerId", shafiq.id()).ok();
     shafiq.api().post("/shop/parts/" + part + "/ironed").ok();
     List<String> jackets = pieces(shop, order, "Jacket");
+    assertThat(shafiq.api().get("/shop/my-count").ok().<Integer>read("$.atThePacker")).isEqualTo(3);
     var packer = shop.packer().api();
     packer.post("/shop/pieces/" + jackets.get(0) + "/send-back", "to", "ironing", "reason", "A crease").refused(400); // whose fault?
     packer.post("/shop/pieces/" + jackets.get(0) + "/send-back", "to", "sorted", "reason", "A crease", "ironerAtFault", true).refused(400);
@@ -278,6 +279,7 @@ class PieceTest extends ApiTest {
     shop.owner().api().put("/admin/ironing-rates/" + pajama, "rate", 8, "from", Shop.day(-1), "reason", "More").refused(400);
     shop.owner().api().put("/admin/ironing-rates/" + pajama, "rate", 8, "reason", "Eid").ok();
     ironed(shop, babu, "Pajama", 1);
+    assertThat(babu.api().get("/shop/my-count/day").ok().<List<Number>>read("$[*].amount").stream().map(Number::intValue)).containsExactlyInAnyOrder(6, 6, 8);
     var seen = shop.accounts().api().get("/shop/ironing").ok();
     assertThat(seen.<List<Number>>read("$[?(@.ironerId=='" + babu.id() + "')].amount").get(0).doubleValue()).isEqualTo(20);
     assertThat(shop.accounts().api().get("/admin/ironing-rates").ok().<List<Object>>read("$[?(@.clothing=='Pajama')].before[*]")).hasSize(2);

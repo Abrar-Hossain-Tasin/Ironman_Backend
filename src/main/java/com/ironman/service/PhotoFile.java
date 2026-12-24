@@ -17,7 +17,7 @@ import javax.imageio.ImageWriteParam;
  */
 final class PhotoFile {
   /** The app sends at most 1,600 points. More than this could fill the memory of the server. */
-  private static final int LONGEST_SIDE = 5_000;
+  private static final int LONGEST_SIDE = 2_000;
   private static final float QUALITY = 0.82f;
 
   private PhotoFile() {}

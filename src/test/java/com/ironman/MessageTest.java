@@ -3,6 +3,7 @@ package com.ironman;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ironman.config.ProductionEnvironmentValidator;
+import com.ironman.model.UserRole;
 import com.ironman.service.DeliveryNews;
 import com.ironman.service.MessageSender;
 import com.ironman.support.Outbox;
@@ -57,29 +58,32 @@ class MessageTest extends ApiTest {
     assertThat(outbox.waitFor(customer.email(), all.text("$[0].orderNumber")).body()).contains("5 pieces, BDT 140", "Pickup: ", shop.delivery().name());
   }
 
-  /** One SMS has room for 160 signs, or 153 if there are more of them. Signs outside the simple alphabet make it much shorter. */
   /** CU-11: in the app and free of charge. Who deletes the app gets an SMS again. */
   @Test
   void whoHasTheAppGetsItThereAndNoSms() {
     var shop = shop();
     var customer = customer();
     outbox.hasTheApp(customer.id());
-    outbox.hasTheApp(shop.delivery().id());
+    var man = staff(UserRole.delivery_man);
+    outbox.hasTheApp(man.id());
     UUID order = shop.book(customer, shop.item(5, "Shirt", "Iron"));
-    waitUntil(() -> outbox.inTheAppOf(shop.delivery().id()).size() == 1);
-    shop.delivery().api().post("/delivery/stops/" + shop.pickup(order) + "/on-my-way", "tap", Shop.tap(0)).ok();
-    waitUntil(() -> outbox.inTheAppOf(customer.id()).size() == 2);
-    assertThat(outbox.inTheAppOf(customer.id())).allMatch(message -> message.order().equals(order));
+    assertThat(outbox.inTheAppOf(man.id(), order)).isEmpty();
+    db.update("update stops set day = ?::date where kind = 'pickup' and order_id = ?", Shop.day(0), order); // today's list is out, so he hears of it
+    shop.give(shop.pickup(order), man).ok();
+    waitUntil(() -> outbox.inTheAppOf(man.id(), order).size() == 1);
+    man.api().post("/delivery/stops/" + shop.pickup(order) + "/on-my-way", "tap", Shop.tap(0)).ok();
+    waitUntil(() -> outbox.inTheAppOf(customer.id(), order).stream().anyMatch(message -> message.title().contains("on the way")));
     assertThat(outbox.smsTo(customer.phone())).hasSize(1); // the code from signing up
 
     outbox.deletesTheApp(customer.id());
-    shop.delivery().api().post("/delivery/stops/" + shop.pickup(order) + "/count", shop.count(order, 140, 5)).ok();
+    man.api().post("/delivery/stops/" + shop.pickup(order) + "/count", shop.count(order, 140, 5)).ok();
     waitUntil(() -> outbox.smsTo(customer.phone()).size() == 2);
     assertThat(outbox.smsTo(customer.phone()).get(1).text()).contains("5 pieces, BDT 140");
     assertThat(count("order_id = ? and kind = 'count' and user_id = '" + customer.id() + "' and channel = 'push' and state = 'dropped'", order)).isEqualTo(1);
     assertThat(count("order_id = ? and kind = 'count' and user_id = '" + customer.id() + "' and channel = 'sms' and state = 'done'", order)).isEqualTo(1);
   }
 
+  /** One SMS has room for 160 signs, or 153 if there are more of them. Signs outside the simple alphabet make it much shorter. */
   @Test
   void noSmsIsLongerThanTwo() {
     var shop = shop();
