@@ -69,7 +69,7 @@ class BookingTest extends ApiTest {
     var refused = customer.api().post("/orders", "pickupAddressId", home, "deliveryAddressId", home, "pickupDay", Shop.day(1), "pickupWindowId", 1,
         "returnDay", Shop.day(5), "returnWindowId", 2, "items", List.of(shop.item(5, "Shirt", "Iron")), "total", 100).refused(400);
     assertThat(refused.text("$.detail")).contains("140 taka");
-    assertThat(customer.api().get("/orders").ok().<Integer>read("$.length()")).isZero();
+    assertThat(customer.api().get("/orders/search").ok().<Integer>read("$.totalElements")).isZero();
   }
 
   @Test

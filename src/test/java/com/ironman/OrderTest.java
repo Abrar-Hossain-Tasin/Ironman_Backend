@@ -21,9 +21,9 @@ class OrderTest extends ApiTest {
       customer.api().get("/orders/" + order + path).ok();
     }
     stranger.put("/orders/" + order + "/cancel").refused(404);
-    assertThat(stranger.get("/orders").ok().<Integer>read("$.length()")).isZero();
     assertThat(stranger.get("/orders/search").ok().<Integer>read("$.totalElements")).isZero();
-    customer.api().get("/admin/orders").refused(403);
+    assertThat(stranger.get("/orders/search?q=" + customer.phone().substring(4)).ok().<Integer>read("$.totalElements")).isZero();
+    customer.api().get("/admin/orders/" + order + "/notes").refused(403);
     shop.shiftLead().api().get("/admin/reports/summary").refused(403);
     visitor().get("/orders/" + order).refused(401);
   }
@@ -55,7 +55,7 @@ class OrderTest extends ApiTest {
     UUID order = shop.book(customer, shop.item(1, "Shirt", "Iron"));
     var seen = shop.accounts().api().get("/orders/" + order).ok();
     assertThat(seen.text("$.customer.phone")).isEqualTo(customer.phone());
-    for (String path : List.of("/orders/" + order, "/orders", "/admin/orders", "/orders/search?size=100")) {
+    for (String path : List.of("/orders/" + order, "/orders/search?q=" + customer.phone().substring(4))) {
       assertThat(shop.accounts().api().get(path).ok().text()).contains(order.toString()).doesNotContain("House 7, Road 3");
       assertThat(shop.operations().api().get(path).ok().text()).contains(order.toString(), "House 7, Road 3");
     }
@@ -114,6 +114,10 @@ class OrderTest extends ApiTest {
     assertThat(quote.<List<Double>>read("$.lines[*].unitPrice")).containsExactly(35.0, 400.0);
     assertThat(quote.<List<Double>>read("$.lines[*].subtotal")).containsExactly(70.0, 400.0);
     assertThat(quote.money("$.total")).isEqualByComparingTo("470");
+    var numbers = visitor().get("/services/numbers").ok();
+    assertThat(numbers.money("$.deliveryCharge")).isEqualByComparingTo("40");
+    assertThat(numbers.money("$.freeDeliveryFrom")).isEqualByComparingTo("300");
+    assertThat(numbers.text("$.shopPhone")).isNotNull();
     shop.operations().api().post("/orders/quote", "items", List.of(shop.item(2, "Shirt", "Wash"))).ok(); // on the phone
     visitor().post("/orders/quote", "items", List.of(shop.item(2, "Shirt", "Wash"))).refused(401);
     assertThat(visitor().get("/services/pricing").ok().<Integer>read("$.length()")).isGreaterThan(20);

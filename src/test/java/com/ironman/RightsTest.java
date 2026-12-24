@@ -54,6 +54,7 @@ class RightsTest extends ApiTest {
         GET /services/areas
         GET /services/pricing
         GET /services/pricing/{categoryId}/{clothingTypeId}
+        GET /services/numbers
         GET /services/slots
         GET /tracking/{orderNumber}
         """);
@@ -88,7 +89,6 @@ class RightsTest extends ApiTest {
         GET /location/orders/{orderId}/stream
         """);
     TABLE.put(Set.of(customer, operations_admin, accounts_admin, owner), """
-        GET /orders
         GET /orders/search
         GET /orders/{id}/tracking
         GET /orders/{id}/issues
@@ -103,7 +103,6 @@ class RightsTest extends ApiTest {
         POST /location/me
         """);
     TABLE.put(Set.of(operations_admin, accounts_admin, owner), """
-        GET /admin/orders
         GET /admin/orders/{id}/notes
         GET /admin/reports/summary
         POST /admin/notifications/broadcast

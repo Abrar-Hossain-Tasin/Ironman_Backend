@@ -31,6 +31,7 @@ public class SettingsService {
   }
 
   /** Delivery charge, limits and the like, as they are today. */
+  @Transactional(readOnly = true)
   public ShopSettings numbers() {
     return shopSettingsRepository.findTopByOrderByVersionDesc()
         .orElseThrow(() -> new IllegalStateException("shop_settings is empty"));

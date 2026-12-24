@@ -7,6 +7,7 @@ import com.ironman.dto.pricing.ClothingTypeResponse;
 import com.ironman.dto.pricing.DayResponse;
 import com.ironman.dto.pricing.PricingResponse;
 import com.ironman.dto.pricing.ServiceCategoryResponse;
+import com.ironman.dto.pricing.ShopNumbersResponse;
 import com.ironman.service.PricingService;
 import com.ironman.service.SettingsService;
 import com.ironman.service.SlotService;
@@ -54,6 +55,12 @@ public class ServicesController {
   @GetMapping("/areas")
   public List<AreaResponse> areas() {
     return settingsService.areas();
+  }
+
+  /** The delivery charge, the bKash number and the phone number of the shop. */
+  @GetMapping("/numbers")
+  public ShopNumbersResponse numbers() {
+    return ShopNumbersResponse.from(settingsService.numbers());
   }
 
   /**

@@ -46,32 +46,31 @@ public class OrderService {
   private final OrderNoteRepository noteRepository;
   private final OrderAccess orderAccess;
 
+  /**
+   * Customers find their own orders, the office all of them. The newest first.
+   *
+   * @param words part of the order number, or for the office of the customer's name, phone number or e-mail
+   */
   @Transactional(readOnly = true)
-  public List<OrderResponse> listMineOrAll() {
-    User user = principalService.currentUser();
-    return shown(Right.SEE_ALL_ORDERS.allows(user.getRole())
-        ? orderRepository.findAllByOrderByCreatedAtDesc()
-        : orderRepository.findByCustomerIdOrderByCreatedAtDesc(user.getId()));
-  }
-
-  @Transactional(readOnly = true)
-  public List<OrderResponse> listAdmin(OrderStatus status) {
-    return shown(status == null
-        ? orderRepository.findAllByOrderByCreatedAtDesc()
-        : orderRepository.findByStatusOrderByCreatedAtDesc(status));
-  }
-
-  @Transactional(readOnly = true)
-  public OrderSearchResponse search(OrderStatus status, LocalDate from, LocalDate to, BigDecimal minAmount, BigDecimal maxAmount,
-                                    int page, int size) {
+  public OrderSearchResponse search(String words, List<OrderStatus> statuses, LocalDate from, LocalDate to, BigDecimal minAmount,
+                                    BigDecimal maxAmount, int page, int size) {
     User user = principalService.currentUser();
     Specification<LaundryOrder> wanted = (root, query, cb) -> {
       var rules = new ArrayList<Predicate>();
       if (!Right.SEE_ALL_ORDERS.allows(user.getRole())) {
         rules.add(cb.equal(root.get("customer").get("id"), user.getId()));
       }
-      if (status != null) {
-        rules.add(cb.equal(root.get("status"), status));
+      if (words != null && !words.isBlank()) {
+        String part = "%" + words.trim().toLowerCase(Locale.ROOT).replaceAll("([\\\\%_])", "\\\\$1") + "%";
+        var customer = root.join("customer");
+        rules.add(cb.or(
+            cb.like(cb.lower(root.get("orderNumber")), part, '\\'),
+            cb.like(cb.lower(customer.get("fullName")), part, '\\'),
+            cb.like(customer.get("phone"), part, '\\'),
+            cb.like(cb.lower(customer.get("email")), part, '\\')));
+      }
+      if (statuses != null && !statuses.isEmpty()) {
+        rules.add(root.get("status").in(statuses));
       }
       if (from != null) {
         rules.add(cb.greaterThanOrEqualTo(root.get("createdAt"), ShopTime.startOf(from)));

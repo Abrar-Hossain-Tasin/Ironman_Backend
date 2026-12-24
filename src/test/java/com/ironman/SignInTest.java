@@ -36,7 +36,7 @@ class SignInTest extends ApiTest {
     assertThat(answer.<Boolean>read("$.user.phoneVerified")).isTrue();
     assertThat(answer.<List<String>>read("$.user.rights")).contains("BOOK").doesNotContain("STAFF_ACCOUNTS", "DELIVER");
     assertThat(api.get("/users/me").ok().text("$.email")).isNull();
-    api.get("/admin/orders").refused(403);
+    api.get("/admin/stops").refused(403);
   }
 
   @Test

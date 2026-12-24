@@ -24,10 +24,6 @@ public interface LaundryOrderRepository
 
   List<LaundryOrder> findByCustomerIdOrderByCreatedAtDesc(UUID customerId);
 
-  List<LaundryOrder> findByStatusOrderByCreatedAtDesc(OrderStatus status);
-
-  List<LaundryOrder> findAllByOrderByCreatedAtDesc();
-
   Optional<LaundryOrder> findByOrderNumber(String orderNumber);
 
   /** Asked last, because all bookings of a day wait for each other here until the one before is saved. */

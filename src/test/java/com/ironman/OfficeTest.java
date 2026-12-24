@@ -241,7 +241,12 @@ class OfficeTest extends ApiTest {
     UUID order = shop.book(customer, shop.item(2, "Shirt", "Iron"));
     UUID cancelled = shop.book(customer, shop.item(2, "Shirt", "Iron"));
     admin.put("/orders/" + cancelled + "/cancel", "reason", "Called us").ok();
-    assertThat(admin.get("/admin/orders?status=pickup_planned").ok().text()).contains(order.toString()).doesNotContain(cancelled.toString());
+    String number = shop.seenBy(customer, order).text("$.orderNumber");
+    for (String words : List.of(number, number.substring(5).toLowerCase(), customer.phone().substring(4), customer.name().toUpperCase().replace(" ", "%20"), customer.email())) {
+      assertThat(admin.get("/orders/search?q=" + words).ok().text()).contains(order.toString());
+      assertThat(admin.get("/orders/search?status=booked&status=pickup_planned&q=" + words).ok().text()).contains(order.toString()).doesNotContain(cancelled.toString());
+    }
+    assertThat(admin.get("/orders/search?q=%25").ok().<Integer>read("$.totalElements")).isZero(); // a sign, not "everything"
     assertThat(admin.get("/orders/search?status=pickup_planned&from=" + Shop.day(0) + "&to=" + Shop.day(0) + "&minAmount=80&maxAmount=80&size=100")
         .ok().text()).contains(order.toString());
     assertThat(admin.get("/orders/search?to=" + Shop.day(-1) + "&size=100").ok().text()).doesNotContain(order.toString());

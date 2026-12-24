@@ -4,8 +4,6 @@ import com.ironman.config.Needs;
 import com.ironman.config.Right;
 import com.ironman.dto.order.OrderNoteRequest;
 import com.ironman.dto.order.OrderNoteResponse;
-import com.ironman.dto.order.OrderResponse;
-import com.ironman.model.OrderStatus;
 import com.ironman.service.OrderService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -16,7 +14,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -24,12 +21,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class AdminOrderController {
   private final OrderService orderService;
-
-  @Needs(Right.SEE_ALL_ORDERS)
-  @GetMapping
-  public List<OrderResponse> orders(@RequestParam(required = false) OrderStatus status) {
-    return orderService.listAdmin(status);
-  }
 
   @Needs(Right.SEE_ALL_ORDERS)
   @GetMapping("/{id}/notes")

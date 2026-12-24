@@ -70,15 +70,10 @@ public class OrderController {
   }
 
   @Needs(Right.SEE_ORDER)
-  @GetMapping
-  public List<OrderResponse> list() {
-    return orderService.listMineOrAll();
-  }
-
-  @Needs(Right.SEE_ORDER)
   @GetMapping("/search")
   public OrderSearchResponse search(
-      @RequestParam(required = false) OrderStatus status,
+      @RequestParam(required = false) String q,
+      @RequestParam(required = false) List<OrderStatus> status,
       @RequestParam(required = false) LocalDate from,
       @RequestParam(required = false) LocalDate to,
       @RequestParam(required = false) BigDecimal minAmount,
@@ -86,7 +81,7 @@ public class OrderController {
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size
   ) {
-    return orderService.search(status, from, to, minAmount, maxAmount, page, size);
+    return orderService.search(q, status, from, to, minAmount, maxAmount, page, size);
   }
 
   @Needs(Right.SEE_PARCEL)
