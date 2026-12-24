@@ -128,6 +128,13 @@ class CashTest extends ApiTest {
     assertThat(arif.api().get("/delivery/cash").ok().money("$.expected")).isEqualByComparingTo("0");
     assertThat(db.queryForObject("select amount from expenses where kind = 'shortage' and cash_holder_id = ?", BigDecimal.class, arif.id())).isEqualByComparingTo("40");
 
+    // His own words stand beside the count, and nobody else can write them
+    var words = "/delivery/cash/envelopes/" + second + "/answer";
+    staff(UserRole.delivery_man).api().put(words, "reason", "Not my envelope").refused(404);
+    arif.api().put(words, "reason", "I put everything into it").ok();
+    arif.api().put(words, "reason", "Something else").refused(400);
+    assertThat(shop.owner().api().get("/notifications").ok().text()).contains(arif.name() + " about the envelope of", "I put everything into it");
+
     // Too much in the envelope is a difference too
     paidInCash(shop, arif, 1, 60);
     count(shop, handIn(arif, 60, 65), 65);
@@ -187,6 +194,14 @@ class CashTest extends ApiTest {
     rashed.post("/admin/wages", wage(shafiq, -20, 0, 7)).ok(); // only the new piece
     assertThat(shafiq.api().get("/shop/my-count").ok().<List<Number>>read("$.paid[*].amount").stream().mapToInt(Number::intValue).sum()).isEqualTo(35);
     assertThat(shafiq.api().get("/notifications").ok().text()).contains("Your pay: BDT 8");
+
+    // "I did not get it" goes to the owner, and "I got it" is the signature
+    String pay = "/users/me/wages/" + shafiq.api().get("/users/me/wages").ok().text("$[0].id");
+    selim.api().put(pay, "received", true).refused(404);
+    shafiq.api().put(pay, "received", false, "note", "Nobody gave me money").ok();
+    assertThat(shop.owner().api().get("/notifications").ok().text()).contains(shafiq.name() + " did not get the pay", "Nobody gave me money");
+    assertThat(shafiq.api().put(pay, "received", true).ok().text("$[0].notReceived")).isEqualTo("Nobody gave me money");
+    shafiq.api().put(pay, "received", false).refused(400);
 
     rashed.post("/admin/wages", wage(selim, -30, 0, 15000)).ok(); // a monthly wage is not counted in pieces
     rashed.post("/admin/wages", wage(shop.accounts(), -30, 0, 20000)).refused(400); // not the own one

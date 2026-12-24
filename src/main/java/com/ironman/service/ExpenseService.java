@@ -18,6 +18,7 @@ import com.ironman.repository.ExpenseRepository;
 import com.ironman.repository.PieceCheckRepository;
 import com.ironman.repository.UserRepository;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.EnumSet;
 import java.util.List;
@@ -143,7 +144,7 @@ public class ExpenseService {
     }
     var wage = new Expense();
     wage.setKind(ExpenseKind.wage);
-    wage.setDescription(request.note() == null || request.note().isBlank() ? "Wage" : request.note().trim());
+    wage.setDescription(request.note() == null || request.note().isBlank() ? ShopTime.text(from) + " to " + ShopTime.text(until) : request.note().trim());
     wage.setTakenBy(person);
     wage.setTakenByName(person.getFullName());
     wage.setPeriodFrom(from);
@@ -151,9 +152,38 @@ public class ExpenseService {
     pay(wage, request.amount(), request.paidFrom());
     if (person.getRole() != UserRole.washer) {
       notificationService.notifyUser(person, MessageKind.wage, null, wage.getId(), "Your pay: " + MoneyService.text(request.amount()), "For " + ShopTime.text(from) + " to " + ShopTime.text(until)
-          + ", written down by " + wage.getPaidBy().getFullName() + ". Please say it at once if you did not get it.");
+          + ", written down by " + wage.getPaidBy().getFullName() + ". Open My account and tap I got it, or I did not get it.");
     }
     return wages(from, until);
+  }
+
+  /** The last pays of the person who asks. */
+  @Transactional(readOnly = true)
+  public List<WageResponse.Paid> myWages() {
+    return expenseRepository.findTop12ByTakenByIdAndKindAndStruckAtIsNullOrderByPaidAtDesc(principalService.currentUser().getId(), ExpenseKind.wage).stream()
+        .map(WageResponse.Paid::from).toList();
+  }
+
+  /** "I got it" is the signature. "I did not get it" goes to the accounts admin and the owner at once, and it stays in the list. */
+  @Transactional
+  public List<WageResponse.Paid> answerWage(UUID id, boolean received, String note) {
+    User me = principalService.currentUser();
+    Expense wage = expenseRepository.findForUpdate(id).filter(one -> one.getKind() == ExpenseKind.wage && one.getStruckAt() == null && one.getTakenBy().getId().equals(me.getId()))
+        .orElseThrow(() -> new NotFoundException("Pay not found"));
+    if (wage.getReceivedAt() != null) {
+      throw new BadRequestException("You have said already that you got it. Please talk to the owner.");
+    }
+    if (received) {
+      wage.setReceivedAt(Instant.now());
+    } else if (wage.getNotReceivedAt() == null) {
+      wage.setNotReceivedAt(Instant.now());
+      wage.setNotReceived(note == null || note.isBlank() ? "I did not get it" : note.trim());
+      notificationService.notifyAccounts(MessageKind.wage, null, null, me.getFullName() + " did not get the pay",
+          MoneyService.text(wage.getAmount()) + " for " + ShopTime.text(wage.getPeriodFrom()) + " to " + ShopTime.text(wage.getPeriodTo()) + ", written down by "
+              + wage.getPaidBy().getFullName() + ": " + wage.getNotReceived());
+    }
+    expenseRepository.flush();
+    return myWages();
   }
 
   // ── Small steps ──────────────────────────────────────────────────────────────

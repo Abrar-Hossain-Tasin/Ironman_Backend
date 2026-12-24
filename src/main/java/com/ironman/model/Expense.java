@@ -88,6 +88,16 @@ public class Expense {
   @Column(name = "struck_day")
   private LocalDate struckDay;
 
+  /** Only for wages: the person says so. */
+  @Column(name = "received_at")
+  private Instant receivedAt;
+
+  @Column(name = "not_received_at")
+  private Instant notReceivedAt;
+
+  @Column(name = "not_received")
+  private String notReceived;
+
   public void strikeOut(User who, String reason) {
     struckAt = Instant.now();
     struckBy = who;

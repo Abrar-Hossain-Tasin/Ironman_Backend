@@ -79,6 +79,12 @@ public class CashEnvelope {
   @Column(name = "explained_at")
   private Instant explainedAt;
 
+  /** What the delivery man says about the difference. */
+  private String answer;
+
+  @Column(name = "answered_at")
+  private Instant answeredAt;
+
   public void count(BigDecimal found, User who) {
     countedAmount = found;
     countedBy = who;
@@ -89,5 +95,10 @@ public class CashEnvelope {
     explanation = text;
     explainedBy = who;
     explainedAt = Instant.now();
+  }
+
+  public void answer(String text) {
+    answer = text;
+    answeredAt = Instant.now();
   }
 }

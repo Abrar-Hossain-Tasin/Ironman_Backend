@@ -48,6 +48,12 @@ public class CashController {
     return cashService.close(request);
   }
 
+  @Needs(Right.DELIVER)
+  @PutMapping("/delivery/cash/envelopes/{id}/answer")
+  public MyCashResponse answer(@PathVariable UUID id, @Valid @RequestBody ReasonRequest request) {
+    return cashService.answer(id, request.reason());
+  }
+
   @Needs(Right.CASH)
   @GetMapping("/admin/cash")
   public CashOfficeResponse office() {

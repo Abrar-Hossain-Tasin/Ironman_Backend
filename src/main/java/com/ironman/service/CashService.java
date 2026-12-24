@@ -79,7 +79,9 @@ public class CashService {
         .map(payment -> new MyCashResponse.Line(payment.getOrder().getId(), payment.getOrder().getOrderNumber(), payment.getPaidByName(), payment.getAmount(),
             payment.getCollectedAt(), payment.getToCheck() != null && payment.getVerifiedAt() == null)).toList();
     var pocket = pocketOf(me.getId());
-    return new MyCashResponse(pocket.onName(), pocket.change(), pocket.before(), lines, shown(envelopeRepository.findTop14ByDeliveryManIdOrderByClosedAtDesc(me.getId())));
+    var given = transferRepository.findByPersonIdAndMadeAtAfterOrderByMadeAtDesc(me.getId(), pocket.last()).stream()
+        .filter(one -> one.getFromPlace() == MoneyPlace.shop_cash).map(TransferResponse::from).toList();
+    return new MyCashResponse(pocket.onName(), pocket.change(), pocket.before(), given, lines, shown(envelopeRepository.findTop14ByDeliveryManIdOrderByClosedAtDesc(me.getId())));
   }
 
   /** Everything that is on the name goes into it, also the change. What is missing stays on the name until it is counted and explained. */
@@ -109,6 +111,25 @@ public class CashService {
         MoneyService.text(request.amount()) + (request.handedTo() == HandedTo.box ? " in the box." : " for you.")
             + (request.amount().compareTo(pocket.onName()) == 0 ? "" : " On the name were " + MoneyService.text(pocket.onName()) + ".") + (waits.isEmpty() ? "" : " " + waits));
     paymentRepository.flush();
+    return mine();
+  }
+
+  /** The own words about a difference. They stand beside the count, and the owner reads them before deciding. */
+  @Transactional
+  public MyCashResponse answer(UUID id, String words) {
+    User me = principalService.currentUser();
+    CashEnvelope envelope = envelopeRepository.findForUpdate(id).filter(one -> one.getDeliveryMan().getId().equals(me.getId()))
+        .orElseThrow(() -> new NotFoundException("Envelope not found"));
+    EnvelopeResponse result = shown(List.of(envelope)).get(0);
+    if (result.difference() == null || result.difference().signum() == 0) {
+      throw new BadRequestException("There is no difference to say something about.");
+    }
+    if (envelope.getAnswer() != null) {
+      throw new BadRequestException("You have said this already: " + envelope.getAnswer());
+    }
+    envelope.answer(words.trim());
+    envelopeRepository.flush();
+    notificationService.notifyAccounts(MessageKind.cash, null, null, me.getFullName() + " about the envelope of " + ShopTime.text(envelope.getBusinessDay()), words.trim());
     return mine();
   }
 
@@ -288,7 +309,7 @@ public class CashService {
     BigDecimal there = placeRepository.at(place.name(), null);
     if (there.compareTo(amount) < 0) {
       throw new BadRequestException("Only " + MoneyService.text(there) + (place == MoneyPlace.bkash ? " are in bKash" : " are in the shop's cash")
-          + " by the books. If more is there, write down first where it came from, for example from the owner.");
+          + " as far as the app knows. If more is there, write down first where it came from, for example from the owner.");
     }
   }
 
@@ -304,14 +325,15 @@ public class CashService {
    * @param onName everything
    * @param change got after the last envelope
    * @param before what earlier envelopes left on the name
+   * @param last   the moment of the last envelope
    */
-  private record Pocket(BigDecimal onName, BigDecimal change, BigDecimal before) {}
+  private record Pocket(BigDecimal onName, BigDecimal change, BigDecimal before, Instant last) {}
 
   private Pocket pocketOf(UUID man) {
     Instant last = envelopeRepository.findFirstByDeliveryManIdOrderByClosedAtDesc(man).map(CashEnvelope::getClosedAt).orElse(Instant.EPOCH);
     BigDecimal onName = placeRepository.at(MoneyPlace.delivery_man.name(), man);
     BigDecimal change = transferRepository.sumOfChange(man, last);
-    return new Pocket(onName, change, onName.subtract(change).subtract(paymentRepository.sumWithoutEnvelope(man)));
+    return new Pocket(onName, change, onName.subtract(change).subtract(paymentRepository.sumWithoutEnvelope(man)), last);
   }
 
   private List<EnvelopeResponse> shown(Collection<CashEnvelope> envelopes) {

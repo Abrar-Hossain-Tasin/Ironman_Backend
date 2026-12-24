@@ -76,7 +76,7 @@ class MoneyDayTest extends ApiTest {
     assertThat(rashed.get("/admin/expenses").ok().<List<String>>read("$[?(@.id=='" + entry.id() + "')].struck")).containsExactly("It was 450");
 
     soap.put("amount", 9_000_000);
-    assertThat(rashed.post("/admin/expenses", soap).refused(400).text("$.detail")).contains("are in the shop's cash by the books");
+    assertThat(rashed.post("/admin/expenses", soap).refused(400).text("$.detail")).contains("are in the shop's cash as far as the app knows");
     soap.putAll(Map.of("amount", 10, "kind", "wage"));
     rashed.post("/admin/expenses", soap).refused(400);
     soap.put("kind", "shortage");

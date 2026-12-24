@@ -124,6 +124,7 @@ class RightsTest extends ApiTest {
         POST /delivery/stops/{id}/handover
         POST /delivery/stops/{id}/not-paid
         GET /delivery/cash
+        PUT /delivery/cash/envelopes/{id}/answer
         POST /delivery/cash/envelopes
         POST /location/me
         """);
@@ -142,6 +143,10 @@ class RightsTest extends ApiTest {
         POST /shop/parts/{id}/ironed
         GET /shop/my-count
         GET /shop/my-count/day
+        """);
+    TABLE.put(Set.of(delivery_man, shift_lead, stain_expert, ironer, packer, operations_admin, accounts_admin, owner), """
+        GET /users/me/wages
+        PUT /users/me/wages/{id}
         """);
     TABLE.put(Set.of(shift_lead, stain_expert, ironer, packer, owner), """
         GET /shop/single-pieces

@@ -15,6 +15,10 @@ public interface MoneyTransferRepository extends JpaRepository<MoneyTransfer, UU
   @EntityGraph(attributePaths = {"person", "madeBy"})
   List<MoneyTransfer> findByBusinessDayBetweenOrderByMadeAtDesc(LocalDate from, LocalDate until);
 
+  /** What a delivery man got after the last envelope. */
+  @EntityGraph(attributePaths = {"person", "madeBy"})
+  List<MoneyTransfer> findByPersonIdAndMadeAtAfterOrderByMadeAtDesc(UUID person, Instant after);
+
   /** The change that a delivery man got after the last envelope. */
   @Query("""
       select coalesce(sum(t.amount), 0) from MoneyTransfer t where t.person.id = ?1 and t.madeAt > ?2

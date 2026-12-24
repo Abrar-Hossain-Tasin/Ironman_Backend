@@ -18,6 +18,8 @@ public record ReportSummaryResponse(
     BigDecimal grossRevenue,
     BigDecimal refundedAmount,
     BigDecimal netRevenue,
+    BigDecimal spent,
+    BigDecimal wages,
     BigDecimal notChecked,
     BigDecimal averageOrderValue,
     List<TopService> topServices,
@@ -27,7 +29,7 @@ public record ReportSummaryResponse(
   /** For the operations admin, who plans the work but does not check the money. */
   public ReportSummaryResponse withoutMoney() {
     return new ReportSummaryResponse(windowDays, orderCount, deliveredCount, failedCount, deliverySuccessPct,
-        null, null, null, null, null, topServices, List.of(),
+        null, null, null, null, null, null, null, topServices, List.of(),
         daily.stream().map(day -> new DailyBucket(day.date(), day.orders(), null)).toList());
   }
 

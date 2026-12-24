@@ -20,6 +20,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Limit;
@@ -63,12 +64,18 @@ public class ReportService {
     List<TopService> topServices = orderItemRepository.findTopServicesSince(from, Limit.of(5));
     List<CollectorRow> collectors = paymentRepository.sumCashByPersonSince(firstDay, Limit.of(5)).stream()
         .map(row -> new CollectorRow(row.getName(), row.getTotal(), row.getCount())).toList();
-    BigDecimal refunds = placeRepository.days(firstDay, today).stream().map(MoneyPlaceRepository.Day::getRefunds).reduce(BigDecimal.ZERO, BigDecimal::add);
+    List<MoneyPlaceRepository.Day> money = placeRepository.days(firstDay, today);
+    BigDecimal refunds = sum(money, MoneyPlaceRepository.Day::getRefunds);
     var summary = new ReportSummaryResponse(days, all, brought, cancelled, finished == 0 ? null : brought * 100.0 / finished,
-        received, refunds, received.subtract(refunds), paymentRepository.sumToCheck(),
+        received, refunds, received.subtract(refunds), sum(money, MoneyPlaceRepository.Day::getSpent),
+        sum(money, MoneyPlaceRepository.Day::getWages), paymentRepository.sumToCheck(),
         all == cancelled ? BigDecimal.ZERO : booked.divide(BigDecimal.valueOf(all - cancelled), 0, RoundingMode.HALF_UP),
         topServices, collectors, daily);
     return Right.CHECK_PAYMENTS.allows(principalService.currentUser().getRole()) ? summary : summary.withoutMoney();
+  }
+
+  private static BigDecimal sum(List<MoneyPlaceRepository.Day> days, Function<MoneyPlaceRepository.Day, BigDecimal> what) {
+    return days.stream().map(what).reduce(BigDecimal.ZERO, BigDecimal::add);
   }
 
   private static long count(List<OrdersOfAStatus> orders, Set<OrderStatus> wanted) {

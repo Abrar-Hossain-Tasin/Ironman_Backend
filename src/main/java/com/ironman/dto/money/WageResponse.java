@@ -19,9 +19,14 @@ import java.util.UUID;
  */
 public record WageResponse(UUID personId, String name, UserRole role, Long pieces, BigDecimal earned, long withoutRate, BigDecimal left, List<Paid> paid) {
 
-  public record Paid(LocalDate from, LocalDate until, BigDecimal amount, Instant at, String paidBy) {
+  /**
+   * @param receivedAt  the person says: I got it
+   * @param notReceived the person says: I did not get it
+   */
+  public record Paid(UUID id, LocalDate from, LocalDate until, BigDecimal amount, Instant at, String paidBy, Instant receivedAt, String notReceived) {
     public static Paid from(Expense wage) {
-      return new Paid(wage.getPeriodFrom(), wage.getPeriodTo(), wage.getAmount(), wage.getPaidAt(), wage.getPaidBy().getFullName());
+      return new Paid(wage.getId(), wage.getPeriodFrom(), wage.getPeriodTo(), wage.getAmount(), wage.getPaidAt(), wage.getPaidBy().getFullName(),
+          wage.getReceivedAt(), wage.getNotReceived());
     }
   }
 }

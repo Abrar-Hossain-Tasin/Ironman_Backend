@@ -28,6 +28,9 @@ public enum Right {
   /** The own account and the own messages. */
   OWN_ACCOUNT(customer, delivery_man, shift_lead, stain_expert, ironer, packer, operations_admin, accounts_admin, owner),
 
+  /** The own pay. Everybody who works here and signs in. */
+  OWN_PAY(delivery_man, shift_lead, stain_expert, ironer, packer, operations_admin, accounts_admin, owner),
+
   /** Book, pay, review, report a problem. The only right that the owner does not have. */
   BOOK(customer),
   ASK_PRICE(customer, operations_admin, owner),
