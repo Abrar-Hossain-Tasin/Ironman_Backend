@@ -8,9 +8,7 @@ import com.ironman.dto.order.ResolveIssueRequest;
 import com.ironman.model.IssueStatus;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderIssue;
-import com.ironman.model.OrderStatus;
 import com.ironman.model.User;
-import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.OrderIssueRepository;
 import java.time.Instant;
 import java.util.List;
@@ -25,7 +23,6 @@ public class IssueService {
 
   private final PrincipalService principalService;
   private final OrderIssueRepository issueRepository;
-  private final LaundryOrderRepository orderRepository;
   private final OrderAccess orderAccess;
   private final NotificationService notificationService;
 
@@ -33,10 +30,8 @@ public class IssueService {
   public IssueResponse create(UUID orderId, CreateIssueRequest request) {
     User customer = principalService.currentUser();
     LaundryOrder order = orderAccess.load(orderId);
-    if (order.getStatus() != OrderStatus.delivered
-        && order.getStatus() != OrderStatus.disputed) {
-      throw new BadRequestException(
-          "Issues can only be reported for delivered or disputed orders");
+    if (order.getDeliveredAt() == null) {
+      throw new BadRequestException("Issues can only be reported for delivered orders");
     }
 
     var issue = new OrderIssue();
@@ -48,12 +43,6 @@ public class IssueService {
       issue.setPhotoUrls(String.join(",", request.photoUrls()));
     }
     issue = issueRepository.save(issue);
-
-    if (order.getStatus() == OrderStatus.delivered) {
-      order.setStatus(OrderStatus.disputed);
-      order.setUpdatedAt(Instant.now());
-      orderRepository.save(order);
-    }
 
     notificationService.notifyAdmins(
         "Issue reported — " + order.getOrderNumber(),

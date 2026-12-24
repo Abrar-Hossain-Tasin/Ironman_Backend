@@ -4,9 +4,9 @@ import com.ironman.config.Needs;
 import com.ironman.config.Right;
 import com.ironman.dto.pricing.AreaResponse;
 import com.ironman.dto.pricing.ClothingTypeResponse;
+import com.ironman.dto.pricing.DayResponse;
 import com.ironman.dto.pricing.PricingResponse;
 import com.ironman.dto.pricing.ServiceCategoryResponse;
-import com.ironman.dto.pricing.SlotAvailabilityResponse;
 import com.ironman.service.PricingService;
 import com.ironman.service.SettingsService;
 import com.ironman.service.SlotService;
@@ -56,10 +56,15 @@ public class ServicesController {
     return settingsService.areas();
   }
 
-  /** The windows of a day and how much room they have. */
+  /**
+   * The next days: open or not, and how much room they have.
+   *
+   * @param from empty: today
+   */
   @GetMapping("/slots")
-  public SlotAvailabilityResponse slots(
-      @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-    return slotService.availability(date);
+  public List<DayResponse> slots(
+      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+      @RequestParam(defaultValue = "14") int days) {
+    return slotService.days(from, days);
   }
 }

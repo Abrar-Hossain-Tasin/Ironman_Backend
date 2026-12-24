@@ -4,14 +4,14 @@ import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
 import com.ironman.dto.order.ReviewRequest;
 import com.ironman.dto.order.ReviewResponse;
-import com.ironman.model.AssignmentType;
 import com.ironman.model.LaundryOrder;
-import com.ironman.model.OrderAssignment;
 import com.ironman.model.OrderReview;
-import com.ironman.model.OrderStatus;
+import com.ironman.model.Stop;
+import com.ironman.model.StopKind;
+import com.ironman.model.StopState;
 import com.ironman.model.User;
-import com.ironman.repository.OrderAssignmentRepository;
 import com.ironman.repository.OrderReviewRepository;
+import com.ironman.repository.StopRepository;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -25,13 +25,13 @@ public class ReviewService {
   private final PrincipalService principalService;
   private final OrderReviewRepository reviewRepository;
   private final OrderAccess orderAccess;
-  private final OrderAssignmentRepository assignmentRepository;
+  private final StopRepository stopRepository;
 
   @Transactional
   public ReviewResponse submit(UUID orderId, ReviewRequest request) {
     User customer = principalService.currentUser();
     LaundryOrder order = orderAccess.load(orderId);
-    if (order.getStatus() != OrderStatus.delivered) {
+    if (order.getDeliveredAt() == null) {
       throw new BadRequestException(
           "Only delivered orders can be reviewed");
     }
@@ -39,12 +39,10 @@ public class ReviewService {
       throw new BadRequestException("Order already reviewed");
     }
 
-    User deliveryMan = assignmentRepository
-        .findFirstByOrderIdAndAssignmentTypeOrderByAssignedAtDesc(
-            order.getId(), AssignmentType.delivery)
-        .map(OrderAssignment::getAssignedTo)
+    User deliveryMan = stopRepository
+        .findFirstByOrderIdAndKindAndStateOrderByTripNumberDesc(order.getId(), StopKind.delivery, StopState.done)
+        .map(Stop::getDeliveryMan)
         .orElse(null);
-
     var review = new OrderReview();
     review.setOrder(order);
     review.setCustomer(customer);

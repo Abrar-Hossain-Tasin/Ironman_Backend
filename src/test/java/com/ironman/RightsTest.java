@@ -56,7 +56,6 @@ class RightsTest extends ApiTest {
         GET /services/pricing/{categoryId}/{clothingTypeId}
         GET /services/slots
         GET /tracking/{orderNumber}
-        POST /payment-webhooks/{provider}/settlements
         """);
     TABLE.put(EVERYBODY_SIGNED_IN, """
         POST /auth/send-verification
@@ -77,8 +76,6 @@ class RightsTest extends ApiTest {
         DELETE /users/me/addresses/{id}
         GET /coupons/active
         POST /orders
-        POST /orders/{id}/payments/bkash
-        PATCH /orders/{id}/customer-payment-confirm
         POST /orders/{id}/issues
         GET /orders/issues/mine
         POST /orders/{id}/review
@@ -96,46 +93,25 @@ class RightsTest extends ApiTest {
         GET /orders/{id}/tracking
         GET /orders/{id}/issues
         GET /orders/{id}/review
-        GET /orders/{id}/refunds
-        POST /orders/{id}/send-receipt
         """);
     TABLE.put(Set.of(customer, delivery_man, operations_admin, accounts_admin, owner), """
         GET /orders/{id}
         GET /orders/{id}/items
-        GET /orders/{id}/payments
-        GET /orders/{id}/payment-status
-        GET /orders/{id}/receipt
         """);
     TABLE.put(Set.of(delivery_man, owner), """
-        GET /delivery/assignments
-        PUT /delivery/assignments/{id}/accept
-        PUT /delivery/assignments/{id}/start
-        PUT /delivery/assignments/{id}/complete
-        PUT /delivery/assignments/{id}/reconcile
-        PATCH /delivery/assignments/{id}/fail
-        POST /delivery/payments
         POST /delivery/location
         POST /location/me
-        GET /delivery/earnings
-        PATCH /orders/{id}/delivery-payment-confirm
-        """);
-    TABLE.put(Set.of(shift_lead, stain_expert, ironer, packer, owner), """
-        GET /worker/assignments
-        PUT /worker/assignments/{id}/start
-        PUT /worker/assignments/{id}/complete
-        PUT /worker/assignments/batch-complete
         """);
     TABLE.put(Set.of(operations_admin, accounts_admin, owner), """
         GET /admin/orders
+        GET /admin/orders/{id}/notes
         GET /admin/reports/summary
         POST /admin/notifications/broadcast
         """);
     TABLE.put(Set.of(operations_admin, owner), """
-        PUT /admin/orders/{id}/status
-        POST /admin/orders/{id}/assign
-        GET /admin/orders/assignments
-        GET /admin/orders/staff
-        GET /admin/assignments
+        POST /admin/orders/{id}/notes
+        GET /admin/stops
+        PUT /admin/stops/delivery-man
         GET /admin/audit/order-tracking
         GET /location/all
         GET /admin/customers
@@ -155,18 +131,6 @@ class RightsTest extends ApiTest {
         POST /admin/pricing
         GET /admin/pricing/history
         PUT /admin/pricing/{id}/end
-        GET /payments
-        GET /payments/reconciliation
-        GET /payments/audit
-        GET /payments/webhook-events
-        GET /payments/orders/{orderId}
-        GET /payments/staff/{staffId}
-        PUT /payments/{id}/verify
-        POST /payments/webhook-events/{id}/retry
-        GET /admin/refunds
-        POST /admin/refunds/orders/{orderId}
-        PUT /admin/refunds/{id}/process
-        PUT /admin/refunds/{id}/fail
         """);
     TABLE.put(Set.of(owner), """
         GET /auth/admin/staff/{id}/history

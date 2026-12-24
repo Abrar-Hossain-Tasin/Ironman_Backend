@@ -1,8 +1,8 @@
 package com.ironman.repository;
 
-import com.ironman.model.CodConfirmationStatus;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderStatus;
+import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
@@ -11,65 +11,66 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 
 public interface LaundryOrderRepository
     extends JpaRepository<LaundryOrder, UUID>, JpaSpecificationExecutor<LaundryOrder> {
+
+  /** Every method that changes an order begins here: the second of two people waits, and then sees what the first one did. */
+  @Lock(LockModeType.PESSIMISTIC_WRITE)
+  @Query("select o from LaundryOrder o where o.id = ?1")
+  Optional<LaundryOrder> findForUpdate(UUID id);
+
   List<LaundryOrder> findByCustomerIdOrderByCreatedAtDesc(UUID customerId);
 
   List<LaundryOrder> findByStatusOrderByCreatedAtDesc(OrderStatus status);
 
   List<LaundryOrder> findAllByOrderByCreatedAtDesc();
 
-  List<LaundryOrder> findByCodConfirmationStatusOrderByCreatedAtDesc(
-      CodConfirmationStatus codConfirmationStatus);
-
   Optional<LaundryOrder> findByOrderNumber(String orderNumber);
 
-  long countByCreatedAtBetween(Instant start, Instant end);
-
-  long countByCustomerId(UUID customerId);
+  /** Asked last, because all bookings of a day wait for each other here until the one before is saved. */
+  @Query(value = "select next_number('order')", nativeQuery = true)
+  String nextNumber();
 
   // ── Aggregates for /admin/customers and /admin/reports/summary ───────────
 
-  @Query("select coalesce(sum(o.totalAmount), 0) from LaundryOrder o where o.customer.id = ?1")
+  @Query("""
+      select coalesce(sum(o.totalAmount), 0) from LaundryOrder o
+      where o.customer.id = ?1 and o.status <> com.ironman.model.OrderStatus.cancelled""")
   BigDecimal sumTotalByCustomer(UUID customerId);
 
-  @Query("select coalesce(sum(o.paidAmount), 0) from LaundryOrder o where o.customer.id = ?1")
-  BigDecimal sumPaidByCustomer(UUID customerId);
+  interface OrdersOfAStatus {
+    OrderStatus getStatus();
 
-  @Query("select max(o.createdAt) from LaundryOrder o where o.customer.id = ?1")
-  Instant lastOrderAt(UUID customerId);
+    long getOrders();
 
-  List<LaundryOrder> findByCreatedAtGreaterThanEqual(Instant from);
-
-  // For pickup/delivery slot capacity counters. The states go in as values: written into the query
-  // text, Hibernate looks for a database type "orderstatus" that does not exist.
-  List<OrderStatus> TAKES_NO_PLACE = List.of(OrderStatus.cancelled, OrderStatus.returned);
-
-  default long countActivePickupsForSlot(java.time.LocalDate date, String slot) {
-    return countByPreferredPickupDateAndPreferredPickupTimeSlotAndStatusNotIn(date, slot, TAKES_NO_PLACE);
+    BigDecimal getTotal();
   }
 
-  long countByPreferredPickupDateAndPreferredPickupTimeSlotAndStatusNotIn(
-      java.time.LocalDate date, String slot, Collection<OrderStatus> without);
+  @Query("""
+      select o.status as status, count(o) as orders, sum(o.totalAmount) as total from LaundryOrder o
+      where o.createdAt >= ?1 group by o.status""")
+  List<OrdersOfAStatus> countByStatusSince(Instant from);
 
-  default long countActiveDeliveriesForSlot(java.time.LocalDate date, String slot) {
-    return countByPreferredDeliveryDateAndPreferredDeliveryTimeSlotAndStatusNotIn(date, slot, TAKES_NO_PLACE);
+  @Query("select o.createdAt from LaundryOrder o where o.createdAt >= ?1")
+  List<Instant> findMomentsSince(Instant from);
+
+  interface OrdersOfACustomer {
+    UUID getCustomer();
+
+    long getOrders();
+
+    BigDecimal getTotal();
+
+    Instant getLastOrderAt();
   }
 
-  long countByPreferredDeliveryDateAndPreferredDeliveryTimeSlotAndStatusNotIn(
-      java.time.LocalDate date, String slot, Collection<OrderStatus> without);
-
-  /** Bulk: how many orders does each of these customers have? */
-  @Query(
-      "select o.customer.id, count(o) from LaundryOrder o "
-          + "where o.customer.id in ?1 group by o.customer.id")
-  List<Object[]> countByCustomerIds(Collection<UUID> ids);
-
-  @Query(
-      "select o.customer.id, coalesce(sum(o.totalAmount), 0), "
-          + "       coalesce(sum(o.paidAmount), 0), max(o.createdAt) "
-          + "  from LaundryOrder o where o.customer.id in ?1 group by o.customer.id")
-  List<Object[]> aggregatesByCustomerIds(Collection<UUID> ids);
+  /** The total is without the cancelled orders. */
+  @Query("""
+      select o.customer.id as customer, count(o) as orders, max(o.createdAt) as lastOrderAt,
+             sum(case when o.status = com.ironman.model.OrderStatus.cancelled then 0 else o.totalAmount end) as total
+      from LaundryOrder o where o.customer.id in ?1 group by o.customer.id""")
+  List<OrdersOfACustomer> sumByCustomers(Collection<UUID> customers);
 }

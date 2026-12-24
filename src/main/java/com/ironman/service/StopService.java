@@ -1,0 +1,194 @@
+package com.ironman.service;
+
+import com.ironman.config.BadRequestException;
+import com.ironman.config.NotFoundException;
+import com.ironman.config.ShopTime;
+import com.ironman.dto.order.GiveStopsRequest;
+import com.ironman.dto.order.PlanResponse;
+import com.ironman.model.LaundryOrder;
+import com.ironman.model.OrderStatus;
+import com.ironman.model.Stop;
+import com.ironman.model.StopKind;
+import com.ironman.model.StopState;
+import com.ironman.model.User;
+import com.ironman.model.UserRole;
+import com.ironman.repository.LaundryOrderRepository;
+import com.ironman.repository.StopRepository;
+import com.ironman.repository.UserRepository;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** The visits to the doors: who goes where and when. */
+@Service
+@RequiredArgsConstructor
+public class StopService {
+  /** From this time on a delivery man looks at the list of the next day, and every change is one message. */
+  private static final LocalTime LIST_IS_OUT = LocalTime.of(18, 0);
+  private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH);
+
+  private final PrincipalService principalService;
+  private final LaundryOrderRepository orderRepository;
+  private final StopRepository stopRepository;
+  private final UserRepository userRepository;
+  private final OrderSteps orderSteps;
+  private final HistoryService historyService;
+  private final NotificationService notificationService;
+
+  // ── The page of the office ───────────────────────────────────────────────────
+
+  @Transactional(readOnly = true)
+  public PlanResponse plan(LocalDate day) {
+    LocalDate shown = day == null ? ShopTime.today() : day;
+    return new PlanResponse(shown,
+        stopRepository.findOfDay(shown).stream().map(PlanResponse.Row::from).toList(),
+        stopRepository.findLeftOver(ShopTime.today(), StopState.NOT_FINISHED).stream().map(PlanResponse.Row::from).toList(),
+        userRepository.findByRoleInOrderByFullName(List.of(UserRole.delivery_man)).stream().filter(User::isActive)
+            .map(man -> new PlanResponse.Person(man.getId(), man.getFullName())).toList());
+  }
+
+  /** Gives visits to a delivery man. Whoever had them does not have them any more, and both get one message. */
+  @Transactional
+  public void give(GiveStopsRequest request) {
+    User who = principalService.currentUser();
+    User man = userRepository.findById(request.deliveryManId())
+        .filter(user -> user.getRole() == UserRole.delivery_man && user.isActive())
+        .orElseThrow(() -> new BadRequestException("Please choose a delivery man whose account is switched on."));
+    // The orders are locked first, always in the same order
+    List<LaundryOrder> orders = stopRepository.findOrdersOf(request.stopIds()).stream()
+        .map(id -> orderRepository.findForUpdate(id).orElseThrow()).toList();
+    List<Stop> stops = stopRepository.findAllById(request.stopIds());
+    if (stops.size() != request.stopIds().stream().distinct().count()) {
+      throw new NotFoundException("Visit not found");
+    }
+
+    var given = new ArrayList<Stop>();
+    Map<UUID, User> losers = new LinkedHashMap<>();
+    Map<UUID, List<Stop>> lost = new HashMap<>();
+    for (Stop stop : stops) {
+      User before = stop.getDeliveryMan();
+      if (isSame(man, before)) {
+        continue;
+      }
+      LaundryOrder order = stop.getOrder();
+      if (!StopState.NOT_FINISHED.contains(stop.getState())) {
+        throw new BadRequestException("The visit of " + order.getOrderNumber() + " is already over.");
+      }
+      if (stop.getKind() == StopKind.delivery && order.getStatus() == OrderStatus.out_for_delivery) {
+        throw new BadRequestException("The parcel of " + order.getOrderNumber() + " is with " + before.getFullName()
+            + ". It has to come back to the shop first.");
+      }
+      stop.setDeliveryMan(man);
+      stop.setState(StopState.planned);
+      stop.setOnTheWayAt(null);
+      stop.setArrivedAt(null);
+      showInOrder(stop, who);
+      historyService.orderChanged(order.getId(), "stop", stop.getId(), "delivery_man",
+          before == null ? null : before.getFullName(), man.getFullName(), request.reason().trim());
+      given.add(stop);
+      if (before != null) {
+        losers.put(before.getId(), before);
+        lost.computeIfAbsent(before.getId(), any -> new ArrayList<>()).add(stop);
+      }
+    }
+    if (given.isEmpty()) {
+      throw new BadRequestException(man.getFullName() + " already has " + (orders.size() == 1 ? "this visit." : "these visits."));
+    }
+    tell(man, News.YOURS, given, null);
+    losers.forEach((id, before) -> tell(before, News.NOT_YOURS, lost.get(id), null));
+  }
+
+  // ── Used by the booking ──────────────────────────────────────────────────────
+
+  /** A visit is offered first to the delivery man who always comes to this area. */
+  void offerToUsualMan(Stop visit) {
+    User usual = visit.getArea().getUsualDeliveryMan();
+    boolean comes = usual != null && usual.isActive() && usual.getRole() == UserRole.delivery_man;
+    visit.setDeliveryMan(comes ? usual : null);
+    visit.setState(comes ? StopState.planned : StopState.open);
+  }
+
+  /** The order says "planned" while somebody has the visit. For the way back only when the clothes are ready. */
+  void showInOrder(Stop visit, User who) {
+    LaundryOrder order = visit.getOrder();
+    boolean planned = visit.getState() == StopState.planned;
+    if (visit.getKind() == StopKind.pickup) {
+      orderSteps.to(order, planned ? OrderStatus.pickup_planned : OrderStatus.booked, who, Instant.now(), null);
+    } else if (order.getStatus() == OrderStatus.ready || order.getStatus() == OrderStatus.delivery_planned) {
+      orderSteps.to(order, planned ? OrderStatus.delivery_planned : OrderStatus.ready, who, Instant.now(), null);
+    }
+  }
+
+  void tellAboutNewVisits(LaundryOrder order) {
+    order.getStops().stream().filter(stop -> stop.getDeliveryMan() != null)
+        .forEach(stop -> tell(stop.getDeliveryMan(), News.YOURS, List.of(stop), null));
+  }
+
+  /** @param before who had it, or nobody */
+  void tellAboutMovedVisit(Stop visit, User before, String timeBefore) {
+    User now = visit.getDeliveryMan();
+    if (before != null && !isSame(before, now)) {
+      tell(before, News.NOT_YOURS, List.of(visit), timeBefore);
+      before = null;
+    }
+    if (now != null) {
+      tell(now, before == null ? News.YOURS : News.CHANGED, List.of(visit), null);
+    }
+  }
+
+  void tellAboutCancelledVisit(Stop visit) {
+    if (visit.getDeliveryMan() != null) {
+      tell(visit.getDeliveryMan(), News.CANCELLED, List.of(visit), null);
+    }
+  }
+
+  /** "Sat 26 Dec, 10:00-12:00" */
+  static String timeOf(Stop visit) {
+    return visit.getDay().format(DAY) + ", " + visit.getWindow().getStartsAt() + "-" + visit.getWindow().getEndsAt();
+  }
+
+  @RequiredArgsConstructor
+  private enum News {
+    YOURS("New visit for you", " new visits for you"),
+    NOT_YOURS("A visit is not yours any more", " visits are not yours any more"),
+    CHANGED("A visit has changed", " visits have changed"),
+    CANCELLED("Cancelled: do not go there", " visits are cancelled: do not go there");
+
+    private final String one;
+    private final String many;
+  }
+
+  /** Only about lists that he has already seen: today's, and from the evening on tomorrow's. */
+  private void tell(User man, News news, List<Stop> visits, String oldTime) {
+    List<Stop> seen = visits.stream().filter(visit -> isListOut(visit.getDay())).toList();
+    if (seen.isEmpty()) {
+      return;
+    }
+    String body = seen.stream()
+        .map(visit -> (visit.getKind() == StopKind.pickup ? "Pickup " : "Delivery ") + visit.getOrder().getOrderNumber()
+            + ", " + (oldTime == null ? timeOf(visit) : oldTime) + ", " + visit.getArea().getName())
+        .collect(Collectors.joining("\n"));
+    notificationService.notifyUser(man, seen.size() == 1 ? news.one : seen.size() + news.many, body, "stop",
+        seen.get(0).getOrder().getId());
+  }
+
+  private static boolean isSame(User one, User other) {
+    return one != null && other != null && one.getId().equals(other.getId());
+  }
+
+  private static boolean isListOut(LocalDate day) {
+    return !Instant.now().isBefore(ShopTime.at(day.minusDays(1), LIST_IS_OUT));
+  }
+}

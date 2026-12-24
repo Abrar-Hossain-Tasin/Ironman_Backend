@@ -143,30 +143,29 @@ class SignInTest extends ApiTest {
   @Test
   void aSwitchedOffAccountStopsAtOnce() {
     var ironer = staff(UserRole.ironer);
-    ironer.api().get("/worker/assignments").ok();
+    ironer.api().get("/notifications").ok();
     var operations = shop().operations().api();
     operations.put("/auth/admin/staff/" + ironer.id() + "/deactivate", "reason", "Left the shop").ok();
-    ironer.api().get("/worker/assignments").refused(401);
+    ironer.api().get("/notifications").refused(401);
     ironer.api().post("/auth/refresh").refused(401);
     visitor().post("/auth/login", "login", ironer.phone(), "password", PASSWORD).refused(401);
     operations.put("/auth/admin/staff/" + ironer.id() + "/activate", "reason", "Is back").ok();
-    ironer.api().get("/worker/assignments").refused(401); // signs in again
+    ironer.api().get("/notifications").refused(401); // signs in again
     var back = signedIn(ironer.phone(), PASSWORD);
-    back.get("/worker/assignments").ok();
+    back.get("/notifications").ok();
     // A sign-in that began just before the switching off is not among those that were ended.
     assertThat(db.update("update users set is_active = false where id = ?::uuid", ironer.id().toString())).isEqualTo(1);
-    back.get("/worker/assignments").refused(401);
+    back.get("/notifications").refused(401);
     back.post("/auth/refresh").refused(401);
   }
 
   @Test
   void aNewRoleCountsAtOnce() {
     var person = staff(UserRole.ironer);
-    person.api().get("/delivery/assignments").refused(403);
+    person.api().post("/delivery/location", "latitude", 23.7, "longitude", 90.4).refused(403);
     shop().operations().api().put("/auth/admin/staff/" + person.id(), "fullName", person.name(), "phone", person.phone(),
         "role", "delivery_man", "active", true, "reason", "Changes to delivery").ok();
-    person.api().get("/delivery/assignments").ok();
-    person.api().get("/worker/assignments").refused(403);
+    person.api().post("/delivery/location", "latitude", 23.7, "longitude", 90.4).ok();
   }
 
   // ── A sign-in and its end ────────────────────────────────────────────────

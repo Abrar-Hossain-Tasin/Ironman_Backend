@@ -1,17 +1,27 @@
 package com.ironman.dto.order;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * What it will cost, before the last button.
+ *
+ * @param lines in the order in which they were asked
+ */
 public record QuoteResponse(
-    List<QuoteLine> lines,
-    BigDecimal subtotal,
+    List<Line> lines,
+    BigDecimal servicesTotal,
+    BigDecimal deliveryCharge,
+    BigDecimal freeDeliveryFrom,
     BigDecimal discountAmount,
-    String appliedCouponCode,
-    BigDecimal total
+    String couponCode,
+    BigDecimal total,
+    int serviceDays,
+    LocalDate earliestReturnDay
 ) {
-  public record QuoteLine(
+  public record Line(
       UUID clothingTypeId,
       String clothingTypeName,
       UUID serviceCategoryId,

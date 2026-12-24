@@ -1,23 +1,26 @@
 package com.ironman.model;
 
+import java.util.EnumSet;
+import java.util.Set;
+
+/** Section 2 of REQUIREMENTS.md. While the clothes are in the shop, it is the step of the slowest part. */
 public enum OrderStatus {
-  pending,
-  confirmed,
-  pickup_assigned,
+  booked,
+  pickup_planned,
+  on_the_way_to_pickup,
   picked_up,
-  in_wash,
-  wash_complete,
-  in_dry_clean,
-  dry_clean_complete,
-  waiting_for_iron,
-  in_iron,
-  iron_complete,
+  in_shop,
+  sorted,
+  cleaning,
+  ironing,
+  final_check,
   ready,
-  delivery_assigned,
+  delivery_planned,
   out_for_delivery,
   delivered,
-  delivery_failed,
-  returned,
-  disputed,
-  cancelled
+  closed,
+  cancelled;
+
+  public static final Set<OrderStatus> BEFORE_PICKUP = EnumSet.of(booked, pickup_planned, on_the_way_to_pickup);
+  public static final Set<OrderStatus> IN_THE_SHOP = EnumSet.range(in_shop, ready);
 }

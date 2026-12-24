@@ -1,37 +1,39 @@
 package com.ironman.dto.order;
 
 import com.ironman.model.OrderTracking;
+import com.ironman.model.PartKind;
 import com.ironman.model.UserRole;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * One line of the history of an order.
+ *
+ * @param part      empty: the whole order
+ * @param updatedBy empty: the system, or somebody whose name is not for this reader
+ */
 public record TrackingResponse(
     UUID id,
     UUID orderId,
+    String orderNumber,
+    PartKind part,
     String status,
-    String statusLabel,
     String description,
-    UUID updatedBy,
-    String updatedByName,
+    String updatedBy,
     UserRole actorRole,
-    BigDecimal locationLat,
-    BigDecimal locationLng,
     Instant timestamp
 ) {
-  public static TrackingResponse from(OrderTracking tracking) {
+  public static TrackingResponse from(OrderTracking tracking, boolean withName) {
     var user = tracking.getUpdatedBy();
     return new TrackingResponse(
         tracking.getId(),
         tracking.getOrder().getId(),
+        tracking.getOrder().getOrderNumber(),
+        tracking.getPart(),
         tracking.getStatus(),
-        tracking.getStatusLabel(),
         tracking.getDescription(),
-        user == null ? null : user.getId(),
-        user == null ? "System" : user.getFullName(),
+        user == null || !withName ? null : user.getFullName(),
         tracking.getActorRole(),
-        tracking.getLocationLat(),
-        tracking.getLocationLng(),
         tracking.getTimestamp()
     );
   }

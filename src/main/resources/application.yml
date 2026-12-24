@@ -71,6 +71,8 @@ spring:
     open-in-view: false
     properties:
       hibernate:
+        # A list of orders asks for the lines, parts and visits of all of them at once, not one order after the other
+        default_batch_fetch_size: 100
         jdbc:
           time_zone: Asia/Dhaka
 

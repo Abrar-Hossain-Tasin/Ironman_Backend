@@ -2,14 +2,14 @@ package com.ironman.service;
 
 import com.ironman.config.NotFoundException;
 import com.ironman.config.Right;
+import com.ironman.config.ShopTime;
 import com.ironman.model.LaundryOrder;
-import com.ironman.model.OrderAssignment;
+import com.ironman.model.StopState;
 import com.ironman.model.User;
 import com.ironman.model.UserRole;
 import com.ironman.repository.LaundryOrderRepository;
-import com.ironman.repository.OrderAssignmentRepository;
-import java.time.LocalDate;
-import java.time.ZoneId;
+import com.ironman.repository.StopRepository;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -21,17 +21,22 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class OrderAccess {
-  private static final ZoneId DHAKA = ZoneId.of("Asia/Dhaka");
-
   private final PrincipalService principalService;
   private final LaundryOrderRepository orderRepository;
-  private final OrderAssignmentRepository assignmentRepository;
+  private final StopRepository stopRepository;
 
   public LaundryOrder load(UUID id) {
+    return checked(orderRepository.findById(id));
+  }
+
+  /** The first line of every method that changes an order. */
+  public LaundryOrder loadForUpdate(UUID id) {
+    return checked(orderRepository.findForUpdate(id));
+  }
+
+  private LaundryOrder checked(Optional<LaundryOrder> found) {
     User user = principalService.currentUser();
-    return orderRepository.findById(id)
-        .filter(order -> maySee(user, order))
-        .orElseThrow(() -> new NotFoundException("Order not found"));
+    return found.filter(order -> maySee(user, order)).orElseThrow(() -> new NotFoundException("Order not found"));
   }
 
   private boolean maySee(User user, LaundryOrder order) {
@@ -39,15 +44,9 @@ public class OrderAccess {
       return order.getCustomer().getId().equals(user.getId());
     }
     if (user.getRole() == UserRole.delivery_man) {
-      return assignmentRepository.findByOrderIdAndAssignedToId(order.getId(), user.getId()).stream()
-          .anyMatch(OrderAccess::isOfToday);
+      // He sees phone number and address until the end of the day on which his visit was over
+      return stopRepository.isWith(order.getId(), user.getId(), StopState.NOT_FINISHED, ShopTime.startOf(ShopTime.today()));
     }
     return Right.SEE_ALL_ORDERS.allows(user.getRole());
-  }
-
-  /** A delivery man sees phone number and address until the end of the day on which the task was finished. */
-  static boolean isOfToday(OrderAssignment task) {
-    return task.getCompletedAt() == null
-        || !task.getCompletedAt().isBefore(LocalDate.now(DHAKA).atStartOfDay(DHAKA).toInstant());
   }
 }

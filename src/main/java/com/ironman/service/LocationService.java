@@ -4,18 +4,19 @@ import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
 import com.ironman.dto.location.LocationResponse;
 import com.ironman.dto.location.LocationUpdateRequest;
-import com.ironman.model.AssignmentStatus;
-import com.ironman.model.AssignmentType;
 import com.ironman.model.DeliveryLocation;
 import com.ironman.model.LaundryOrder;
+import com.ironman.model.StopState;
 import com.ironman.model.User;
 import com.ironman.repository.DeliveryLocationRepository;
 import com.ironman.repository.LaundryOrderRepository;
-import com.ironman.repository.OrderAssignmentRepository;
+import com.ironman.repository.StopRepository;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -32,16 +33,13 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RequiredArgsConstructor
 public class LocationService {
 
-    private static final List<AssignmentType> TRACKABLE_ASSIGNMENT_TYPES =
-            List.of(AssignmentType.pickup, AssignmentType.delivery);
-    private static final List<AssignmentStatus> ACTIVE_ASSIGNMENT_STATUSES =
-            List.of(AssignmentStatus.accepted, AssignmentStatus.in_progress);
+    private static final Set<StopState> ON_THE_ROAD = EnumSet.of(StopState.on_the_way, StopState.arrived);
 
     private final PrincipalService principalService;
     private final DeliveryLocationRepository locationRepository;
     private final LaundryOrderRepository orderRepository;
     private final OrderAccess orderAccess;
-    private final OrderAssignmentRepository assignmentRepository;
+    private final StopRepository stopRepository;
 
     private final Map<UUID, List<SseEmitter>> subscribers = new ConcurrentHashMap<>();
 
@@ -60,16 +58,8 @@ public class LocationService {
         if (req.orderId() != null) {
             order = orderRepository.findById(req.orderId())
                     .orElseThrow(() -> new NotFoundException("Order not found"));
-            boolean assignedToOrder = assignmentRepository
-                    .existsByOrderIdAndAssignedToIdAndAssignmentTypeInAndStatusIn(
-                            order.getId(),
-                            me.getId(),
-                            TRACKABLE_ASSIGNMENT_TYPES,
-                            ACTIVE_ASSIGNMENT_STATUSES
-                    );
-            if (!assignedToOrder) {
-                throw new BadRequestException(
-                        "Location can only be shared for an accepted or active pickup/delivery assignment");
+            if (!stopRepository.existsByOrderIdAndDeliveryManIdAndStateIn(order.getId(), me.getId(), ON_THE_ROAD)) {
+                throw new BadRequestException("The place is only shared for a visit that you are on the way to.");
             }
         }
 

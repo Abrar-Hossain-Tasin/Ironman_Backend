@@ -42,6 +42,10 @@ public class ChangeLogEntry {
   @Column(name = "subject_id", nullable = false)
   private String subjectId;
 
+  /** Filled, if the change belongs to an order. */
+  @Column(name = "order_id")
+  private UUID orderId;
+
   @Column(nullable = false)
   private String what;
 

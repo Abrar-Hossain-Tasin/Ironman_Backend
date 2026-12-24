@@ -28,7 +28,7 @@ public class AdminAuditController {
     return orderTrackingRepository
         .findAllByOrderByTimestampDesc(PageRequest.of(0, safeLimit))
         .stream()
-        .map(TrackingResponse::from)
+        .map(line -> TrackingResponse.from(line, true))
         .toList();
   }
 }

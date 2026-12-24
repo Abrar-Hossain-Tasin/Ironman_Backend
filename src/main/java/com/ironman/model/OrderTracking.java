@@ -18,6 +18,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+/** An order, or one of its parts, got a new status. */
 @Getter
 @Setter
 @NoArgsConstructor
@@ -32,14 +33,16 @@ public class OrderTracking {
   @JoinColumn(name = "order_id")
   private LaundryOrder order;
 
-  @Column(nullable = false, length = 64)
-  private String status;
+  /** Empty: the whole order. */
+  @Enumerated(EnumType.STRING)
+  private PartKind part;
 
-  @Column(name = "status_label", nullable = false, length = 128)
-  private String statusLabel;
+  @Column(nullable = false)
+  private String status;
 
   private String description;
 
+  /** Empty: the system. */
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "updated_by")
   private User updatedBy;
@@ -54,6 +57,10 @@ public class OrderTracking {
   @Column(name = "location_lng")
   private BigDecimal locationLng;
 
+  /** When it happened. A phone without internet tells it later. */
   @Column(nullable = false)
   private Instant timestamp = Instant.now();
+
+  @Column(name = "saved_at", nullable = false)
+  private Instant savedAt = Instant.now();
 }

@@ -1,0 +1,18 @@
+[
+  { "name": "Five shirts to iron", "lines": [[5, 20]], "services": 100, "delivery": 40, "total": 140 },
+  { "name": "A suit to dry clean and four shirts to wash and iron", "lines": [[1, 400], [4, 50]], "services": 600, "delivery": 0, "total": 600 },
+  { "name": "Exactly 300 taka of work: delivery is free", "lines": [[6, 50]], "services": 300, "delivery": 0, "total": 300 },
+  { "name": "One of the six shirts is missing at the door", "lines": [[5, 50]], "services": 250, "delivery": 40, "total": 290 },
+  { "name": "Four shirts instead of five", "lines": [[4, 20]], "services": 80, "delivery": 40, "total": 120 },
+  { "name": "Two of five shirts are ironed, then the order is cancelled", "lines": [[2, 20]], "services": 40, "delivery": 40, "total": 80 },
+  { "name": "Nothing is finished: only the delivery charge", "lines": [[0, 20]], "services": 0, "delivery": 40, "total": 40 },
+  { "name": "The third trip costs 40 taka", "lines": [[5, 20]], "extraTrips": 40, "services": 100, "delivery": 40, "total": 180 },
+  { "name": "The discount does not take the free delivery away", "lines": [[6, 50]], "coupon": { "type": "fixed", "value": 30, "least": 0 }, "services": 300, "delivery": 0, "discount": 30, "total": 270 },
+  { "name": "Ten percent", "lines": [[5, 20]], "coupon": { "type": "percent", "value": 10, "least": 50 }, "services": 100, "delivery": 40, "discount": 10, "total": 130 },
+  { "name": "Ten percent, but not more than 25 taka", "lines": [[8, 50]], "coupon": { "type": "percent", "value": 10, "least": 0, "most": 25 }, "services": 400, "delivery": 0, "discount": 25, "total": 375 },
+  { "name": "Five percent of 135 taka: poisha are kept", "lines": [[1, 135]], "coupon": { "type": "percent", "value": 5, "least": 0 }, "services": 135, "delivery": 40, "discount": 6.75, "total": 168.25 },
+  { "name": "12.5 percent of 90.50 taka is rounded to the nearest poisha", "lines": [[1, 90.5]], "coupon": { "type": "percent", "value": 12.5, "least": 0 }, "services": 90.5, "delivery": 40, "discount": 11.31, "total": 119.19 },
+  { "name": "Too little work left for the coupon", "lines": [[2, 20]], "coupon": { "type": "fixed", "value": 30, "least": 50 }, "services": 40, "delivery": 40, "discount": 0, "total": 80 },
+  { "name": "A coupon is never above the work", "lines": [[1, 20]], "coupon": { "type": "fixed", "value": 50, "least": 0 }, "services": 20, "delivery": 40, "discount": 20, "total": 40 },
+  { "name": "A credit pays the rest and not more", "lines": [[2, 20]], "credit": 100, "services": 40, "delivery": 40, "credited": 80, "total": 0 }
+]

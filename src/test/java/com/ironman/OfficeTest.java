@@ -82,11 +82,11 @@ class OfficeTest extends ApiTest {
     assertThat(customer.api().get("/coupons/active").ok().text()).contains("TENOFF");
     shop.tryToBook(customer, "TENOFF", shop.item(1, "Shirt", "Iron")).refused(400); // too small
     var order = shop.tryToBook(customer, "tenoff", shop.item(5, "Shirt", "Iron")).ok();
-    assertThat(order.money("$.totalAmount")).isEqualByComparingTo("90");
+    assertThat(order.money("$.totalAmount")).isEqualByComparingTo("130"); // 100 of work, 10 off, 40 for the delivery
     shop.tryToBook(customer, "TENOFF", shop.item(5, "Shirt", "Iron")).refused(400); // once for each person
     admin.put("/admin/coupons/" + coupon, "code", "TENOFF", "discountType", "fixed", "discountValue", 30, "minOrderAmount", 0,
         "maxUsesPerUser", 1, "active", true).ok();
-    assertThat(shop.tryToBook(customer(), "TENOFF", shop.item(5, "Shirt", "Iron")).ok().money("$.totalAmount")).isEqualByComparingTo("70");
+    assertThat(shop.tryToBook(customer(), "TENOFF", shop.item(5, "Shirt", "Iron")).ok().money("$.totalAmount")).isEqualByComparingTo("110");
     admin.delete("/admin/coupons/" + coupon).ok();
     shop.tryToBook(customer(), "TENOFF", shop.item(5, "Shirt", "Iron")).refused(400);
     assertThat(admin.get("/admin/coupons").ok().text()).contains("TENOFF");
@@ -225,7 +225,7 @@ class OfficeTest extends ApiTest {
   @Test
   void theOperationsAdminSeesTheWorkAndNotTheMoney() {
     var shop = shop();
-    shop.deliveredOrder(customer());
+    shop.book(customer(), shop.item(1, "Shirt", "Iron"));
     var forOperations = shop.operations().api().get("/admin/reports/summary?window=7").ok();
     assertThat(forOperations.<Integer>read("$.orderCount")).isPositive();
     assertThat(forOperations.text("$.grossRevenue")).isNull();
@@ -238,17 +238,28 @@ class OfficeTest extends ApiTest {
     var shop = shop();
     var admin = shop.operations().api();
     var customer = customer();
-    UUID order = shop.deliveredOrder(customer);
-    assertThat(admin.get("/admin/orders?status=delivered").ok().text()).contains(order.toString());
-    assertThat(admin.get("/orders/search?status=delivered&from=" + Shop.day(-1) + "&minAmount=40&size=100").ok().text()).contains(order.toString());
+    UUID order = shop.book(customer, shop.item(2, "Shirt", "Iron"));
+    UUID cancelled = shop.book(customer, shop.item(2, "Shirt", "Iron"));
+    admin.put("/orders/" + cancelled + "/cancel", "reason", "Called us").ok();
+    assertThat(admin.get("/admin/orders?status=pickup_planned").ok().text()).contains(order.toString()).doesNotContain(cancelled.toString());
+    assertThat(admin.get("/orders/search?status=pickup_planned&from=" + Shop.day(0) + "&to=" + Shop.day(0) + "&minAmount=80&maxAmount=80&size=100")
+        .ok().text()).contains(order.toString());
+    assertThat(admin.get("/orders/search?to=" + Shop.day(-1) + "&size=100").ok().text()).doesNotContain(order.toString());
     for (String words : List.of("0" + customer.phone().substring(4), customer.phone().substring(6), customer.name().replace(" ", "%20"), customer.email())) {
       assertThat(admin.get("/admin/customers?q=" + words).ok().text()).contains(customer.id().toString());
     }
     var card = admin.get("/admin/customers/" + customer.id()).ok();
-    assertThat(card.<Integer>read("$.orderCount")).isEqualTo(1);
-    assertThat(card.money("$.totalSpent")).isEqualByComparingTo("40");
-    assertThat(admin.get("/admin/reports/summary?window=7").ok().<Integer>read("$.orderCount")).isPositive();
-    assertThat(admin.get("/admin/assignments").ok().text()).contains(order.toString());
+    assertThat(card.<Integer>read("$.orderCount")).isEqualTo(2);
+    assertThat(card.money("$.totalSpent")).isEqualByComparingTo("80"); // the cancelled one does not count
+    var row = "$.content[?(@.id=='" + customer.id() + "')]";
+    var list = admin.get("/admin/customers?q=" + customer.phone().substring(6)).ok();
+    assertThat(list.<List<Integer>>read(row + ".orderCount")).containsExactly(2);
+    assertThat(list.<List<Double>>read(row + ".totalSpent")).containsExactly(80.0);
+    var report = admin.get("/admin/reports/summary?window=7").ok();
+    assertThat(report.<Integer>read("$.orderCount")).isPositive();
+    assertThat(report.<List<String>>read("$.topServices[*].name")).contains("Iron");
+    assertThat(report.<Integer>read("$.daily.length()")).isEqualTo(7);
+    assertThat(report.<Integer>read("$.daily[6].orders")).isPositive();
     assertThat(admin.get("/admin/audit/order-tracking").ok().<Integer>read("$.length()")).isPositive();
   }
 

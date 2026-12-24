@@ -36,9 +36,6 @@ public class OrderReceipt {
   @Column(name = "generated_at", nullable = false)
   private Instant generatedAt = Instant.now();
 
-  @Column(name = "file_path")
-  private String filePath;
-
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "generated_by")
   private User generatedBy;

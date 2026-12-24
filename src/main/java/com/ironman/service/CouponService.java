@@ -6,18 +6,18 @@ import com.ironman.dto.order.CouponRequest;
 import com.ironman.dto.order.CouponResponse;
 import com.ironman.model.Coupon;
 import com.ironman.model.CouponRedemption;
-import com.ironman.model.DiscountType;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.User;
 import com.ironman.repository.CouponRedemptionRepository;
 import com.ironman.repository.CouponRepository;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -27,21 +27,53 @@ public class CouponService {
   private final CouponRepository couponRepository;
   private final CouponRedemptionRepository redemptionRepository;
 
-  public record AppliedCoupon(Coupon coupon, BigDecimal discountAmount) {}
+  /** A coupon that may be used, and what it takes off. */
+  public record Applied(Coupon coupon, BigDecimal discount) {}
 
   /**
-   * Verifies a coupon code against the given subtotal and customer, returning
-   * the resolved discount. Throws BadRequestException with a user-readable
-   * message for every failure case.
+   * For showing a price. Nothing without a code; a code that cannot be used is refused with a reason
+   * that the customer understands.
    */
   @Transactional(readOnly = true)
-  public AppliedCoupon validate(String code, BigDecimal subtotal, User customer) {
-    if (code == null || code.isBlank()) {
+  public Applied check(String code, BigDecimal services, User customer) {
+    return isEmpty(code) ? null : checked(couponRepository.findByCodeIgnoreCase(code.trim()), services, customer);
+  }
+
+  /** For a booking: the coupon is locked until the order is saved, so two people cannot take the last use. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public Applied take(String code, BigDecimal services, User customer) {
+    if (isEmpty(code)) {
       return null;
     }
-    Coupon coupon = couponRepository.findByCodeIgnoreCase(code.trim())
-        .orElseThrow(() -> new BadRequestException("Invalid coupon code"));
+    Applied applied = checked(couponRepository.findForUpdate(code.trim()), services, customer);
+    applied.coupon().setCurrentUses(applied.coupon().getCurrentUses() + 1);
+    return applied;
+  }
 
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void redeem(Applied applied, LaundryOrder order) {
+    if (applied == null) {
+      return;
+    }
+    var redemption = new CouponRedemption();
+    redemption.setCoupon(applied.coupon());
+    redemption.setOrder(order);
+    redemption.setCustomer(order.getCustomer());
+    redemption.setDiscountAmount(applied.discount());
+    redemptionRepository.save(redemption);
+  }
+
+  /** The order was cancelled before the pickup, so the coupon can be used again. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void giveBack(LaundryOrder order) {
+    if (order.getCouponCode() != null) {
+      couponRepository.findForUpdate(order.getCouponCode())
+          .ifPresent(coupon -> coupon.setCurrentUses(Math.max(0, coupon.getCurrentUses() - 1)));
+    }
+  }
+
+  private Applied checked(Optional<Coupon> found, BigDecimal services, User customer) {
+    Coupon coupon = found.orElseThrow(() -> new BadRequestException("Invalid coupon code"));
     Instant now = Instant.now();
     if (!coupon.isActive()) {
       throw new BadRequestException("Coupon is not active");
@@ -55,49 +87,17 @@ public class CouponService {
     if (coupon.getMaxUses() != null && coupon.getCurrentUses() >= coupon.getMaxUses()) {
       throw new BadRequestException("Coupon usage limit reached");
     }
-    if (subtotal.compareTo(coupon.getMinOrderAmount()) < 0) {
-      throw new BadRequestException(
-          "Minimum order amount for this coupon is BDT " + coupon.getMinOrderAmount());
+    if (services.compareTo(coupon.getMinOrderAmount()) < 0) {
+      throw new BadRequestException("Minimum order amount for this coupon is BDT " + coupon.getMinOrderAmount());
     }
-    long redemptions = redemptionRepository.countByCouponIdAndCustomerId(
-        coupon.getId(), customer.getId());
-    if (redemptions >= coupon.getMaxUsesPerUser()) {
+    if (redemptionRepository.countUses(coupon.getId(), customer.getId()) >= coupon.getMaxUsesPerUser()) {
       throw new BadRequestException("You have already used this coupon");
     }
-
-    BigDecimal discount;
-    if (coupon.getDiscountType() == DiscountType.percent) {
-      discount = subtotal.multiply(coupon.getDiscountValue())
-          .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-      if (coupon.getMaxDiscountAmount() != null
-          && discount.compareTo(coupon.getMaxDiscountAmount()) > 0) {
-        discount = coupon.getMaxDiscountAmount();
-      }
-    } else {
-      discount = coupon.getDiscountValue();
-    }
-    if (discount.compareTo(subtotal) > 0) {
-      discount = subtotal;
-    }
-    return new AppliedCoupon(coupon, discount.setScale(2, RoundingMode.HALF_UP));
+    return new Applied(coupon, PriceRule.discount(services, coupon));
   }
 
-  @Transactional
-  public void recordRedemption(AppliedCoupon applied, LaundryOrder order, User customer) {
-    if (applied == null) {
-      return;
-    }
-    Coupon coupon = applied.coupon();
-    coupon.setCurrentUses(coupon.getCurrentUses() + 1);
-    coupon.setUpdatedAt(Instant.now());
-    couponRepository.save(coupon);
-
-    var redemption = new CouponRedemption();
-    redemption.setCoupon(coupon);
-    redemption.setOrder(order);
-    redemption.setCustomer(customer);
-    redemption.setDiscountAmount(applied.discountAmount());
-    redemptionRepository.save(redemption);
+  private static boolean isEmpty(String code) {
+    return code == null || code.isBlank();
   }
 
   @Transactional
@@ -150,7 +150,7 @@ public class CouponService {
         .filter(c -> c.getValidTo() == null || !now.isAfter(c.getValidTo()))
         .filter(c -> c.getMaxUses() == null || c.getCurrentUses() < c.getMaxUses())
         .filter(c -> {
-          long used = redemptionRepository.countByCouponIdAndCustomerId(c.getId(), customer.getId());
+          long used = redemptionRepository.countUses(c.getId(), customer.getId());
           return used < c.getMaxUsesPerUser();
         })
         .map(CouponResponse::from)

@@ -1,0 +1,56 @@
+package com.ironman.repository;
+
+import com.ironman.model.Stop;
+import com.ironman.model.StopKind;
+import com.ironman.model.StopState;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+
+public interface StopRepository extends JpaRepository<Stop, UUID> {
+
+  interface TakenPlaces {
+    LocalDate getDay();
+
+    int getWindow();
+
+    long getTaken();
+  }
+
+  /** Counted like the database does it, when a visit is booked: the rule window_is_full. */
+  @Query("""
+      select s.day as day, s.window.id as window, count(s) as taken from Stop s
+      where s.day between ?1 and ?2 and s.state <> com.ironman.model.StopState.cancelled group by s.day, s.window.id""")
+  List<TakenPlaces> findTakenPlaces(LocalDate first, LocalDate last);
+
+  @EntityGraph(attributePaths = {"order", "order.customer", "area", "window", "deliveryMan"})
+  @Query("""
+      select s from Stop s where s.day = ?1 and s.state <> com.ironman.model.StopState.cancelled
+      order by s.window.startsAt, s.area.displayOrder, s.area.name, s.order.orderNumber, s.kind""")
+  List<Stop> findOfDay(LocalDate day);
+
+  /** Visits of days that are over, and nobody has finished them. */
+  @EntityGraph(attributePaths = {"order", "order.customer", "area", "window", "deliveryMan"})
+  @Query("select s from Stop s where s.day < ?1 and s.state in ?2 order by s.day, s.window.startsAt, s.order.orderNumber")
+  List<Stop> findLeftOver(LocalDate today, Collection<StopState> notFinished);
+
+  boolean existsByOrderIdAndDeliveryManIdAndStateIn(UUID order, UUID deliveryMan, Collection<StopState> states);
+
+  /** Who brought it. */
+  Optional<Stop> findFirstByOrderIdAndKindAndStateOrderByTripNumberDesc(UUID order, StopKind kind, StopState state);
+
+  @Query("select distinct s.order.id from Stop s where s.id in ?1 order by s.order.id")
+  List<UUID> findOrdersOf(Collection<UUID> stops);
+
+  /** A delivery man may see an order while he has a visit of it, and until the end of the day on which it was finished. */
+  @Query("""
+      select count(s) > 0 from Stop s where s.order.id = ?1 and s.deliveryMan.id = ?2
+      and (s.state in ?3 or (s.finishedAt >= ?4 and s.state <> com.ironman.model.StopState.cancelled))""")
+  boolean isWith(UUID order, UUID deliveryMan, Collection<StopState> notFinished, Instant since);
+}

@@ -116,6 +116,16 @@ public abstract class ApiTest {
     return api;
   }
 
+  /** The tests share the days and windows. Only the last window is as full as in a small shop. */
+  private void makeRoom() {
+    db.update("update time_windows set max_stops = case when id = 5 then 3 else 1000 end");
+    db.update("""
+        insert into shop_settings (version, delivery_charge, free_delivery_from, extra_trip_charge, credit_limit, credit_days, loss_factor,
+          claim_hours, change_amount, default_piece_limit, bkash_number, shop_phone, reason)
+        select version + 1, delivery_charge, free_delivery_from, extra_trip_charge, credit_limit, credit_days, loss_factor,
+          claim_hours, change_amount, 100000, '01700000000', '01700000001', 'Room for the tests' from shop_settings""");
+  }
+
   /** The people of the shop. The same ones for all tests. */
   protected Shop shop() {
     synchronized (ApiTest.class) {
@@ -123,9 +133,10 @@ public abstract class ApiTest {
         shopPort = port;
         shop = new Shop(staff(UserRole.owner), staff(UserRole.operations_admin), staff(UserRole.accounts_admin),
             staff(UserRole.delivery_man), staff(UserRole.delivery_man), staff(UserRole.shift_lead),
-            staff(UserRole.stain_expert), staff(UserRole.ironer), null);
+            staff(UserRole.stain_expert), staff(UserRole.ironer), staff(UserRole.packer), null);
         shop = new Shop(shop.owner(), shop.operations(), shop.accounts(), shop.delivery(), shop.otherDelivery(), shop.shiftLead(),
-            shop.stainExpert(), shop.ironer(), area(shop.delivery(), true));
+            shop.stainExpert(), shop.ironer(), shop.packer(), area(shop.delivery(), true));
+        makeRoom();
       }
       return shop;
     }

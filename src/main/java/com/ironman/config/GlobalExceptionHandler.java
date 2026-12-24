@@ -2,6 +2,7 @@ package com.ironman.config;
 
 import jakarta.persistence.PersistenceException;
 import java.net.URI;
+import java.util.Map;
 import org.postgresql.util.PSQLException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -20,6 +21,14 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 public class GlobalExceptionHandler {
   /** PostgreSQL's error numbers for unique, foreign key, not null and check begin like this. */
   private static final String BROKEN_RULE = "23";
+  /** Two people wanted the same two things in different order. One of them has to try again. */
+  private static final String DEADLOCK = "40P01";
+  /** What a rule means for the person. All other rules get the general text. */
+  private static final Map<String, String> RULES = Map.of(
+      "window_is_full", "This time is full. Please choose another one.",
+      "day_is_full", "Too many pieces are promised for this return day already. Please choose a later one.",
+      "day_is_off", "The shop is closed on this day. Please choose another one.",
+      "coupon_is_used_up", "This coupon has been used up.");
 
   @ExceptionHandler(NotFoundException.class)
   ProblemDetail notFound(NotFoundException ex) {
@@ -75,10 +84,11 @@ public class GlobalExceptionHandler {
   ProblemDetail databaseRule(RuntimeException ex) {
     for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
       if (cause instanceof PSQLException refused && refused.getServerErrorMessage() != null
-          && refused.getSQLState().startsWith(BROKEN_RULE)) {
-        var problem = problem(HttpStatus.CONFLICT, "Not possible",
-            "This is not possible, or somebody else was faster. Load the page again and check.");
-        problem.setProperty("rule", refused.getServerErrorMessage().getConstraint());
+          && (refused.getSQLState().startsWith(BROKEN_RULE) || refused.getSQLState().equals(DEADLOCK))) {
+        String rule = refused.getServerErrorMessage().getConstraint();
+        var problem = problem(HttpStatus.CONFLICT, "Not possible", RULES.getOrDefault(rule == null ? "" : rule,
+            "This is not possible, or somebody else was faster. Load the page again and check."));
+        problem.setProperty("rule", rule);
         return problem;
       }
     }

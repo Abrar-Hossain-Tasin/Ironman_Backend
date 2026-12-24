@@ -31,12 +31,19 @@ public class HistoryService {
    */
   @Transactional(propagation = Propagation.MANDATORY)
   public void changed(String subject, Object id, String what, Object oldValue, Object newValue, String reason) {
+    orderChanged(null, subject, id, what, oldValue, newValue, reason);
+  }
+
+  /** The same for something that belongs to an order, so that the page of the order can show it. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void orderChanged(UUID order, String subject, Object id, String what, Object oldValue, Object newValue, String reason) {
     User actor = principalService.currentUser();
     var entry = new ChangeLogEntry();
     entry.setChangedBy(actor.getId());
     entry.setActorRole(actor.getRole());
     entry.setSubject(subject);
     entry.setSubjectId(id.toString());
+    entry.setOrderId(order);
     entry.setWhat(what);
     entry.setOldValue(oldValue == null ? null : oldValue.toString());
     entry.setNewValue(newValue == null ? null : newValue.toString());

@@ -3,13 +3,12 @@ package com.ironman.controller;
 import com.ironman.config.Needs;
 import com.ironman.config.Right;
 import com.ironman.dto.common.ReportSummaryResponse;
-import com.ironman.dto.order.AssignmentResponse;
 import com.ironman.dto.order.ReviewResponse;
 import com.ironman.dto.user.UserSummary;
 import com.ironman.model.UserRole;
-import com.ironman.service.AdminService;
 import com.ironman.service.ReportService;
 import com.ironman.service.ReviewService;
+import com.ironman.service.StaffService;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -23,20 +22,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/admin")
 @RequiredArgsConstructor
 public class AdminController {
-  private final AdminService adminService;
+  private final StaffService staffService;
   private final ReviewService reviewService;
   private final ReportService reportService;
-
-  @Needs(Right.PLAN_WORK)
-  @GetMapping("/assignments")
-  public List<AssignmentResponse> assignments() {
-    return adminService.assignments();
-  }
 
   @Needs(Right.STAFF_ACCOUNTS)
   @GetMapping("/staff")
   public List<UserSummary> staff(@RequestParam(required = false) UserRole role) {
-    return adminService.staff(role);
+    return staffService.list(role);
   }
 
   @Needs(Right.STAFF_ACCOUNTS)

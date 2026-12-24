@@ -18,7 +18,6 @@ public record CustomerSummary(
     Instant createdAt,
     long orderCount,
     BigDecimal totalSpent,
-    BigDecimal totalPaid,
     long openIssues,
     Instant lastOrderAt
 ) {}

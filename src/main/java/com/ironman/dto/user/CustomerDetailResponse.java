@@ -2,8 +2,6 @@ package com.ironman.dto.user;
 
 import com.ironman.dto.order.IssueResponse;
 import com.ironman.dto.order.OrderResponse;
-import com.ironman.dto.payment.PaymentResponse;
-import com.ironman.dto.payment.RefundResponse;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -25,11 +23,7 @@ public record CustomerDetailResponse(
     List<AddressResponse> addresses,
     long orderCount,
     BigDecimal totalSpent,
-    BigDecimal totalPaid,
-    BigDecimal totalRefunded,
     long openIssues,
     List<OrderResponse> orders,
-    List<PaymentResponse> payments,
-    List<RefundResponse> refunds,
     List<IssueResponse> issues
 ) {}

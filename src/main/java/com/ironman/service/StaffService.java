@@ -13,6 +13,7 @@ import com.ironman.model.User;
 import com.ironman.model.UserRole;
 import com.ironman.repository.UserRepository;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +33,17 @@ public class StaffService {
   private final AuthService authService;
   private final HistoryService historyService;
   private final EmailService emailService;
+
+  /** Admins are only shown to who may manage them. */
+  @Transactional(readOnly = true)
+  public List<UserSummary> list(UserRole role) {
+    boolean withAdmins = Right.ADMIN_ACCOUNTS.allows(principalService.currentUser().getRole());
+    var roles = Arrays.stream(UserRole.values())
+        .filter(any -> any != UserRole.customer && (withAdmins || !any.isAdmin()))
+        .filter(any -> role == null || any == role)
+        .toList();
+    return userRepository.findByRoleInOrderByFullName(roles).stream().map(UserSummary::from).toList();
+  }
 
   @Transactional
   public UserSummary create(CreateStaffRequest request) {
