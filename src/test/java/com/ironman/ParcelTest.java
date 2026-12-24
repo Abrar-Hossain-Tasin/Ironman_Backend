@@ -2,6 +2,7 @@ package com.ironman;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ironman.repository.OrderMoneyRepository;
 import com.ironman.service.OrderClosing;
 import com.ironman.support.Api;
 import com.ironman.support.Api.Answer;
@@ -156,6 +157,25 @@ class ParcelTest extends ApiTest {
     assertThat(shop.seenBy(customer, order).text("$.status")).isEqualTo("closed");
   }
 
+  /** Only the office's look into the list of bKash makes a number to money. */
+  @Test
+  void anOrderStaysOpenUntilItsBkashNumberIsFound() {
+    var shop = shop();
+    var customer = customer();
+    UUID order = shop.packed(customer, shop.item(5, "Shirt", "Iron"));
+    shop.handOut(order, 140).ok();
+    shop.handOver(order, 140, 0, 140, "OPEN12345").ok();
+    db.update("update orders set delivered_at = delivered_at - interval '49 hours' where id = ?", order);
+    assertThat(money.findReadyToClose()).doesNotContain(order); // the database would refuse it as well
+    closing.run();
+    assertThat(shop.seenBy(customer, order).text("$.status")).isEqualTo("delivered");
+
+    UUID payment = db.queryForObject("select id from payments where order_id = ?", UUID.class, order);
+    shop.accounts().api().put("/payments/" + payment + "/verify").ok();
+    closing.run();
+    assertThat(shop.seenBy(customer, order).text("$.status")).isEqualTo("closed");
+  }
+
   /** Five were counted at the door, four in the shop. The fifth is not asked for before it is found. */
   @Test
   void aMissingShirtIsNotAskedForAtTheDoor() {
@@ -195,6 +215,9 @@ class ParcelTest extends ApiTest {
 
   @Autowired
   private OrderClosing closing;
+
+  @Autowired
+  private OrderMoneyRepository money;
 
   private Answer parcel(UUID order) {
     return shop().packer().api().get("/shop/parcels").ok();
