@@ -4,6 +4,8 @@ import com.ironman.config.Needs;
 import com.ironman.config.Right;
 import com.ironman.dto.common.ApiMessage;
 import com.ironman.dto.common.ReasonRequest;
+import com.ironman.dto.pricing.ClothTypeRequest;
+import com.ironman.dto.pricing.ClothTypeResponse;
 import com.ironman.dto.pricing.PriceHistoryResponse;
 import com.ironman.dto.pricing.PricingResponse;
 import com.ironman.dto.pricing.PricingUpdateRequest;
@@ -30,6 +32,21 @@ public class AdminPricingController {
   @PostMapping
   public PricingResponse setPrice(@Valid @RequestBody PricingUpdateRequest request) {
     return pricingService.setPrice(request);
+  }
+
+  @GetMapping("/clothes")
+  public List<ClothTypeResponse> clothes() {
+    return pricingService.clothTypes();
+  }
+
+  @PostMapping("/clothes")
+  public List<ClothTypeResponse> addClothes(@Valid @RequestBody ClothTypeRequest request) {
+    return pricingService.saveClothType(null, request);
+  }
+
+  @PutMapping("/clothes/{id}")
+  public List<ClothTypeResponse> changeClothes(@PathVariable UUID id, @Valid @RequestBody ClothTypeRequest request) {
+    return pricingService.saveClothType(id, request);
   }
 
   @GetMapping("/history")

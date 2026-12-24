@@ -1,23 +1,72 @@
 package com.ironman.service;
 
 import com.ironman.config.BadRequestException;
+import com.ironman.config.NotFoundException;
+import com.ironman.dto.money.StaffName;
+import com.ironman.dto.pricing.AreaRequest;
 import com.ironman.dto.pricing.AreaResponse;
+import com.ironman.dto.pricing.AreasResponse;
+import com.ironman.dto.pricing.ChangeResponse;
+import com.ironman.dto.pricing.NumbersRequest;
+import com.ironman.dto.pricing.NumbersResponse;
+import com.ironman.dto.pricing.WindowRequest;
 import com.ironman.model.Area;
 import com.ironman.model.ShopSettings;
+import com.ironman.model.TimeWindow;
+import com.ironman.model.User;
+import com.ironman.model.UserRole;
 import com.ironman.repository.AreaRepository;
 import com.ironman.repository.ShopSettingsRepository;
+import com.ironman.repository.TimeWindowRepository;
+import com.ironman.repository.UserRepository;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** What the shop decides about itself. */
+/** What the shop decides about itself: areas, windows and all numbers. The limits of the shift lead are in {@link LimitsService}. */
 @Service
 @RequiredArgsConstructor
 public class SettingsService {
+  /** What stands in the history, and where to read it. */
+  private static final Map<String, Function<ShopSettings, Object>> NUMBERS = new LinkedHashMap<>();
+
+  static {
+    NUMBERS.put("delivery_charge", numbers -> plain(numbers.getDeliveryCharge()));
+    NUMBERS.put("free_delivery_from", numbers -> plain(numbers.getFreeDeliveryFrom()));
+    NUMBERS.put("extra_trip_charge", numbers -> plain(numbers.getExtraTripCharge()));
+    NUMBERS.put("change_amount", numbers -> plain(numbers.getChangeAmount()));
+    NUMBERS.put("credit_limit", numbers -> plain(numbers.getCreditLimit()));
+    NUMBERS.put("credit_days", ShopSettings::getCreditDays);
+    NUMBERS.put("loss_factor", ShopSettings::getLossFactor);
+    NUMBERS.put("bkash_number", ShopSettings::getBkashNumber);
+    NUMBERS.put("shop_phone", ShopSettings::getShopPhone);
+    NUMBERS.put("shop_email", ShopSettings::getShopEmail);
+    NUMBERS.put("piece_limit", ShopSettings::getDefaultPieceLimit);
+    NUMBERS.put("weekly_day_off", ShopSettings::getWeeklyDayOff);
+  }
+
+  /** Whoever counts the money must not say where customers send it, or how much may be given away. */
+  private static final Set<String> ONLY_THE_OWNER = Set.of("credit_limit", "credit_days", "loss_factor", "bkash_number", "shop_phone", "shop_email");
+
   private final AreaRepository areaRepository;
+  private final TimeWindowRepository windowRepository;
   private final ShopSettingsRepository shopSettingsRepository;
+  private final UserRepository userRepository;
+  private final PrincipalService principalService;
+  private final HistoryService historyService;
+
+  // ── Areas and windows ────────────────────────────────────────────────────────
 
   @Transactional(readOnly = true)
   public List<AreaResponse> areas() {
@@ -30,10 +79,147 @@ public class SettingsService {
         .orElseThrow(() -> new BadRequestException("We do not come to this area yet. Please call us."));
   }
 
+  /** For the office, with the areas and windows that are switched off. */
+  @Transactional(readOnly = true)
+  public AreasResponse areasAndWindows() {
+    var areas = areaRepository.findAllByOrderByDisplayOrderAscNameAsc();
+    var windows = windowRepository.findAllByOrderByStartsAt();
+    Map<String, String> names = areas.stream().collect(Collectors.toMap(area -> area.getId().toString(), Area::getName));
+    windows.forEach(window -> names.put(window.getId().toString(), window.getStartsAt() + " to " + window.getEndsAt()));
+    return new AreasResponse(
+        areas.stream().map(area -> new AreasResponse.Area(area.getId(), area.getName(), area.getNameBn(), idOf(area.getUsualDeliveryMan()), nameOf(area.getUsualDeliveryMan()),
+            area.isActive(), area.getDisplayOrder())).toList(),
+        windows.stream().map(window -> new AreasResponse.Window(window.getId(), window.getStartsAt().toString(), window.getEndsAt().toString(), window.getMaxStops(), window.isActive())).toList(),
+        userRepository.findByRoleInOrderByFullName(List.of(UserRole.delivery_man)).stream().filter(User::isActive).map(man -> new StaffName(man.getId(), man.getFullName())).toList(),
+        historyService.last(Set.of("area", "window"), names));
+  }
+
+  /** Visits that are planned already stay with their delivery man. */
+  @Transactional
+  public AreasResponse saveArea(UUID id, AreaRequest request) {
+    Area area = id == null ? new Area() : areaRepository.findById(id).orElseThrow(() -> new NotFoundException("Area not found"));
+    if (areaRepository.existsWithName(request.name().trim(), request.nameBn().trim(), id == null ? new UUID(0, 0) : id)) {
+      throw new BadRequestException("There is an area with this name already.");
+    }
+    User man = request.usualDeliveryManId() == null ? null : userRepository.findById(request.usualDeliveryManId())
+        .filter(user -> user.isActive() && user.getRole() == UserRole.delivery_man).orElseThrow(() -> new NotFoundException("Delivery man not found"));
+    Object[] before = {area.getName(), area.getNameBn(), nameOf(area.getUsualDeliveryMan()), id == null ? null : area.isActive()};
+    area.setName(request.name().trim());
+    area.setNameBn(request.nameBn().trim());
+    area.setUsualDeliveryMan(man);
+    area.setActive(request.served());
+    area.setDisplayOrder(request.displayOrder());
+    areaRepository.saveAndFlush(area);
+    Object[] after = {area.getName(), area.getNameBn(), nameOf(man), area.isActive()};
+    String[] what = {"name", "name_bn", "usual_delivery_man", "served"};
+    for (int i = 0; i < what.length; i++) {
+      historyService.changedIfOther("area", area.getId(), what[i], before[i], after[i], request.reason());
+    }
+    return areasAndWindows();
+  }
+
+  /** What is booked already stays, also if it is more than fits now. */
+  @Transactional
+  public AreasResponse saveWindow(int id, WindowRequest request) {
+    TimeWindow window = windowRepository.findById(id).orElseThrow(() -> new NotFoundException("Time not found"));
+    historyService.changedIfOther("window", id, "visits", window.getMaxStops(), request.visits(), request.reason());
+    historyService.changedIfOther("window", id, "offered", window.isActive(), request.offered(), request.reason());
+    window.setMaxStops(request.visits());
+    window.setActive(request.offered());
+    windowRepository.flush();
+    return areasAndWindows();
+  }
+
+  // ── Numbers ──────────────────────────────────────────────────────────────────
+
   /** Delivery charge, limits and the like, as they are today. */
   @Transactional(readOnly = true)
   public ShopSettings numbers() {
     return shopSettingsRepository.findTopByOrderByVersionDesc()
         .orElseThrow(() -> new IllegalStateException("shop_settings is empty"));
+  }
+
+  @Transactional(readOnly = true)
+  public NumbersResponse numbersForTheOffice() {
+    return NumbersResponse.from(numbers(), changes(NUMBERS.keySet()));
+  }
+
+  @Transactional
+  public NumbersResponse changeNumbers(NumbersRequest request) {
+    ShopSettings before = numbers();
+    ShopSettings after = change(request.reason(), next -> {
+      next.setDeliveryCharge(request.deliveryCharge());
+      next.setFreeDeliveryFrom(request.freeDeliveryFrom());
+      next.setExtraTripCharge(request.extraTripCharge());
+      next.setChangeAmount(request.changeAmount());
+      next.setCreditLimit(request.creditLimit());
+      next.setCreditDays(request.creditDays());
+      next.setLossFactor(request.lossFactor());
+      next.setBkashNumber(isEmpty(request.bkashNumber()) ? null : PhoneNumbers.required(request.bkashNumber()));
+      next.setShopPhone(isEmpty(request.shopPhone()) ? null : phone(request.shopPhone()));
+      next.setShopEmail(isEmpty(request.shopEmail()) ? null : request.shopEmail().trim().toLowerCase());
+    });
+    if (principalService.currentUser().getRole() != UserRole.owner && ONLY_THE_OWNER.stream().anyMatch(what -> isOther(before, after, what))) {
+      throw new BadRequestException("Only the owner changes the phone numbers, the e-mail address, the credits and the limit for lost pieces.");
+    }
+    return numbersForTheOffice();
+  }
+
+  /** A new version. Orders keep the one they were booked with. If two people do this at once, the database refuses the second one. */
+  ShopSettings change(String reason, Consumer<ShopSettings> what) {
+    ShopSettings before = numbers();
+    ShopSettings next = before.next(principalService.currentUser(), reason.trim());
+    what.accept(next);
+    if (NUMBERS.keySet().stream().noneMatch(name -> isOther(before, next, name))) {
+      throw new BadRequestException("Nothing is different.");
+    }
+    return shopSettingsRepository.saveAndFlush(next);
+  }
+
+  /** The versions beside each other. Every line is one number that became another one. */
+  List<ChangeResponse> changes(Set<String> wanted) {
+    var versions = shopSettingsRepository.findTop40ByOrderByVersionDesc();
+    var changes = new ArrayList<ChangeResponse>();
+    for (int i = 0; i + 1 < versions.size(); i++) {
+      ShopSettings now = versions.get(i);
+      ShopSettings before = versions.get(i + 1);
+      NUMBERS.keySet().stream().filter(wanted::contains).filter(what -> isOther(before, now, what)).forEach(what ->
+          changes.add(new ChangeResponse(now.getChangedAt(), now.getChangedBy() == null ? "The system" : now.getChangedBy().getFullName(), "numbers", null, what,
+              text(NUMBERS.get(what).apply(before)), text(NUMBERS.get(what).apply(now)), now.getReason())));
+    }
+    return changes.stream().limit(30).toList();
+  }
+
+  private static boolean isOther(ShopSettings one, ShopSettings two, String what) {
+    return !Objects.equals(NUMBERS.get(what).apply(one), NUMBERS.get(what).apply(two));
+  }
+
+  private static String plain(BigDecimal amount) {
+    return amount.stripTrailingZeros().toPlainString();
+  }
+
+  private static String text(Object value) {
+    return value == null ? null : value.toString();
+  }
+
+  private static boolean isEmpty(String typed) {
+    return typed == null || typed.isBlank();
+  }
+
+  /** The shop can also have a number that is not a mobile one. */
+  private static String phone(String typed) {
+    String digits = PhoneNumbers.plainDigits(typed);
+    if (PhoneNumbers.clean(typed) == null && !digits.matches("\\+?\\d{5,15}")) {
+      throw new BadRequestException("This is not a phone number.");
+    }
+    return PhoneNumbers.clean(typed) == null ? digits : PhoneNumbers.clean(typed);
+  }
+
+  private static UUID idOf(User user) {
+    return user == null ? null : user.getId();
+  }
+
+  private static String nameOf(User user) {
+    return user == null ? null : user.getFullName();
   }
 }

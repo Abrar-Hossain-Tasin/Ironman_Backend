@@ -1,0 +1,26 @@
+package com.ironman.dto.pricing;
+
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
+
+/** The accounts admin changes the first four. All others are for the owner, see SettingsService. */
+public record NumbersRequest(
+    @NotNull @DecimalMin("0") @DecimalMax("10000") @Digits(integer = 5, fraction = 2) BigDecimal deliveryCharge,
+    @NotNull @DecimalMin("0") @DecimalMax("100000") @Digits(integer = 6, fraction = 2) BigDecimal freeDeliveryFrom,
+    @NotNull @DecimalMin("0") @DecimalMax("10000") @Digits(integer = 5, fraction = 2) BigDecimal extraTripCharge,
+    @NotNull @DecimalMin("0") @DecimalMax("100000") @Digits(integer = 6, fraction = 2) BigDecimal changeAmount,
+    @NotNull @DecimalMin("0") @DecimalMax("100000") @Digits(integer = 6, fraction = 2) BigDecimal creditLimit,
+    @Min(1) @Max(1000) int creditDays,
+    @Min(1) @Max(100) int lossFactor,
+    @Size(max = 20) String bkashNumber,
+    @Size(max = 20) String shopPhone,
+    @Email @Size(max = 200) String shopEmail,
+    @NotBlank @Size(max = 500) String reason) {}

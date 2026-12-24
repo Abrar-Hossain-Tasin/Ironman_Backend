@@ -5,7 +5,7 @@ import com.ironman.config.Right;
 import com.ironman.dto.money.BackResponse;
 import com.ironman.dto.money.CreditRequest;
 import com.ironman.dto.money.CreditResponse;
-import com.ironman.dto.money.ReasonRequest;
+import com.ironman.dto.common.ReasonRequest;
 import com.ironman.dto.money.RefundRequest;
 import com.ironman.dto.money.RefundsResponse;
 import com.ironman.dto.order.OrderResponse;

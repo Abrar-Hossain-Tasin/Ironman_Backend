@@ -4,7 +4,7 @@ import com.ironman.config.Needs;
 import com.ironman.config.Right;
 import com.ironman.dto.money.ExpenseRequest;
 import com.ironman.dto.money.ExpenseResponse;
-import com.ironman.dto.money.ReasonRequest;
+import com.ironman.dto.common.ReasonRequest;
 import com.ironman.dto.money.StaffName;
 import com.ironman.dto.money.WageRequest;
 import com.ironman.dto.money.WageResponse;

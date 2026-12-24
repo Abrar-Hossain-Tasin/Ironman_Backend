@@ -2,15 +2,22 @@ package com.ironman.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.Setter;
 import org.hibernate.annotations.Immutable;
 
 /** The shop's numbers. A change is a new version, and an order keeps the version it was booked with. */
 @Getter
+@Setter
 @NoArgsConstructor
 @Entity
 @Immutable
@@ -41,6 +48,10 @@ public class ShopSettings {
   @Column(name = "change_amount", nullable = false)
   private BigDecimal changeAmount;
 
+  /** So many times its service charge is the most that the shop pays for a lost piece. */
+  @Column(name = "loss_factor", nullable = false)
+  private int lossFactor;
+
   /** So long a customer can report a problem. After that the order is closed. */
   @Column(name = "claim_hours", nullable = false)
   private int claimHours;
@@ -57,4 +68,46 @@ public class ShopSettings {
 
   @Column(name = "shop_phone")
   private String shopPhone;
+
+  @Column(name = "shop_email")
+  private String shopEmail;
+
+  @Column(name = "changed_at", nullable = false)
+  private Instant changedAt;
+
+  /** Empty: the first numbers. */
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "changed_by")
+  private User changedBy;
+
+  @Column(nullable = false)
+  private String reason;
+
+  /** The same numbers as the start of the next version. */
+  public ShopSettings next(User who, String why) {
+    var next = new ShopSettings();
+    next.version = version + 1;
+    next.deliveryCharge = deliveryCharge;
+    next.freeDeliveryFrom = freeDeliveryFrom;
+    next.extraTripCharge = extraTripCharge;
+    next.creditLimit = creditLimit;
+    next.creditDays = creditDays;
+    next.changeAmount = changeAmount;
+    next.lossFactor = lossFactor;
+    next.claimHours = claimHours;
+    next.defaultPieceLimit = defaultPieceLimit;
+    next.weeklyDayOff = weeklyDayOff;
+    next.bkashNumber = bkashNumber;
+    next.shopPhone = shopPhone;
+    next.shopEmail = shopEmail;
+    next.changedAt = Instant.now();
+    next.changedBy = who;
+    next.reason = why;
+    return next;
+  }
+
+  /** A day that nobody has changed on its own. */
+  public boolean isUsuallyOpen(LocalDate day) {
+    return weeklyDayOff == null || weeklyDayOff != day.getDayOfWeek().getValue() % 7;
+  }
 }

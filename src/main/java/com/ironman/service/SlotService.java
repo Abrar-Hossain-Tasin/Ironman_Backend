@@ -54,8 +54,7 @@ public class SlotService {
 
     return first.datesUntil(last.plusDays(1)).map(day -> {
       ShopDay saved = known.get(day);
-      boolean open = saved != null ? saved.isOpen()
-          : numbers.getWeeklyDayOff() == null || numbers.getWeeklyDayOff() != day.getDayOfWeek().getValue() % 7;
+      boolean open = saved != null ? saved.isOpen() : numbers.isUsuallyOpen(day);
       int limit = saved != null ? saved.getPieceLimit() : numbers.getDefaultPieceLimit();
       return new DayResponse(day, open, saved == null ? null : saved.getClosedNote(),
           Math.max(0, limit - pieces.getOrDefault(day, 0L)),

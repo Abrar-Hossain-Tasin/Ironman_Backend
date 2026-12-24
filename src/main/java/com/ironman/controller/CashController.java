@@ -9,7 +9,7 @@ import com.ironman.dto.money.CloseDayRequest;
 import com.ironman.dto.money.EnvelopeRequest;
 import com.ironman.dto.money.MoneyDayResponse;
 import com.ironman.dto.money.MyCashResponse;
-import com.ironman.dto.money.ReasonRequest;
+import com.ironman.dto.common.ReasonRequest;
 import com.ironman.dto.money.TransferRequest;
 import com.ironman.dto.payment.PaymentResponse;
 import com.ironman.service.CashService;

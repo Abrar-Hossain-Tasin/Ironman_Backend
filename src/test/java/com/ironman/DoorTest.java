@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
@@ -266,6 +267,30 @@ class DoorTest extends ApiTest {
     db.update("update stops set finished_at = now() - interval '1 day' where id = ?", pickup(early));
     assertThat(other.api().get("/delivery/stops").ok().<List<String>>read("$.stops")).isEmpty();
     other.api().get(path).refused(404);
+  }
+
+  /** He begins with the next visit while the office gives the one before to somebody else. */
+  @Test
+  void theNextVisitBeginsAlsoWhenTheOneBeforeIsMovedAtTheSameMoment() throws Exception {
+    var shop = shop();
+    var man = staff(UserRole.delivery_man);
+    var other = staff(UserRole.delivery_man);
+    UUID before = pickup(shop.book(customer(), shop.item(1, "Shirt", "Iron")));
+    UUID next = pickup(shop.book(customer(), shop.item(1, "Shirt", "Iron")));
+    shop.give(before, man).ok();
+    shop.give(next, man).ok();
+    man.api().post("/delivery/stops/" + before + "/on-my-way", "tap", Shop.tap(1)).ok();
+    try (var office = db.getDataSource().getConnection(); var sql = office.createStatement()) {
+      office.setAutoCommit(false);
+      sql.execute("select 1 from orders where id = (select order_id from stops where id = '" + before + "') for update");
+      sql.execute("update stops set delivery_man_id = '" + other.id() + "', state = 'planned', on_the_way_at = null where id = '" + before + "'");
+      var answer = CompletableFuture.supplyAsync(() -> man.api().post("/delivery/stops/" + next + "/on-my-way", "tap", Shop.tap(0)));
+      waitUntil(() -> db.queryForObject("select count(*) from pg_locks where not granted", Integer.class) > 0);
+      office.commit();
+      assertThat(answer.get().ok().text("$.stop.state")).isEqualTo("on_the_way");
+      office.setAutoCommit(true);
+    }
+    assertThat(db.queryForObject("select delivery_man_id from stops where id = ?", UUID.class, before)).isEqualTo(other.id());
   }
 
   @Test

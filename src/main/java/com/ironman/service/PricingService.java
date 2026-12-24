@@ -2,11 +2,14 @@ package com.ironman.service;
 
 import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
+import com.ironman.dto.pricing.ClothTypeRequest;
+import com.ironman.dto.pricing.ClothTypeResponse;
 import com.ironman.dto.pricing.ClothingTypeResponse;
 import com.ironman.dto.pricing.PriceHistoryResponse;
 import com.ironman.dto.pricing.PricingResponse;
 import com.ironman.dto.pricing.PricingUpdateRequest;
 import com.ironman.dto.pricing.ServiceCategoryResponse;
+import com.ironman.model.ClothingType;
 import com.ironman.model.ServicePricing;
 import com.ironman.repository.ClothingTypeRepository;
 import com.ironman.repository.ServiceCategoryRepository;
@@ -51,6 +54,34 @@ public class PricingService {
     return servicePricingRepository.findToday(categoryId, clothingTypeId)
         .map(PricingResponse::from)
         .orElseThrow(() -> new NotFoundException("Current price not found"));
+  }
+
+  /** For the office, with the ones that are not offered any more. */
+  @Transactional(readOnly = true)
+  public List<ClothTypeResponse> clothTypes() {
+    return clothingTypeRepository.findAllByOrderByDisplayOrderAscNameAsc().stream().map(ClothTypeResponse::from).toList();
+  }
+
+  /** A new cloth type can be booked as soon as it has a price. */
+  @Transactional
+  public List<ClothTypeResponse> saveClothType(UUID id, ClothTypeRequest request) {
+    ClothingType type = id == null ? new ClothingType() : clothingTypeRepository.findById(id).orElseThrow(() -> new NotFoundException("Clothing type not found"));
+    if (clothingTypeRepository.existsWithName(request.name().trim(), request.nameBn().trim(), id == null ? new UUID(0, 0) : id)) {
+      throw new BadRequestException("There is a cloth type with this name already.");
+    }
+    Object[] before = {type.getName(), type.getNameBn(), id == null ? null : type.isAlwaysPhoto(), id == null ? null : type.isActive()};
+    type.setName(request.name().trim());
+    type.setNameBn(request.nameBn().trim());
+    type.setAlwaysPhoto(request.alwaysPhoto());
+    type.setActive(request.offered());
+    type.setDisplayOrder(request.displayOrder());
+    clothingTypeRepository.saveAndFlush(type);
+    Object[] after = {type.getName(), type.getNameBn(), type.isAlwaysPhoto(), type.isActive()};
+    String[] what = {"name", "name_bn", "always_photo", "offered"};
+    for (int i = 0; i < what.length; i++) {
+      historyService.changedIfOther("cloth_type", type.getId(), what[i], before[i], after[i], request.reason());
+    }
+    return clothTypes();
   }
 
   /** Every price there ever was, the newest first. */

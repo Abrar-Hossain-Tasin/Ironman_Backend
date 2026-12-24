@@ -96,9 +96,9 @@ public class DoorService {
     if (phoneActions.isNew(request.tap(), "on_my_way", stop) && isOpen(stop).getState() == StopState.planned) {
       User me = stop.getDeliveryMan();
       for (UUID other : stopRepository.findIdsByDeliveryManIdAndState(me.getId(), StopState.on_the_way)) {
-        Stop before = lockMine(other);
-        if (before.getState() != StopState.on_the_way) {
-          continue; // finished in this moment
+        Stop before = lock(other);
+        if (before.getState() != StopState.on_the_way || !isWith(me, before)) {
+          continue; // finished in this moment, or given to somebody else
         }
         before.setState(StopState.planned);
         before.setOnTheWayAt(null);
@@ -351,15 +351,22 @@ public class DoorService {
 
   /** First the order, then the visit: whoever comes second sees what the first one did. */
   private Stop lockMine(UUID id) {
+    return checked(lock(id));
+  }
+
+  private Stop lock(UUID id) {
     stopRepository.findOrdersOf(List.of(id)).forEach(orderRepository::findForUpdate);
-    return checked(stopRepository.findById(id).orElseThrow(DoorService::notFound));
+    return stopRepository.findById(id).orElseThrow(DoorService::notFound);
+  }
+
+  private static boolean isWith(User man, Stop stop) {
+    return stop.getDeliveryMan() != null && stop.getDeliveryMan().getId().equals(man.getId());
   }
 
   private Stop checked(Stop stop) {
-    boolean mine = stop.getDeliveryMan() != null && stop.getDeliveryMan().getId().equals(principalService.currentUser().getId());
     boolean over = stop.getState() == StopState.cancelled
         || stop.getFinishedAt() != null && stop.getFinishedAt().isBefore(ShopTime.startOf(ShopTime.today()));
-    if (!mine || over) {
+    if (!isWith(principalService.currentUser(), stop) || over) {
       throw notFound();
     }
     return stop;

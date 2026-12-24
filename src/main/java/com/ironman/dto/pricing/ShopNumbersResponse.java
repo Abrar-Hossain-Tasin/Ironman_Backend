@@ -8,11 +8,12 @@ public record ShopNumbersResponse(
     BigDecimal deliveryCharge,
     BigDecimal freeDeliveryFrom,
     BigDecimal extraTripCharge,
+    int lossFactor,
     String bkashNumber,
     String shopPhone
 ) {
   public static ShopNumbersResponse from(ShopSettings numbers) {
-    return new ShopNumbersResponse(numbers.getDeliveryCharge(), numbers.getFreeDeliveryFrom(), numbers.getExtraTripCharge(),
+    return new ShopNumbersResponse(numbers.getDeliveryCharge(), numbers.getFreeDeliveryFrom(), numbers.getExtraTripCharge(), numbers.getLossFactor(),
         numbers.getBkashNumber(), numbers.getShopPhone());
   }
 }

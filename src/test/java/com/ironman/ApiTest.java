@@ -139,7 +139,7 @@ public abstract class ApiTest {
         insert into shop_settings (version, delivery_charge, free_delivery_from, extra_trip_charge, credit_limit, credit_days, loss_factor,
           claim_hours, change_amount, default_piece_limit, bkash_number, shop_phone, reason)
         select version + 1, delivery_charge, free_delivery_from, extra_trip_charge, credit_limit, credit_days, loss_factor,
-          claim_hours, change_amount, 100000, '01700000000', '01700000001', 'Room for the tests' from shop_settings""");
+          claim_hours, change_amount, 100000, '+8801700000000', '+8801700000001', 'Room for the tests' from shop_settings""");
   }
 
   /** The people of the shop. The same ones for all tests. */

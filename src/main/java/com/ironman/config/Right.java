@@ -70,9 +70,14 @@ public enum Right {
   SEE_PAY(accounts_admin, owner),
   IRONING_RATES(owner),
 
+  /** Pieces for each day, days for each service, and when the shop is closed. */
+  LIMITS(shift_lead, owner),
+
   SEE_ALL_ORDERS(operations_admin, accounts_admin, owner),
   /** Confirm orders, give out work, see where everybody is. */
   PLAN_WORK(operations_admin, owner),
+  /** Where the shop goes to and when, and who goes there. */
+  AREAS(operations_admin, owner),
   CUSTOMERS(operations_admin, owner),
   CLAIMS(operations_admin, owner),
   /** Never for an admin: that needs {@link #ADMIN_ACCOUNTS} as well. */
@@ -80,6 +85,7 @@ public enum Right {
   ADMIN_ACCOUNTS(owner),
   /** Who changed an account, when and why, and where the person was signed in. */
   ACCOUNT_HISTORY(owner),
+  /** Prices, cloth types and the delivery charge. Phone numbers and limits for money only the owner, see SettingsService. */
   PRICES(accounts_admin, owner),
   CHECK_PAYMENTS(accounts_admin, owner),
   REFUNDS(accounts_admin, owner),

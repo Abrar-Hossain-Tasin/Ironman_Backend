@@ -1,5 +1,6 @@
 package com.ironman.service;
 
+import com.ironman.dto.pricing.ChangeResponse;
 import com.ironman.dto.user.AccountHistoryResponse;
 import com.ironman.model.ChangeLogEntry;
 import com.ironman.model.User;
@@ -9,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -51,17 +53,43 @@ public class HistoryService {
     changes.save(entry);
   }
 
+  /** Nothing is written down if it is the same as before. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void changedIfOther(String subject, Object id, String what, Object oldValue, Object newValue, String reason) {
+    if (!Objects.equals(oldValue, newValue)) {
+      changed(subject, id, what, oldValue, newValue, reason.trim());
+    }
+  }
+
   public void accountChanged(UUID account, String what, Object oldValue, Object newValue, String reason) {
     changed("account", account, what, oldValue, newValue, reason);
+  }
+
+  /**
+   * The last changes of these subjects, the newest first.
+   *
+   * @param names of what was changed, by its id
+   */
+  @Transactional(readOnly = true)
+  public List<ChangeResponse> last(Set<String> subjects, Map<String, String> names) {
+    var entries = changes.findTop30BySubjectInOrderByIdDesc(subjects);
+    var people = namesOf(entries);
+    return entries.stream().map(entry -> new ChangeResponse(entry.getChangedAt(), people.getOrDefault(entry.getChangedBy(), "The system"), entry.getSubject(),
+        names.getOrDefault(entry.getSubjectId(), entry.getSubjectId()), entry.getWhat(), entry.getOldValue(), entry.getNewValue(), entry.getReason())).toList();
+  }
+
+  private Map<UUID, String> namesOf(List<ChangeLogEntry> entries) {
+    Map<UUID, String> names = new HashMap<>();
+    userRepository.findAllById(entries.stream().map(ChangeLogEntry::getChangedBy).filter(Objects::nonNull).distinct().toList())
+        .forEach(user -> names.put(user.getId(), user.getFullName()));
+    return names;
   }
 
   /** The newest first, with the names of today. */
   @Transactional(readOnly = true)
   public List<AccountHistoryResponse.Change> ofAccount(UUID account) {
     var entries = changes.findTop50BySubjectAndSubjectIdOrderByIdDesc("account", account.toString());
-    Map<UUID, String> names = new HashMap<>();
-    userRepository.findAllById(entries.stream().map(ChangeLogEntry::getChangedBy).filter(Objects::nonNull).distinct().toList())
-        .forEach(user -> names.put(user.getId(), user.getFullName()));
+    var names = namesOf(entries);
     return entries.stream()
         .map(entry -> new AccountHistoryResponse.Change(entry.getChangedAt(), names.getOrDefault(entry.getChangedBy(), "The system"),
             entry.getWhat(), entry.getOldValue(), entry.getNewValue(), entry.getReason()))
