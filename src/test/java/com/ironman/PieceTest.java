@@ -130,6 +130,7 @@ class PieceTest extends ApiTest {
     shop.open(order, 1).ok();
     UUID part = shop.part(order, "dry_cleaning");
     String suit = piece(shop, order, "Suit");
+    assertThat(shop.stainExpert().api().get("/shop/stains").ok().<List<String>>read("$[*].orderId")).contains(order.toString());
     shop.packer().api().post("/shop/pieces/" + suit + "/question", "text", "May we?").refused(403);
     shop.stainExpert().api().post("/shop/pieces/" + suit + "/question", "text", "The stain is old. Shall we try a stronger cleaner?").ok();
     shop.stainExpert().api().post("/shop/pieces/" + suit + "/question", "text", "And the other stain?").refused(400);
@@ -253,6 +254,7 @@ class PieceTest extends ApiTest {
     assertThat(shop.packer().api().get("/shop/ironing").ok().<List<Object>>read("$[?(@.ironerId=='" + shafiq.id() + "')].amount")).containsOnlyNulls();
 
     // From the parcel it goes back once more, and this time it is a new ironing
+    assertThat(packer.get("/shop/orders/" + order).ok().<List<Boolean>>read("$.parts[*].lines[*].pieces[*].packed")).containsExactly(true, true, true);
     packer.post("/shop/pieces/" + jackets.get(2) + "/send-back", "to", "ironing", "reason", "A scorch mark", "ironerAtFault", true).ok();
     assertThat(shop.seenByOffice(order).text("$.status")).isEqualTo("final_check");
     assertThat(shafiq.api().get("/shop/my-count").ok().<Integer>read("$.pieces")).isEqualTo(3);

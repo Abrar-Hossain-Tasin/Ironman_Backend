@@ -68,7 +68,8 @@ public record ShopOrderResponse(
       return new Line(item.getId(), item.getClothingType().getName(), item.getServiceCategory().getName(), item.getFinish(), item.getNotes(),
           item.getOrder().getPieces().stream()
               .filter(piece -> piece.isOf(item) && !PieceMark.NEVER_HERE.contains(piece.getMark()))
-              .sorted(Comparator.comparing(com.ironman.model.Piece::getCreatedAt).thenComparing(com.ironman.model.Piece::getId))
+              .sorted(Comparator.comparing(com.ironman.model.Piece::getTagNumber, Comparator.nullsLast(Comparator.naturalOrder()))
+                  .thenComparing(com.ironman.model.Piece::getCreatedAt).thenComparing(com.ironman.model.Piece::getId))
               .map(Piece::from)
               .toList());
     }
@@ -89,13 +90,13 @@ public record ShopOrderResponse(
    * @param marks      what was seen on it, for example an old stain
    * @param needsPhoto a photo is missing. Only a warning: a broken camera does not stop the shop
    * @param question   the newest one
-   * @param ironerId   and ironer: only if another ironer has it than the rest
+   * @param ironerId   and ironer: who ironed it, or shall do it. Empty for a piece that is not ironed
    */
   public record Piece(UUID id, Integer tag, PieceMark mark, boolean extra, boolean tooMuch, boolean arrived, boolean packed, boolean later, Care care,
                       List<ConditionMark> marks, List<String> notes, boolean needsPhoto, List<PhotoResponse> photos, QuestionResponse question,
                       SentBack sentBack, UUID ironerId, String ironer) {
     public static Piece from(com.ironman.model.Piece piece) {
-      var ironer = piece.getIroner();
+      var ironer = piece.ironedBy();
       var last = piece.getAcceptedAt() != null ? null : piece.getChecks().stream().filter(check -> check.getStruckAt() == null).reduce((one, later) -> later)
           .filter(check -> check.getResult() == CheckResult.sent_back).orElse(null);
       return new Piece(piece.getId(), piece.getTagNumber(), piece.getMark(), piece.isExtra(), piece.isTooMuch(), piece.getArrivedAt() != null,

@@ -174,6 +174,13 @@ public class PieceService {
     return ShopOrderResponse.from(order);
   }
 
+  /** Also when it is packed already, for example because something is wrong with one piece. */
+  @Transactional(readOnly = true)
+  public ShopOrderResponse inTheShop(UUID orderId) {
+    return orderRepository.findById(orderId).filter(order -> order.getPieces().stream().anyMatch(Piece::isInTheShop)).map(ShopOrderResponse::from)
+        .orElseThrow(() -> new NotFoundException("This order is not in the shop."));
+  }
+
   /** A single piece that follows after the parcel. */
   @Transactional
   public ShopOrderResponse acceptLate(UUID pieceId) {

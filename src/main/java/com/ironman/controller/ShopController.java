@@ -107,6 +107,12 @@ public class ShopController {
     return pieceService.singlePieces();
   }
 
+  @Needs(Right.SHOP_WORK)
+  @GetMapping("/ironers")
+  public List<BoardResponse.Ironer> ironers() {
+    return shopFloorService.ironers();
+  }
+
   @Needs(Right.FINISH_PIECE)
   @PostMapping("/pieces/{id}/done")
   public ShopOrderResponse done(@PathVariable UUID id, @Valid @RequestBody PieceDoneRequest request) {
@@ -137,6 +143,13 @@ public class ShopController {
   @PostMapping("/pieces/{id}/photos")
   public ShopOrderResponse addPhoto(@PathVariable UUID id, @RequestPart MultipartFile file, @RequestParam(required = false) Instant takenAt) throws IOException {
     return conditionService.addPhoto(id, file.getBytes(), takenAt);
+  }
+
+  /** What is still to be looked at, and what is in the cleaning now. */
+  @Needs(Right.CONDITION)
+  @GetMapping("/stains")
+  public List<ShopOrderResponse> stains() {
+    return shopFloorService.stains();
   }
 
   @Needs(Right.CONDITION)
@@ -184,6 +197,12 @@ public class ShopController {
   @PostMapping("/parts/{id}/check")
   public ShopOrderResponse check(@PathVariable UUID id, @Valid @RequestBody CheckRequest request) {
     return pieceService.check(id, request);
+  }
+
+  @Needs(Right.PACK)
+  @GetMapping("/orders/{id}")
+  public ShopOrderResponse order(@PathVariable UUID id) {
+    return pieceService.inTheShop(id);
   }
 
   /** A piece that follows after the parcel is good. */

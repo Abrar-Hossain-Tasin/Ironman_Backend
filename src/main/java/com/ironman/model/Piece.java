@@ -165,10 +165,13 @@ public class Piece {
     return conditions.stream().map(PieceCondition::getCare).filter(Objects::nonNull).reduce((one, later) -> later).filter(care -> care != Care.normal).orElse(null);
   }
 
+  public boolean needsIroning() {
+    return mark != PieceMark.refused && care() != Care.no_iron && item.getServiceCategory().isNeedsIroning();
+  }
+
   /** Who ironed it, or shall do it. Empty: nobody. */
   public User ironedBy() {
-    boolean notIroned = mark == PieceMark.refused || care() == Care.no_iron || !item.getServiceCategory().isNeedsIroning();
-    return notIroned ? null : ironer != null ? ironer : item.getPart().getIroner();
+    return !needsIroning() ? null : ironer != null ? ironer : item.getPart().getIroner();
   }
 
   /** Dry cleaning, sarees, silk, wool, and everything with a stain or damage. A missing photo is only a warning. */

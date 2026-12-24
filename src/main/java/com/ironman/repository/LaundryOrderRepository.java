@@ -32,8 +32,8 @@ public interface LaundryOrderRepository
 
   List<LaundryOrder> findByStatusIn(Collection<OrderStatus> statuses);
 
-  @Query("select distinct p.order from OrderPart p where p.step = ?1")
-  List<LaundryOrder> findWithPartAt(PartStep step);
+  @Query("select distinct p.order from OrderPart p where p.step in ?1")
+  List<LaundryOrder> findWithPartAt(PartStep... steps);
 
   @Query("select distinct p.order from OrderPart p where p.step = com.ironman.model.PartStep.ironing and p.ironer.id = ?1")
   List<LaundryOrder> findIronedBy(UUID ironer);

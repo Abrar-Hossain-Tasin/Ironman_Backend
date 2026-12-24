@@ -76,12 +76,22 @@ public class ShopFloorService {
 
   @Transactional(readOnly = true)
   public BoardResponse board() {
-    List<LaundryOrder> orders = orderRepository.findByStatusIn(EnumSet.range(OrderStatus.in_shop, OrderStatus.final_check));
-    var inWork = orders.stream().flatMap(order -> order.getParts().stream()).filter(part -> part.getStep() == PartStep.ironing)
+    return new BoardResponse(firstDueFirst(orderRepository.findByStatusIn(EnumSet.range(OrderStatus.in_shop, OrderStatus.final_check))), ironers());
+  }
+
+  /** With the number of pieces that lie with them now. */
+  @Transactional(readOnly = true)
+  public List<BoardResponse.Ironer> ironers() {
+    var inWork = orderRepository.findWithPartAt(PartStep.ironing).stream().flatMap(order -> order.getParts().stream()).filter(part -> part.getStep() == PartStep.ironing)
         .collect(Collectors.groupingBy(part -> part.getIroner().getId(), Collectors.summingInt(part -> part.piecesTogether().size())));
-    return new BoardResponse(firstDueFirst(orders),
-        userRepository.findByRoleInOrderByFullName(List.of(UserRole.ironer)).stream().filter(User::isActive)
-            .map(ironer -> new BoardResponse.Ironer(ironer.getId(), ironer.getFullName(), inWork.getOrDefault(ironer.getId(), 0))).toList());
+    return userRepository.findByRoleInOrderByFullName(List.of(UserRole.ironer)).stream().filter(User::isActive)
+        .map(ironer -> new BoardResponse.Ironer(ironer.getId(), ironer.getFullName(), inWork.getOrDefault(ironer.getId(), 0))).toList();
+  }
+
+  /** For the stain expert: what is still to be looked at, and what is in the cleaning now. */
+  @Transactional(readOnly = true)
+  public List<ShopOrderResponse> stains() {
+    return firstDueFirst(orderRepository.findWithPartAt(PartStep.sorted, PartStep.cleaning));
   }
 
   /** One tap, and the whole order or its dry cleaning is one step further. */
