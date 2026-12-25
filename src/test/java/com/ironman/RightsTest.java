@@ -70,6 +70,7 @@ class RightsTest extends ApiTest {
         GET /users/me
         PUT /users/me
         PUT /users/me/password
+        PUT /users/me/language
         GET /users/me/sessions
         DELETE /users/me/sessions
         GET /notifications

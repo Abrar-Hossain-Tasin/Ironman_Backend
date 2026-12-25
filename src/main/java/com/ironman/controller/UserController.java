@@ -11,6 +11,7 @@ import com.ironman.dto.user.ChangePasswordRequest;
 import com.ironman.dto.user.DeleteAccountRequest;
 import com.ironman.dto.user.PushTokenRequest;
 import com.ironman.dto.user.SessionResponse;
+import com.ironman.dto.user.LanguageRequest;
 import com.ironman.dto.user.UpdateProfileRequest;
 import com.ironman.dto.user.UserSummary;
 import com.ironman.service.ExpenseService;
@@ -124,6 +125,13 @@ public class UserController {
   public ApiMessage deleteAccount(@Valid @RequestBody DeleteAccountRequest request) {
     userService.deleteMyAccount(request.password());
     return new ApiMessage("Your account is deleted.");
+  }
+
+  /** For the messages, the receipt and the pages on every phone of this person. */
+  @PutMapping("/me/language")
+  public ApiMessage chooseLanguage(@Valid @RequestBody LanguageRequest request) {
+    userService.chooseLanguage(request.language());
+    return new ApiMessage("Language saved.");
   }
 
   @PutMapping("/me/password")

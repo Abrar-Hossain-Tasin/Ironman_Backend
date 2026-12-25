@@ -85,6 +85,12 @@ public class UserService {
     return user;
   }
 
+  @Transactional
+  public void chooseLanguage(String language) {
+    UUID me = principalService.currentUser().getId();
+    userRepository.findById(me).orElseThrow().setLanguage(language);
+  }
+
   @Transactional(readOnly = true)
   public List<AddressResponse> myAddresses() {
     return addressRepository.findByUserIdOrderByDefaultAddressDescCreatedAtDesc(principalService.currentUser().getId())

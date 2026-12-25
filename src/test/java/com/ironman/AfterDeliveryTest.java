@@ -57,7 +57,9 @@ class AfterDeliveryTest extends ApiTest {
     customer.api().post("/orders/" + order + "/send-receipt").ok();
     assertThat(db.queryForObject("select count(*) from order_receipts where order_id = ?", Integer.class, order)).isEqualTo(1);
     assertThat(outbox.waitFor(customer.email(), "eceipt").attachment()).isNotEmpty();
-    db.update("update users set language = 'bn', full_name = 'কামাল হোসেন' where id = ?", customer.id());
+    db.update("update users set full_name = 'কামাল হোসেন' where id = ?", customer.id());
+    customer.api().put("/users/me/language", "language", "fr").refused(400);
+    customer.api().put("/users/me/language", "language", "bn").ok();
     var inBangla = customer.api().get("/orders/" + order + "/receipt").ok();
     assertThat(new String(inBangla.body(), 0, 5)).isEqualTo("%PDF-");
     customer().api().get("/orders/" + order + "/receipt").refused(404);
