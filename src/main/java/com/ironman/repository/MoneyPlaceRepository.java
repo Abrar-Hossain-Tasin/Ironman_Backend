@@ -90,6 +90,6 @@ public interface MoneyPlaceRepository extends Repository<LaundryOrder, UUID> {
   List<Due> due();
 
   /** Orders for which more was paid than they cost. */
-  @NativeQuery("select o.id from orders o join order_money m on m.order_id = o.id where o.status <> 'closed' and m.due < 0 order by o.updated_at")
+  @NativeQuery("select o.id from orders o join order_money m on m.order_id = o.id where m.due < 0 order by o.updated_at")
   List<UUID> overpaid();
 }

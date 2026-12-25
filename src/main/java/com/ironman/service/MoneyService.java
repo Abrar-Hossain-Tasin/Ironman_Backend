@@ -20,6 +20,7 @@ import org.springframework.stereotype.Component;
 public class MoneyService {
   private final OrderMoneyRepository moneyRepository;
   private final PrincipalService principalService;
+  private final StopCost stopCost;
 
   public Money of(LaundryOrder order) {
     return of(List.of(order)).get(order.getId());
@@ -44,7 +45,7 @@ public class MoneyService {
   public List<OrderResponse> shown(List<LaundryOrder> orders) {
     var role = principalService.currentUser().getRole();
     Map<UUID, Money> money = of(orders);
-    return orders.stream().map(order -> OrderResponse.from(order, role, money.get(order.getId()))).toList();
+    return orders.stream().map(order -> OrderResponse.from(order, role, money.get(order.getId()), order.getStopCountedAt() == null ? null : stopCost.of(order))).toList();
   }
 
   /** "BDT 600" */

@@ -145,7 +145,7 @@ public record Shop(Person owner, Person operations, Person accounts, Person deli
 
   /** @param without so many have not arrived */
   public Answer check(Person who, UUID part, boolean ready, int without) {
-    List<String> pieces = who.api().get("/shop/checks").ok().read("$[*].parts[?(@.id=='" + part + "')].lines[*].pieces[?(@.mark != 'missing')].id");
+    List<String> pieces = who.api().get("/shop/checks").ok().read("$[*].parts[?(@.id=='" + part + "')].lines[*].pieces[?(@.mark != 'missing' && @.mark != 'lost')].id");
     return who.api().post("/shop/parts/" + part + "/check", "arrived", pieces.subList(0, pieces.size() - without), "ready", ready);
   }
 
@@ -203,6 +203,11 @@ public record Shop(Person owner, Person operations, Person accounts, Person deli
 
   public Answer seenByOffice(UUID order) {
     return operations.api().get("/orders/" + order).ok();
+  }
+
+  /** What the shift lead sees of the order, with every piece. */
+  public Answer seenOnBoard(UUID order) {
+    return shiftLead.api().get("/shop/orders/" + order).ok();
   }
 
   /** What the customer sees of the order. */

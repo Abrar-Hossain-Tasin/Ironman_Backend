@@ -36,6 +36,10 @@ public class Photo {
   @JoinColumn(name = "piece_id")
   private Piece piece;
 
+  /** The report of the customer that it belongs to. */
+  @Column(name = "issue_id")
+  private UUID issueId;
+
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private PhotoPurpose purpose;

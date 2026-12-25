@@ -127,6 +127,12 @@ public class NotificationService {
     notifyRoles(List.of(UserRole.accounts_admin, UserRole.owner), kind, order, about, title, body);
   }
 
+  /** Something that only the owner decides. */
+  @Transactional
+  public void notifyOwner(MessageKind kind, LaundryOrder order, UUID about, String title, String body) {
+    notifyRoles(List.of(UserRole.owner), kind, order, about, title, body);
+  }
+
   private void notifyRoles(List<UserRole> roles, MessageKind kind, LaundryOrder order, UUID about, String title, String body) {
     userRepository.findByRoleInOrderByFullName(roles).stream()
         .filter(User::isActive)

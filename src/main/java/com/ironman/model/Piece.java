@@ -48,6 +48,11 @@ public class Piece {
   @Column(name = "tag_number")
   private Integer tagNumber;
 
+  /** How far it was when the customer cancelled the order. Empty: nobody has cancelled. */
+  @Enumerated(EnumType.STRING)
+  @Column(name = "done_when_stopped")
+  private DoneWhenStopped doneWhenStopped;
+
   /** What the customer pays for this piece now. */
   @Column(nullable = false)
   private BigDecimal price;
@@ -166,7 +171,7 @@ public class Piece {
   }
 
   public boolean needsIroning() {
-    return mark != PieceMark.refused && care() != Care.no_iron && item.getServiceCategory().isNeedsIroning();
+    return mark != PieceMark.refused && (doneWhenStopped == null || doneWhenStopped == DoneWhenStopped.finished) && care() != Care.no_iron && item.getServiceCategory().isNeedsIroning();
   }
 
   /** Who ironed it, or shall do it. Empty: nobody. */

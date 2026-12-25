@@ -1,6 +1,6 @@
 package com.ironman.dto.user;
 
-import com.ironman.dto.order.IssueResponse;
+import com.ironman.dto.claim.IssueResponse;
 import com.ironman.dto.order.OrderResponse;
 import java.math.BigDecimal;
 import java.time.Instant;

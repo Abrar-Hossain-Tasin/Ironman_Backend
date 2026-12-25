@@ -85,7 +85,7 @@ public class OrderSteps {
   /** The bag was opened: every part begins. A part without a piece has nothing to do. */
   void opened(LaundryOrder order, User who) {
     order.getParts().forEach(part -> {
-      part.setStep(part.piecesHere().isEmpty() ? PartStep.ready : PartStep.sorted);
+      part.setStep(part.piecesHere().isEmpty() ? PartStep.ready : order.getStopAgreedAt() != null ? PartStep.final_check : PartStep.sorted);
       part.setStepSince(Instant.now());
     });
     to(order, order.slowestStep().ofOrder(), who, Instant.now(), null);
@@ -107,6 +107,24 @@ public class OrderSteps {
     } else {
       order.setStatus(slowest);
     }
+  }
+
+  /** Cancelled after the pickup: everything goes to the packer as it is. */
+  void onlyPacking(LaundryOrder order, User who) {
+    order.getParts().stream().filter(part -> !part.piecesHere().isEmpty() && part.getStep().compareTo(PartStep.final_check) < 0).toList()
+        .forEach(part -> part(part, PartStep.final_check, who));
+  }
+
+  /** Every piece is lost, so nothing can be brought back. */
+  void nothingLeft(LaundryOrder order) {
+    var now = Instant.now();
+    order.getParts().forEach(part -> {
+      part.setStep(PartStep.ready);
+      part.setStepSince(now);
+    });
+    order.setStatus(delivered);
+    order.setDeliveredAt(now);
+    write(order, delivered.name(), null, now, "Nothing is left that we could bring back");
   }
 
   /** Nobody opened the door, or the parcel was not paid. An order that should be collected waits for a new time again. */

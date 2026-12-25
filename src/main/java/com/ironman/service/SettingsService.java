@@ -50,6 +50,7 @@ public class SettingsService {
     NUMBERS.put("credit_days", ShopSettings::getCreditDays);
     NUMBERS.put("loss_factor", ShopSettings::getLossFactor);
     NUMBERS.put("bkash_number", ShopSettings::getBkashNumber);
+    NUMBERS.put("bkash_kind", ShopSettings::getBkashKind);
     NUMBERS.put("shop_phone", ShopSettings::getShopPhone);
     NUMBERS.put("shop_email", ShopSettings::getShopEmail);
     NUMBERS.put("piece_limit", ShopSettings::getDefaultPieceLimit);
@@ -57,7 +58,7 @@ public class SettingsService {
   }
 
   /** Whoever counts the money must not say where customers send it, or how much may be given away. */
-  private static final Set<String> ONLY_THE_OWNER = Set.of("credit_limit", "credit_days", "loss_factor", "bkash_number", "shop_phone", "shop_email");
+  private static final Set<String> ONLY_THE_OWNER = Set.of("credit_limit", "credit_days", "loss_factor", "bkash_number", "bkash_kind", "shop_phone", "shop_email");
 
   private final AreaRepository areaRepository;
   private final TimeWindowRepository windowRepository;
@@ -156,6 +157,7 @@ public class SettingsService {
       next.setCreditDays(request.creditDays());
       next.setLossFactor(request.lossFactor());
       next.setBkashNumber(isEmpty(request.bkashNumber()) ? null : PhoneNumbers.required(request.bkashNumber()));
+      next.setBkashKind(request.bkashKind());
       next.setShopPhone(isEmpty(request.shopPhone()) ? null : phone(request.shopPhone()));
       next.setShopEmail(isEmpty(request.shopEmail()) ? null : request.shopEmail().trim().toLowerCase());
     });

@@ -21,6 +21,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import com.ironman.config.BadRequestException;
+import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
@@ -120,6 +122,17 @@ public class LaundryOrder {
   @Column(name = "pay_later_reason")
   private String payLaterReason;
 
+  /** Somebody asks the owner for the customer. */
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "pay_later_asked_by")
+  private User payLaterAskedBy;
+
+  @Column(name = "pay_later_asked_at")
+  private Instant payLaterAskedAt;
+
+  @Column(name = "pay_later_question")
+  private String payLaterQuestion;
+
   @Column(name = "picked_up_at")
   private Instant pickedUpAt;
 
@@ -138,6 +151,27 @@ public class LaundryOrder {
 
   @Column(name = "cancel_reason")
   private String cancelReason;
+
+  // Cancelled after the pickup: the work stops, the shop counts what is finished, and the customer says yes to the cost
+  @Column(name = "stopped_at")
+  private Instant stoppedAt;
+
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "stopped_by")
+  private User stoppedBy;
+
+  @Column(name = "stop_reason")
+  private String stopReason;
+
+  @Column(name = "stop_counted_at")
+  private Instant stopCountedAt;
+
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "stop_counted_by")
+  private User stopCountedBy;
+
+  @Column(name = "stop_agreed_at")
+  private Instant stopAgreedAt;
 
   @Column(name = "created_at", nullable = false, updatable = false)
   private Instant createdAt = Instant.now();
@@ -244,7 +278,7 @@ public class LaundryOrder {
 
   /** Pieces that came later are packed, and nobody has chosen yet when they come. */
   public boolean restNeedsTime() {
-    return status == OrderStatus.ready && visit(StopKind.delivery).getState() == StopState.done;
+    return status == OrderStatus.ready && EnumSet.of(StopState.done, StopState.cancelled).contains(visit(StopKind.delivery).getState());
   }
 
   /** What the customer gets with this visit: what has left with it, or what would leave now. */
@@ -339,8 +373,34 @@ public class LaundryOrder {
     return status.compareTo(OrderStatus.ready) < 0;
   }
 
-  /** So many days the slowest service of this order takes. */
+  /** The office has stopped the work, and the customer has not said yes to the cost yet. */
+  public boolean waitsForTheYes() {
+    return stoppedAt != null && stopAgreedAt == null;
+  }
+
+  /** The first line of everything that works on the clothes. */
+  public void mustNotBeStopped() {
+    if (waitsForTheYes()) {
+      throw new BadRequestException("The customer wants to cancel this order. Please do nothing more until the office says so.");
+    }
+  }
+
+  public void goesOnAgain() {
+    stoppedAt = null;
+    stoppedBy = null;
+    stopReason = null;
+    stopCountedAt = null;
+    stopCountedBy = null;
+  }
+
+  /** Until then a customer can report something. Empty: nothing is back yet. */
+  public Instant canBeReportedUntil() {
+    return stops.stream().filter(stop -> stop.getKind() == StopKind.delivery && stop.getState() == StopState.done).map(Stop::getFinishedAt).max(Comparator.naturalOrder())
+        .map(last -> last.plus(Duration.ofHours(settings.getClaimHours()))).orElse(null);
+  }
+
+  /** So many days the slowest service of this order takes. None, if nothing is done any more. */
   public int serviceDays() {
-    return items.stream().mapToInt(item -> item.getServiceCategory().getServiceDays()).max().orElse(0);
+    return stopAgreedAt != null ? 0 : items.stream().mapToInt(item -> item.getServiceCategory().getServiceDays()).max().orElse(0);
   }
 }

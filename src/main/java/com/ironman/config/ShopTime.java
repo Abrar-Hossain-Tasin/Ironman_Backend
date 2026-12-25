@@ -13,6 +13,8 @@ public final class ShopTime {
 
   private static final DateTimeFormatter TEXT = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
 
+  private static final DateTimeFormatter TEXT_WITH_TIME = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH);
+
   private ShopTime() {}
 
   public static LocalDate today() {
@@ -22,6 +24,11 @@ public final class ShopTime {
   /** "25 Mar 2027", for messages. */
   public static String text(LocalDate day) {
     return TEXT.format(day);
+  }
+
+  /** "25 Mar 2027, 18:30" */
+  public static String textWithTime(Instant moment) {
+    return TEXT_WITH_TIME.format(moment.atZone(ZONE));
   }
 
   public static LocalDate dayOf(Instant moment) {

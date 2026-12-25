@@ -23,8 +23,10 @@ import com.ironman.repository.PaymentRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -152,6 +154,32 @@ public class PaymentService {
 
   // ── The owner ────────────────────────────────────────────────────────────────
 
+  /** By the delivery man at the door, or by the office. The owner answers on the phone. */
+  @Transactional
+  public OrderResponse askPayLater(UUID orderId, String question) {
+    LaundryOrder order = orderAccess.loadForUpdate(orderId);
+    if (OrderStatus.OVER.contains(order.getStatus()) || order.getPickedUpAt() == null) {
+      throw new BadRequestException("This is only possible while the clothes are with us.");
+    }
+    if (order.isPayLater()) {
+      throw new BadRequestException("The owner has said yes already.");
+    }
+    if (order.getPayLaterAskedAt() != null && order.getPayLaterAllowed() == null) {
+      throw new BadRequestException("The owner is asked already. Please wait for the answer.");
+    }
+    User me = principalService.currentUser();
+    order.setPayLaterAskedBy(me);
+    order.setPayLaterAskedAt(Instant.now());
+    order.setPayLaterQuestion(question.trim());
+    order.setPayLaterAllowed(null); // after a no, somebody may ask again
+    order.setPayLaterBy(null);
+    order.setPayLaterAt(null);
+    order.setPayLaterReason(null);
+    notificationService.notifyOwner(MessageKind.pay_later, order, null, "May " + order.getCustomer().getFullName() + " pay later? " + order.getOrderNumber(),
+        MoneyService.text(moneyService.of(order).due().max(BigDecimal.ZERO)) + " are open. " + me.getFullName() + ": " + order.getPayLaterQuestion());
+    return moneyService.shown(order);
+  }
+
   /** With it the parcel is handed over although something is still due. */
   @Transactional
   public OrderResponse allowPayLater(UUID orderId, PayLaterRequest request) {
@@ -165,7 +193,10 @@ public class PaymentService {
     order.setPayLaterAt(Instant.now());
     order.setPayLaterReason(request.reason().trim());
     historyService.orderChanged(order.getId(), "order", order.getId(), "pay_later", before, request.allowed(), request.reason().trim());
-    order.parcelIsWith().ifPresent(man -> notificationService.notifyUser(man, MessageKind.pay_later, order, null, order.getOrderNumber() + (request.allowed() ? ": may pay later" : ": has to pay now"),
+    var people = new LinkedHashMap<UUID, User>();
+    order.parcelIsWith().ifPresent(man -> people.put(man.getId(), man));
+    Optional.ofNullable(order.getPayLaterAskedBy()).ifPresent(who -> people.put(who.getId(), who));
+    people.values().forEach(man -> notificationService.notifyUser(man, MessageKind.pay_later, order, null, order.getOrderNumber() + (request.allowed() ? ": may pay later" : ": has to pay now"),
         request.allowed() ? "The owner allows it. You can hand over the parcel without the whole amount."
             : "Please hand over the parcel only for the whole amount."));
     return moneyService.shown(order);

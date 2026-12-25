@@ -195,6 +195,7 @@ public class ShopFloorService {
     if (!OrderStatus.IN_THE_SHOP.contains(order.getStatus()) || from != null && part.getStep() != from) {
       throw new BadRequestException("Somebody was faster. The order is already at another step.");
     }
+    order.mustNotBeStopped();
     return part;
   }
 

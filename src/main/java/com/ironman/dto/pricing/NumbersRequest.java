@@ -1,5 +1,6 @@
 package com.ironman.dto.pricing;
 
+import com.ironman.model.BkashKind;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -21,6 +22,7 @@ public record NumbersRequest(
     @Min(1) @Max(1000) int creditDays,
     @Min(1) @Max(100) int lossFactor,
     @Size(max = 20) String bkashNumber,
+    BkashKind bkashKind,
     @Size(max = 20) String shopPhone,
     @Email @Size(max = 200) String shopEmail,
     @NotBlank @Size(max = 500) String reason) {}

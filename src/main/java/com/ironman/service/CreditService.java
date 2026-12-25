@@ -62,13 +62,23 @@ public class CreditService {
             + (before.signum() > 0 ? ", and " + MoneyService.text(before) + " are given already" : "") + ". For more, please ask the accounts admin.");
       }
     }
+    return CreditResponse.from(write(order, request.amount(), request.reason().trim(), me), true);
+  }
+
+  /** The owner has decided it with the answer to a report. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  void giveForMistake(LaundryOrder order, BigDecimal amount, String reason) {
+    write(order, amount, reason, principalService.currentUser());
+  }
+
+  private Credit write(LaundryOrder order, BigDecimal amount, String reason, User me) {
     var credit = new Credit();
     credit.setCustomer(order.getCustomer());
     credit.setFromOrder(order);
-    credit.setAmount(request.amount());
-    credit.setReason(request.reason().trim());
+    credit.setAmount(amount);
+    credit.setReason(reason);
     credit.setGivenBy(me);
-    credit.setExpiresOn(ShopTime.today().plusDays(numbers.getCreditDays()));
+    credit.setExpiresOn(ShopTime.today().plusDays(settingsService.numbers().getCreditDays()));
     creditRepository.saveAndFlush(credit);
     notificationService.notifyUser(order.getCustomer(), MessageKind.credit, order, credit.getId(), "A credit for you: " + MoneyService.text(credit.getAmount()),
         credit.getReason() + ". It is taken off your next order, until " + ShopTime.text(credit.getExpiresOn()) + ".");
@@ -76,7 +86,7 @@ public class CreditService {
       notificationService.notifyAccounts(MessageKind.credit, order, credit.getId(), "Credit of " + MoneyService.text(credit.getAmount()) + ": " + order.getOrderNumber(),
           "Given by " + me.getFullName() + ": " + credit.getReason());
     }
-    return CreditResponse.from(credit, true);
+    return credit;
   }
 
   /** Only before it is used. The operations admin takes back only the own ones. */

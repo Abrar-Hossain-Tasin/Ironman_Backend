@@ -180,12 +180,12 @@ public class BookingService {
     LocalDate day = wish.day() == null ? visit.getDay() : wish.day();
     int windowId = wish.windowId() == null ? visit.getWindow().getId() : wish.windowId();
     boolean sameTime = day.equals(visit.getDay()) && windowId == visit.getWindow().getId();
-    if (sameTime && wish.addressId() == null) {
-      throw new BadRequestException("This is the time that is already planned.");
-    }
     if (StopState.MISSED.contains(visit.getState()) || kind == StopKind.delivery && order.restNeedsTime()) {
       goAgain(order, visit, wish, who);
       return;
+    }
+    if (sameTime && wish.addressId() == null) {
+      throw new BadRequestException("This is the time that is already planned.");
     }
     User before = visit.getDeliveryMan();
     String timeBefore = StopService.timeOf(visit);
@@ -196,7 +196,7 @@ public class BookingService {
 
     if (!sameTime) {
       TimeWindow window = slotService.window(day, windowId);
-      if (!ShopTime.at(day, window.getStartsAt()).isAfter(ShopTime.at(visit.getDay(), visit.getWindow().getStartsAt()))) {
+      if (order.getStopAgreedAt() == null && !ShopTime.at(day, window.getStartsAt()).isAfter(ShopTime.at(visit.getDay(), visit.getWindow().getStartsAt()))) {
         throw new BadRequestException("A visit can only be moved to a later time.");
       }
       visit.setDay(day);

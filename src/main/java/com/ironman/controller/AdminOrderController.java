@@ -11,6 +11,8 @@ import com.ironman.dto.payment.PayLaterRequest;
 import com.ironman.service.OrderService;
 import com.ironman.service.PaymentService;
 import com.ironman.service.PieceService;
+import com.ironman.service.StopWorkService;
+import com.ironman.dto.shop.TextRequest;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
@@ -30,6 +32,7 @@ public class AdminOrderController {
   private final OrderService orderService;
   private final PieceService pieceService;
   private final PaymentService paymentService;
+  private final StopWorkService stopWorkService;
 
   @Needs(Right.SEE_ALL_ORDERS)
   @GetMapping("/{id}/notes")
@@ -55,6 +58,13 @@ public class AdminOrderController {
   @PostMapping("/{id}/extra-pieces")
   public OrderResponse answerExtraPieces(@PathVariable UUID id, @Valid @RequestBody ExtraPiecesRequest request) {
     return pieceService.answerExtras(id, request);
+  }
+
+  /** The customer wants to cancel, and the clothes are with us already. */
+  @Needs(Right.PLAN_WORK)
+  @PostMapping("/{id}/stop")
+  public OrderResponse stop(@PathVariable UUID id, @Valid @RequestBody TextRequest request) {
+    return stopWorkService.stop(id, request.text());
   }
 
   @Needs(Right.PAY_LATER)

@@ -9,6 +9,8 @@ import com.ironman.dto.money.RefundResponse;
 import com.ironman.dto.money.RefundsResponse;
 import com.ironman.dto.order.OrderResponse;
 import com.ironman.model.LaundryOrder;
+import com.ironman.model.OrderIssue;
+import com.ironman.model.RefundKind;
 import com.ironman.model.MessageKind;
 import com.ironman.model.MoneyPlace;
 import com.ironman.model.OrderStatus;
@@ -18,6 +20,7 @@ import com.ironman.model.Refund;
 import com.ironman.model.RefundStatus;
 import com.ironman.model.UserRole;
 import com.ironman.repository.LaundryOrderRepository;
+import com.ironman.repository.OrderIssueRepository;
 import com.ironman.repository.MoneyPlaceRepository;
 import com.ironman.repository.PaymentRepository;
 import com.ironman.repository.RefundRepository;
@@ -42,6 +45,7 @@ public class RefundService {
   private final LaundryOrderRepository orderRepository;
   private final PaymentRepository paymentRepository;
   private final RefundRepository refundRepository;
+  private final OrderIssueRepository issueRepository;
   private final MoneyPlaceRepository placeRepository;
   private final MoneyService moneyService;
   private final CashService cashService;
@@ -55,7 +59,9 @@ public class RefundService {
     var money = moneyService.of(orders);
     var toGiveBack = orders.stream().map(order -> new RefundsResponse.ToGiveBack(order.getId(), order.getOrderNumber(), order.getCustomer().getFullName(), order.getCustomer().getPhone(),
         money.get(order.getId()).due().negate(), order.getStatus() == OrderStatus.cancelled, bkashPhoneOf(order))).toList();
-    return new RefundsResponse(toGiveBack, refundRepository.findByRequestedAtGreaterThanEqualOrderByRequestedAtDesc(ShopTime.startOf(ShopTime.today().minusDays(DAYS_SHOWN))).stream()
+    var toPay = issueRepository.findToPay().stream().map(issue -> new RefundsResponse.ToPay(issue.getId(), issue.getOrder().getId(), issue.getOrder().getOrderNumber(),
+        issue.getOrder().getCustomer().getFullName(), issue.getOrder().getCustomer().getPhone(), IssueService.nameOf(issue), stillToPay(issue), bkashPhoneOf(issue.getOrder()))).toList();
+    return new RefundsResponse(toGiveBack, toPay, refundRepository.findByRequestedAtGreaterThanEqualOrderByRequestedAtDesc(ShopTime.startOf(ShopTime.today().minusDays(DAYS_SHOWN))).stream()
         .map(RefundResponse::from).toList(), creditService.given());
   }
 
@@ -77,6 +83,27 @@ public class RefundService {
       throw new BadRequestException(tooMuch.signum() > 0 ? "Only " + MoneyService.text(tooMuch) + " too much were paid."
           : "Nothing has to go back for this order. A gift for a mistake is a credit.");
     }
+    pay(order, RefundKind.bill, null, request, "Money back: ");
+    return moneyService.shown(order);
+  }
+
+  /** For a piece that was lost or damaged. Never more than the owner has decided. */
+  @Transactional
+  public RefundsResponse compensate(UUID issueId, RefundRequest request) {
+    LaundryOrder order = orderAccess.loadForUpdate(issueRepository.findOrderOf(issueId).orElseThrow(() -> new NotFoundException("Report not found")));
+    BigDecimal open = issueRepository.findById(issueId).filter(OrderIssue::isToPay).map(this::stillToPay).orElse(BigDecimal.ZERO);
+    if (request.amount().compareTo(open) > 0) {
+      throw new BadRequestException(open.signum() > 0 ? "The owner has decided: " + MoneyService.text(open) + " are still to pay." : "Nothing is to pay for this report.");
+    }
+    pay(order, RefundKind.compensation, issueId, request, "For your piece: ");
+    return all();
+  }
+
+  private BigDecimal stillToPay(OrderIssue issue) {
+    return issue.getDecidedAmount().subtract(issueRepository.sumPaid(issue.getId()));
+  }
+
+  private void pay(LaundryOrder order, RefundKind kind, UUID issueId, RefundRequest request, String title) {
     String proof = request.method() == PaidWith.bkash ? request.transactionId() : request.signedBy();
     if (proof == null || proof.isBlank()) {
       throw new BadRequestException(request.method() == PaidWith.bkash ? "Please write down the number of bKash." : "Who signed for the cash? Please write the name.");
@@ -85,14 +112,15 @@ public class RefundService {
     cashService.mustBeThere(request.method() == PaidWith.bkash ? MoneyPlace.bkash : MoneyPlace.shop_cash, request.amount());
     var refund = new Refund();
     refund.setOrder(order);
+    refund.setKind(kind);
+    refund.setIssueId(issueId);
     refund.setAmount(request.amount());
     refund.setReason(request.reason().trim());
     refund.setRequestedBy(principalService.currentUser());
     refund.isPaid(request.method(), request.method() == PaidWith.bkash ? proof.trim().toUpperCase(Locale.ROOT) : proof.trim(), principalService.currentUser());
     refundRepository.saveAndFlush(refund);
-    notificationService.notifyUser(order.getCustomer(), MessageKind.refund, order, refund.getId(), "Money back: " + order.getOrderNumber(),
+    notificationService.notifyUser(order.getCustomer(), MessageKind.refund, order, refund.getId(), title + order.getOrderNumber(),
         MoneyService.text(refund.getAmount()) + (request.method() == PaidWith.bkash ? " sent by bKash, number " + refund.getTransactionReference() + "." : " in cash, signed by " + refund.getSignedByName() + "."));
-    return moneyService.shown(order);
   }
 
   /** It was typed wrong. The right one is written down again. */

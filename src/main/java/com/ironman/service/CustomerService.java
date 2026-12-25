@@ -1,7 +1,7 @@
 package com.ironman.service;
 
 import com.ironman.config.NotFoundException;
-import com.ironman.dto.order.IssueResponse;
+import com.ironman.dto.claim.IssueResponse;
 import com.ironman.dto.order.OrderResponse;
 import com.ironman.dto.user.AddressResponse;
 import com.ironman.dto.user.CustomerDetailResponse;
@@ -16,6 +16,7 @@ import com.ironman.repository.LaundryOrderRepository.OrdersOfACustomer;
 import com.ironman.repository.OrderIssueRepository;
 import com.ironman.repository.UserRepository;
 import java.math.BigDecimal;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -34,6 +35,7 @@ public class CustomerService {
   private final UserRepository userRepository;
   private final LaundryOrderRepository orderRepository;
   private final OrderIssueRepository issueRepository;
+  private final IssueService issueService;
   private final AddressRepository addressRepository;
 
   @Transactional(readOnly = true)
@@ -43,7 +45,7 @@ public class CustomerService {
     List<UUID> ids = users.getContent().stream().map(User::getId).toList();
     Map<UUID, OrdersOfACustomer> orders = ids.isEmpty() ? Map.of() : orderRepository.sumByCustomers(ids).stream()
         .collect(Collectors.toMap(OrdersOfACustomer::getCustomer, Function.identity()));
-    Map<UUID, Long> openIssues = ids.isEmpty() ? Map.of() : issueRepository.openIssueCountsByReporters(ids).stream()
+    Map<UUID, Long> openIssues = ids.isEmpty() ? Map.of() : issueRepository.countsByCustomers(ids, EnumSet.of(IssueStatus.open, IssueStatus.in_review)).stream()
         .collect(Collectors.toMap(row -> (UUID) row[0], row -> ((Number) row[1]).longValue()));
 
     var rows = users.getContent().stream().map(user -> {
@@ -63,7 +65,7 @@ public class CustomerService {
     User user = userRepository.findById(id).filter(found -> found.getRole() == UserRole.customer)
         .orElseThrow(() -> new NotFoundException("Customer not found"));
     List<OrderResponse> orders = moneyService.shown(orderRepository.findByCustomerIdOrderByCreatedAtDesc(id));
-    List<IssueResponse> issues = issueRepository.findByReportedByIdOrderByCreatedAtDesc(id).stream().map(IssueResponse::from).toList();
+    List<IssueResponse> issues = issueRepository.findOfCustomer(id).stream().map(issueService::shown).toList();
     return new CustomerDetailResponse(user.getId(), user.getFullName(), user.getEmail(), user.getPhone(), user.isActive(),
         user.isEmailVerified(), user.getCreatedAt(),
         addressRepository.findByUserIdOrderByDefaultAddressDescCreatedAtDesc(id).stream().map(AddressResponse::from).toList(),

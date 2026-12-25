@@ -1,5 +1,6 @@
 package com.ironman.dto.pricing;
 
+import com.ironman.model.BkashKind;
 import com.ironman.model.ShopSettings;
 import java.math.BigDecimal;
 
@@ -10,10 +11,12 @@ public record ShopNumbersResponse(
     BigDecimal extraTripCharge,
     int lossFactor,
     String bkashNumber,
-    String shopPhone
+    BkashKind bkashKind,
+    String shopPhone,
+    int claimHours
 ) {
   public static ShopNumbersResponse from(ShopSettings numbers) {
     return new ShopNumbersResponse(numbers.getDeliveryCharge(), numbers.getFreeDeliveryFrom(), numbers.getExtraTripCharge(), numbers.getLossFactor(),
-        numbers.getBkashNumber(), numbers.getShopPhone());
+        numbers.getBkashNumber(), numbers.getBkashKind(), numbers.getShopPhone(), numbers.getClaimHours());
   }
 }

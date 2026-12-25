@@ -38,6 +38,11 @@ public interface LaundryOrderRepository
   @Query("select distinct p.order from OrderPart p where p.step = com.ironman.model.PartStep.ironing and p.ironer.id = ?1")
   List<LaundryOrder> findIronedBy(UUID ironer);
 
+  @Query("""
+      select o from LaundryOrder o join fetch o.customer where o.payLaterAskedAt is not null and o.payLaterAllowed is null
+      and o.status not in (com.ironman.model.OrderStatus.closed, com.ironman.model.OrderStatus.cancelled) order by o.payLaterAskedAt""")
+  List<LaundryOrder> findAskingToPayLater();
+
   /** With a piece that goes its own way, or that comes after the parcel. */
   @Query("""
       select distinct p.order from Piece p where p.acceptedAt is null and p.order.status not in (com.ironman.model.OrderStatus.closed, com.ironman.model.OrderStatus.cancelled)

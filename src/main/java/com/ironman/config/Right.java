@@ -31,7 +31,7 @@ public enum Right {
   /** The own pay. Everybody who works here and signs in. */
   OWN_PAY(delivery_man, shift_lead, stain_expert, ironer, packer, operations_admin, accounts_admin, owner),
 
-  /** Book, pay, review, report a problem. The only right that the owner does not have. */
+  /** Book, pay, review. The only right that the owner does not have. */
   BOOK(customer),
   ASK_PRICE(customer, operations_admin, owner),
   /** Customers only their own orders. */
@@ -41,6 +41,8 @@ public enum Right {
   SEE_ADDRESS(customer, delivery_man, operations_admin, owner),
   /** Move or cancel before the pickup. Customers only their own orders. */
   CHANGE_ORDER(customer, operations_admin, owner),
+  /** Something is damaged, missing or wrong. The office writes it down for somebody who calls. */
+  REPORT(customer, operations_admin, owner),
   /** Say yes or no when a stain is risky. The office does it for somebody who calls. */
   ANSWER_QUESTION(customer, operations_admin, owner),
   /** Customers of their own orders, delivery men of their stops. */
@@ -79,7 +81,12 @@ public enum Right {
   /** Where the shop goes to and when, and who goes there. */
   AREAS(operations_admin, owner),
   CUSTOMERS(operations_admin, owner),
+  /** Read the reports and propose an answer. */
   CLAIMS(operations_admin, owner),
+  /** Everything that goes wrong today, with a name beside it. */
+  PROBLEMS(operations_admin, owner),
+  /** Say what the shop pays for a piece, and if something is cut from a pay. */
+  DECIDE(owner),
   /** Never for an admin: that needs {@link #ADMIN_ACCOUNTS} as well. */
   STAFF_ACCOUNTS(operations_admin, owner),
   ADMIN_ACCOUNTS(owner),
@@ -99,6 +106,8 @@ public enum Right {
   EXPENSES(accounts_admin, owner),
   /** Taken in, spent, and where every taka is. */
   SEE_MONEY(accounts_admin, owner),
+  /** Ask the owner if a customer may pay later. Delivery men for their own stops. */
+  ASK_PAY_LATER(delivery_man, operations_admin, owner),
   /** Let a customer take the parcel and pay later. */
   PAY_LATER(owner),
   COUPONS(owner),

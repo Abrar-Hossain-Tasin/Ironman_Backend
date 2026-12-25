@@ -29,12 +29,13 @@ class AfterDeliveryTest extends ApiTest {
     var shop = shop();
     var customer = customer();
     UUID order = shop.deliveredOrder(customer);
-    UUID problem = customer.api().post("/orders/" + order + "/issues", "type", "damage", "description", "A hole in the sleeve").ok().id();
+    UUID problem = customer.api().post("/orders/" + order + "/issues", "type", "damage", "description", "A hole in the sleeve",
+        "itemId", shop.seenByOffice(order).text("$.items[0].id")).ok().id();
     var admin = shop.operations().api();
-    assertThat(admin.get("/admin/issues?status=open").ok().text()).contains(problem.toString());
-    admin.patch("/admin/issues/" + problem, "status", "resolved", "resolutionNotes", "We are sorry", "refundAmount", 40).ok();
+    assertThat(admin.get("/admin/issues").ok().text()).contains(problem.toString());
+    shop.owner().api().put("/admin/issues/" + problem + "/decision", "solution", "repair", "answer", "We are sorry").ok();
     assertThat(customer.api().get("/orders/issues/mine").ok().text("$[0].status")).isEqualTo("resolved");
-    assertThat(customer.api().get("/orders/" + order + "/issues").ok().text("$[0].resolutionNotes")).isEqualTo("We are sorry");
+    assertThat(customer.api().get("/orders/" + order + "/issues").ok().text("$[0].answer")).isEqualTo("We are sorry");
     customer().api().get("/orders/" + order + "/issues").refused(404);
   }
 

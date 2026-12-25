@@ -56,6 +56,12 @@ public class RefundController {
   }
 
   @Needs(Right.REFUNDS)
+  @PostMapping("/admin/issues/{id}/payments")
+  public RefundsResponse compensate(@PathVariable UUID id, @Valid @RequestBody RefundRequest request) {
+    return refundService.compensate(id, request);
+  }
+
+  @Needs(Right.REFUNDS)
   @PutMapping("/admin/refunds/{id}/strike-out")
   public OrderResponse strikeOutRefund(@PathVariable UUID id, @Valid @RequestBody ReasonRequest request) {
     return refundService.strikeOut(id, request.reason());

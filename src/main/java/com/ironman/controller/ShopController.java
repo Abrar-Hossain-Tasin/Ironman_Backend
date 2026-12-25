@@ -23,6 +23,8 @@ import com.ironman.dto.shop.TextRequest;
 import com.ironman.service.ConditionService;
 import com.ironman.service.ParcelService;
 import com.ironman.service.PieceService;
+import com.ironman.service.StopWorkService;
+import com.ironman.dto.shop.FinishedRequest;
 import com.ironman.service.ShopFloorService;
 import jakarta.validation.Valid;
 import java.io.IOException;
@@ -48,6 +50,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class ShopController {
   private final ShopFloorService shopFloorService;
   private final PieceService pieceService;
+  private final StopWorkService stopWorkService;
   private final ConditionService conditionService;
   private final ParcelService parcelService;
 
@@ -124,6 +127,13 @@ public class ShopController {
   @GetMapping("/tags/{number}")
   public TaggedPieceResponse findByTag(@PathVariable int number) {
     return pieceService.findByTag(number);
+  }
+
+  /** How far an order is that the customer wants to cancel. */
+  @Needs(Right.LEAD_SHOP)
+  @PostMapping("/orders/{id}/finished")
+  public ShopOrderResponse finished(@PathVariable UUID id, @Valid @RequestBody FinishedRequest request) {
+    return stopWorkService.count(id, request);
   }
 
   @Needs(Right.LEAD_SHOP)

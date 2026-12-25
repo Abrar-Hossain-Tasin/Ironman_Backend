@@ -2,6 +2,8 @@ package com.ironman.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
@@ -66,6 +68,11 @@ public class ShopSettings {
   @Column(name = "bkash_number")
   private String bkashNumber;
 
+  /** Empty: nobody has said it yet, so the page does not say it either. */
+  @Enumerated(EnumType.STRING)
+  @Column(name = "bkash_kind")
+  private BkashKind bkashKind;
+
   @Column(name = "shop_phone")
   private String shopPhone;
 
@@ -98,6 +105,7 @@ public class ShopSettings {
     next.defaultPieceLimit = defaultPieceLimit;
     next.weeklyDayOff = weeklyDayOff;
     next.bkashNumber = bkashNumber;
+    next.bkashKind = bkashKind;
     next.shopPhone = shopPhone;
     next.shopEmail = shopEmail;
     next.changedAt = Instant.now();

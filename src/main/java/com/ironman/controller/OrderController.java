@@ -4,8 +4,12 @@ import com.ironman.config.Needs;
 import com.ironman.config.Right;
 import com.ironman.dto.order.AnswerRequest;
 import com.ironman.dto.order.CancelRequest;
-import com.ironman.dto.order.CreateIssueRequest;
-import com.ironman.dto.order.IssueResponse;
+import com.ironman.dto.claim.CreateIssueRequest;
+import com.ironman.dto.claim.IssueResponse;
+import com.ironman.dto.claim.WorthRequest;
+import com.ironman.dto.order.StopAnswerRequest;
+import com.ironman.dto.shop.TextRequest;
+import com.ironman.service.StopWorkService;
 import com.ironman.dto.order.OrderItemResponse;
 import com.ironman.dto.order.OrderResponse;
 import com.ironman.dto.order.OrderSearchResponse;
@@ -29,6 +33,7 @@ import com.ironman.service.ReviewService;
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -40,7 +45,9 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping("/api/v1/orders")
@@ -49,6 +56,7 @@ public class OrderController {
   private final OrderService orderService;
   private final BookingService bookingService;
   private final IssueService issueService;
+  private final StopWorkService stopWorkService;
   private final ReviewService reviewService;
   private final ConditionService conditionService;
   private final PieceService pieceService;
@@ -137,7 +145,32 @@ public class OrderController {
     return paymentService.payWithBkash(id, request);
   }
 
-  @Needs(Right.BOOK)
+  /** Yes or no to the cost of an order that was stopped. */
+  @Needs(Right.CHANGE_ORDER)
+  @PostMapping("/{id}/stop-answer")
+  public OrderResponse answerStop(@PathVariable UUID id, @Valid @RequestBody StopAnswerRequest request) {
+    return stopWorkService.answer(id, request.yes(), request.total());
+  }
+
+  @Needs(Right.ASK_PAY_LATER)
+  @PostMapping("/{id}/pay-later-question")
+  public OrderResponse askPayLater(@PathVariable UUID id, @Valid @RequestBody TextRequest request) {
+    return paymentService.askPayLater(id, request.text());
+  }
+
+  @Needs(Right.REPORT)
+  @PutMapping("/issues/{id}/worth")
+  public IssueResponse tellWorth(@PathVariable UUID id, @Valid @RequestBody WorthRequest request) {
+    return issueService.tellWorth(id, request);
+  }
+
+  @Needs(Right.REPORT)
+  @PostMapping("/issues/{id}/photos")
+  public IssueResponse addIssuePhoto(@PathVariable UUID id, @RequestPart MultipartFile file) throws IOException {
+    return issueService.addPhoto(id, file.getBytes());
+  }
+
+  @Needs(Right.REPORT)
   @PostMapping("/{id}/issues")
   public IssueResponse reportIssue(@PathVariable UUID id, @Valid @RequestBody CreateIssueRequest request) {
     return issueService.create(id, request);

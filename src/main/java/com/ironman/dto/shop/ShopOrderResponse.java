@@ -12,6 +12,7 @@ import com.ironman.model.PartKind;
 import com.ironman.model.PartStep;
 import com.ironman.model.PieceCheck;
 import com.ironman.model.PieceMark;
+import com.ironman.model.DoneWhenStopped;
 import com.ironman.model.Stop;
 import com.ironman.model.StopKind;
 import java.time.Instant;
@@ -38,8 +39,18 @@ public record ShopOrderResponse(
     LocalTime dueTime,
     boolean late,
     String specialInstructions,
+    Stopped stopped,
     List<Part> parts
 ) {
+  /** The customer cancels: count what is finished, wait for the yes, and pack everything as it is. */
+  public enum Stopped {
+    count, wait, pack;
+
+    static Stopped of(LaundryOrder order) {
+      return order.getStoppedAt() == null ? null : order.getStopAgreedAt() != null ? pack : order.getStopCountedAt() != null ? wait : count;
+    }
+  }
+
   /** What stands over a single piece. */
   public record Heading(UUID orderId, String orderNumber, OrderStatus status, LocalDate dueDay, LocalTime dueTime, boolean late) {
     static Heading from(LaundryOrder order) {
@@ -94,7 +105,7 @@ public record ShopOrderResponse(
    */
   public record Piece(UUID id, Integer tag, PieceMark mark, boolean extra, boolean tooMuch, boolean arrived, boolean packed, boolean later, Care care,
                       List<ConditionMark> marks, List<String> notes, boolean needsPhoto, List<PhotoResponse> photos, QuestionResponse question,
-                      SentBack sentBack, UUID ironerId, String ironer) {
+                      SentBack sentBack, UUID ironerId, String ironer, DoneWhenStopped done) {
     public static Piece from(com.ironman.model.Piece piece) {
       var ironer = piece.ironedBy();
       var last = piece.getAcceptedAt() != null ? null : piece.getChecks().stream().filter(check -> check.getStruckAt() == null).reduce((one, later) -> later)
@@ -104,7 +115,7 @@ public record ShopOrderResponse(
           piece.getConditions().stream().map(condition -> condition.getNote()).filter(Objects::nonNull).toList(), piece.needsPhoto(),
           piece.getPhotos().stream().map(photo -> PhotoResponse.from(photo, true)).toList(),
           piece.getQuestions().stream().reduce((one, later) -> later).map(QuestionResponse::from).orElse(null), last == null ? null : SentBack.from(last),
-          ironer == null ? null : ironer.getId(), ironer == null ? null : ironer.getFullName());
+          ironer == null ? null : ironer.getId(), ironer == null ? null : ironer.getFullName(), piece.getDoneWhenStopped());
     }
   }
 
@@ -116,6 +127,6 @@ public record ShopOrderResponse(
     Stop back = order.visit(StopKind.delivery);
     return new ShopOrderResponse(order.getId(), order.getOrderNumber(), order.getStatus(), order.getBagNumber(), order.getBagCount(),
         back.getDay(), back.getWindow().getStartsAt(), isLate(order),
-        order.getSpecialInstructions(), order.getParts().stream().map(Part::from).filter(part -> !part.lines().isEmpty()).toList());
+        order.getSpecialInstructions(), Stopped.of(order), order.getParts().stream().map(Part::from).filter(part -> !part.lines().isEmpty()).toList());
   }
 }

@@ -254,6 +254,37 @@ class CashTest extends ApiTest {
     assertThat(rashed.get("/orders/" + order + "/refunds").ok().<List<Object>>read("$.refunds")).hasSize(2);
   }
 
+  /** AD-05: the owner decides 3,500 taka for a suit. That goes out once, and beside it the 400 taka for the work. */
+  @Test
+  void aCompensationIsPaidOnceAndNeverMoreThanDecided() {
+    var shop = shop();
+    var imran = customer();
+    var rashed = shop.accounts().api();
+    UUID order = shop.packed(imran, shop.item(1, "Suit", "Dry Clean"));
+    shop.handOut(order, 400).ok();
+    shop.handOver(order, 400, 400, null, null).ok();
+    UUID claim = imran.api().post("/orders/" + order + "/issues", "type", "damage", "description", "Burned", "itemId", shop.seenByOffice(order).text("$.items[0].id")).ok().id();
+    var path = "/admin/issues/" + claim + "/payments";
+    rashed.post(path, "amount", 1, "method", "bkash", "transactionId", number(), "reason", "Too early").refused(400);
+    shop.owner().api().put("/admin/issues/" + claim + "/decision", "solution", "money", "amount", 3500, "answer", "We are sorry").ok();
+    rashed.post("/admin/cash/transfers", "from", "owner", "to", "bkash", "amount", 5000, "reason", "For the tests").ok();
+    var row = "$.toPay[?(@.issueId=='" + claim + "')].amount";
+    rashed.post(path, "amount", 3000, "method", "bkash", "transactionId", number(), "reason", "First part").ok();
+    rashed.post(path, "amount", 501, "method", "bkash", "transactionId", number(), "reason", "Too much").refused(400);
+    assertThat(rashed.get("/admin/refunds").ok().<List<Number>>read(row).get(0).intValue()).isEqualTo(500);
+    shop.owner().api().put("/admin/issues/" + claim + "/withdraw", "text", "Found").refused(400); // money went out already
+    assertThat(rashed.post(path, "amount", 500, "method", "bkash", "transactionId", number(), "reason", "The rest").ok().<List<Number>>read(row)).isEmpty();
+    // The compensation is not the bill: the price of the work goes back as well, and only that
+    var bill = "/admin/orders/" + order + "/refunds";
+    rashed.post(bill, "amount", 401, "method", "bkash", "transactionId", number(), "reason", "x").refused(400);
+    assertThat(rashed.post(bill, "amount", 400, "method", "bkash", "transactionId", number(), "reason", "The work").ok().money("$.money.due")).isEqualByComparingTo("0");
+    assertThat(imran.api().get("/orders/" + order + "/issues").ok().money("$[0].paid")).isEqualByComparingTo("3500");
+    // Typed wrong: it is open again
+    List<String> sent = rashed.get("/orders/" + order + "/refunds").ok().read("$.refunds[?(@.amount == 500)].id");
+    rashed.put("/admin/refunds/" + sent.get(0) + "/strike-out", "reason", "It was in cash").ok();
+    assertThat(rashed.get("/admin/refunds").ok().<List<Number>>read(row).get(0).intValue()).isEqualTo(500);
+  }
+
   /** AD-06: the operations admin can give 100 taka but not 101, also not in two steps. */
   @Test
   void aCreditHasALimitAndIsTakenOffTheNextOrder() {

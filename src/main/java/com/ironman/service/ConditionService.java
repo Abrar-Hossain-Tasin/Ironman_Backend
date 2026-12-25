@@ -245,6 +245,7 @@ public class ConditionService {
     if (!piece.isInTheShop() || piece.getItem().getPart().getStep() == PartStep.waiting || piece.getAcceptedAt() != null) {
       throw new BadRequestException("This piece is not in work.");
     }
+    order.mustNotBeStopped();
     return piece;
   }
 

@@ -33,6 +33,10 @@ public enum MessageKind {
   /** What a customer has done alone. The message is only a copy. */
   own_change("order_status"),
   complaint("issue_updated"),
+  /** What the shop says about a report, or about a piece that is lost. */
+  answer("issue_updated", true),
+  /** Cancelled after the pickup. */
+  stopped("order_status", true),
 
   // For the people who do the work
   visits("stop"),

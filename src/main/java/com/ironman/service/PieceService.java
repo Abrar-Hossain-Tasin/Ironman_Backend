@@ -65,6 +65,7 @@ public class PieceService {
   private final StopService stopService;
   private final ShopFloorService shopFloorService;
   private final ParcelService parcelService;
+  private final IssueService issueService;
   private final OrderAccess orderAccess;
   private final OrderSteps orderSteps;
   private final HistoryService historyService;
@@ -79,6 +80,7 @@ public class PieceService {
     if (order.getStatus() != OrderStatus.in_shop) {
       throw new BadRequestException("This bag is already open, or it is not in the shop.");
     }
+    order.mustNotBeStopped();
     User me = principalService.currentUser();
     var count = new PieceCount();
     count.setOrder(order);
@@ -150,6 +152,7 @@ public class PieceService {
     if (part.getStep() != PartStep.final_check) {
       throw new BadRequestException("This is not at the final check any more.");
     }
+    order.mustNotBeStopped();
     List<Piece> pieces = part.piecesHere().stream().filter(piece -> !piece.isLate()).toList();
     List<Piece> together = part.piecesTogether();
     if (!together.stream().map(Piece::getId).collect(Collectors.toSet()).containsAll(request.arrived())) {
@@ -184,7 +187,7 @@ public class PieceService {
   /** A single piece that follows after the parcel. */
   @Transactional
   public ShopOrderResponse acceptLate(UUID pieceId) {
-    Piece piece = lockPiece(pieceId);
+    Piece piece = lockPieceInWork(pieceId);
     if (!piece.isLate() || piece.isAside() || piece.getItem().getPart().getStep() != PartStep.ready) {
       throw new BadRequestException("This piece is not at the final check.");
     }
@@ -218,7 +221,7 @@ public class PieceService {
   /** Not good yet. The piece goes back alone, with the reason, and the parcel waits for it. */
   @Transactional
   public ShopOrderResponse sendBack(UUID pieceId, SendBackRequest request) {
-    Piece piece = lockPiece(pieceId);
+    Piece piece = lockPieceInWork(pieceId);
     OrderPart part = piece.getItem().getPart();
     if (part.getStep().compareTo(PartStep.final_check) < 0 || piece.isAside() || piece.getMark() == PieceMark.refused) {
       throw new BadRequestException("Only a piece that lies at the final check, or in a parcel, can go back.");
@@ -290,7 +293,7 @@ public class PieceService {
   /** One step further, alone: from the cleaning to the ironing, and then to the packer. */
   @Transactional
   public ShopOrderResponse done(UUID pieceId, PieceDoneRequest request) {
-    Piece piece = lockPiece(pieceId);
+    Piece piece = lockPieceInWork(pieceId);
     User me = principalService.currentUser();
     if (me.getRole() == UserRole.ironer && !(piece.getMark() == PieceMark.again_ironing && isWith(piece, me))) {
       throw new NotFoundException("This is not on your list.");
@@ -326,6 +329,7 @@ public class PieceService {
   @Transactional
   public OrderResponse restLater(UUID id) {
     LaundryOrder order = orderAccess.loadForUpdate(id);
+    order.mustNotBeStopped();
     User me = principalService.currentUser();
     if (!order.canComeInTwo(Right.SEE_ALL_ORDERS.allows(me.getRole()))) {
       throw new BadRequestException("This is not possible now. Either nothing is finished yet, or nothing holds the order up.");
@@ -415,11 +419,15 @@ public class PieceService {
   @Transactional
   public ShopOrderResponse found(UUID pieceId) {
     Piece piece = lockPiece(pieceId);
-    if (piece.getMark() != PieceMark.missing) {
+    if (piece.getMark() != PieceMark.missing && piece.getMark() != PieceMark.lost) {
       throw new BadRequestException("This piece is not missing.");
     }
     LaundryOrder order = piece.getOrder();
     User me = principalService.currentUser();
+    if (piece.getMark() == PieceMark.lost) {
+      issueService.isFoundAgain(piece);
+      piece.setPriceReason("It was lost and is found again, so it comes back free of charge");
+    }
     piece.isFound();
     if (piece.getTagNumber() == null) {
       piece.setTagNumber(pieceRepository.nextTag()); // it was not in the bag when it was opened
@@ -450,6 +458,7 @@ public class PieceService {
   @Transactional
   public OrderResponse answerExtras(UUID id, ExtraPiecesRequest request) {
     LaundryOrder order = lock(id);
+    order.mustNotBeStopped();
     List<Piece> extras = waiting(order);
     if (extras.isEmpty()) {
       throw new BadRequestException("Nothing waits for an answer any more.");
@@ -505,6 +514,12 @@ public class PieceService {
 
   private LaundryOrder lock(UUID id) {
     return orderRepository.findForUpdate(id).orElseThrow(PieceService::notFound);
+  }
+
+  private Piece lockPieceInWork(UUID id) {
+    Piece piece = lockPiece(id);
+    piece.getOrder().mustNotBeStopped();
+    return piece;
   }
 
   private Piece lockPiece(UUID id) {

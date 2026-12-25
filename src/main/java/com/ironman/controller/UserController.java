@@ -13,6 +13,9 @@ import com.ironman.dto.user.SessionResponse;
 import com.ironman.dto.user.UpdateProfileRequest;
 import com.ironman.dto.user.UserSummary;
 import com.ironman.service.ExpenseService;
+import com.ironman.service.PayCutService;
+import com.ironman.dto.claim.AnswerRequest;
+import com.ironman.dto.claim.PayCutResponse;
 import com.ironman.service.UserService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -34,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class UserController {
   private final UserService userService;
   private final ExpenseService expenseService;
+  private final PayCutService payCutService;
 
   @GetMapping("/me")
   public UserSummary me() {
@@ -99,6 +103,19 @@ public class UserController {
   @Needs(Right.OWN_PAY)
   public List<WageResponse.Paid> answerWage(@PathVariable UUID id, @Valid @RequestBody WageAnswerRequest request) {
     return expenseService.answerWage(id, request.received(), request.note());
+  }
+
+  /** The owner thinks about a cut from the pay, and asks first. */
+  @GetMapping("/me/pay-cuts")
+  @Needs(Right.OWN_PAY)
+  public List<PayCutResponse> payCuts() {
+    return payCutService.mine();
+  }
+
+  @PutMapping("/me/pay-cuts/{id}")
+  @Needs(Right.OWN_PAY)
+  public List<PayCutResponse> answerPayCut(@PathVariable UUID id, @Valid @RequestBody AnswerRequest request) {
+    return payCutService.answer(id, request.text());
   }
 
   @PutMapping("/me/password")

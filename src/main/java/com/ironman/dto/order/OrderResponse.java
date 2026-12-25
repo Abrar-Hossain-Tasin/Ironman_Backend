@@ -22,6 +22,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
+import com.ironman.service.PriceRule.Bill;
 import java.util.List;
 import java.util.UUID;
 
@@ -35,6 +36,8 @@ import java.util.UUID;
  * @param canComeInTwo the finished pieces can come first
  * @param restNeedsTime the pieces that followed are packed, and nobody has chosen yet when they come
  * @param payLater    why the owner allows it. Only for the office
+ * @param stopped     cancelled after the pickup: what is finished and what it costs
+ * @param reportUntil until then the customer can report something. Empty: nothing is back yet
  * @param parcelWith  who has it, while it is out
  * @param nextPickupCost and the next one: what one more trip costs, after the missed ones
  * @param serviceDays so many days lie between pickup and return at least
@@ -72,6 +75,9 @@ public record OrderResponse(
     BigDecimal totalAmount,
     Money money,
     String payLater,
+    PayLaterAsked payLaterAsked,
+    StoppedResponse stopped,
+    Instant reportUntil,
     String parcelWith,
     List<OrderItemResponse> items,
     boolean canMovePickup,
@@ -83,6 +89,14 @@ public record OrderResponse(
     Instant createdAt,
     Instant updatedAt
 ) {
+  /** @param answer empty: the owner has not answered yet */
+  public record PayLaterAsked(String question, String by, Instant at, Boolean answer) {
+    static PayLaterAsked from(LaundryOrder order) {
+      return order.getPayLaterAskedAt() == null ? null
+          : new PayLaterAsked(order.getPayLaterQuestion(), order.getPayLaterAskedBy().getFullName(), order.getPayLaterAskedAt(), order.getPayLaterAllowed());
+    }
+  }
+
   public record Part(UUID id, PartKind kind, PartStep step, Instant since) {
     static Part from(OrderPart part) {
       return new Part(part.getId(), part.getKind(), part.getStep(), part.getStepSince());
@@ -109,7 +123,8 @@ public record OrderResponse(
     }
   }
 
-  public static OrderResponse from(LaundryOrder order, UserRole viewer, Money money) {
+  /** @param costIfStopped only for an order that the customer cancels after the pickup */
+  public static OrderResponse from(LaundryOrder order, UserRole viewer, Money money, Bill costIfStopped) {
     boolean withPlace = Right.SEE_ADDRESS.allows(viewer);
     boolean forOffice = Right.SEE_ALL_ORDERS.allows(viewer);
     return new OrderResponse(
@@ -147,6 +162,9 @@ public record OrderResponse(
         order.getTotalAmount(),
         money,
         forOffice && order.isPayLater() ? order.getPayLaterReason() : null,
+        viewer == UserRole.customer ? null : PayLaterAsked.from(order),
+        StoppedResponse.from(order, costIfStopped),
+        order.canBeReportedUntil(),
         order.parcelIsWith().map(User::getFullName).orElse(null),
         order.getItems().stream().map(OrderItemResponse::from).toList(),
         order.canMove(StopKind.pickup),
