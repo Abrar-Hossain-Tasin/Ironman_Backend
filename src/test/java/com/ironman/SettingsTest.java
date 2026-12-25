@@ -135,6 +135,12 @@ class SettingsTest extends ApiTest {
     price.put("price", 15);
     rashed.post("/admin/pricing", price).ok();
     shop.tryToBook(tanvir, null, visits, shop.item(20, name, "Wash")).ok();
+    // AD-14: the change is found by the English name and by the Bangla one
+    for (String word : List.of(name, "তোয়ালে " + name.substring(6))) {
+      var found = rashed.get("/admin/history?from=" + Shop.day(0) + "&to=" + Shop.day(0) + "&subject=price&q=" + word.replace(" ", "%20")).ok();
+      assertThat(found.text("$.entries[0].newValue")).isEqualTo("15.00");
+      assertThat(found.text("$.entries[0].by")).isEqualTo(shop.accounts().name());
+    }
     towel.put("offered", false);
     rashed.put("/admin/pricing/clothes/" + id, towel).ok();
     assertThat(visitor().get("/services/pricing").ok().<List<String>>read("$[*].clothingTypeName")).doesNotContain(name);

@@ -21,6 +21,7 @@ import com.ironman.repository.OrderTrackingRepository;
 import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -141,6 +142,13 @@ public class OrderService {
   @Transactional(readOnly = true)
   public List<OrderNoteResponse> notes(UUID id) {
     return noteRepository.findByOrderIdOrderByCreatedAtDesc(orderAccess.load(id).getId()).stream()
+        .map(OrderNoteResponse::from).toList();
+  }
+
+  /** For the next shift: what the office wrote in the last 24 hours, on any order. */
+  @Transactional(readOnly = true)
+  public List<OrderNoteResponse> newNotes() {
+    return noteRepository.findTop20ByCreatedAtAfterOrderByCreatedAtDesc(Instant.now().minus(Duration.ofDays(1))).stream()
         .map(OrderNoteResponse::from).toList();
   }
 

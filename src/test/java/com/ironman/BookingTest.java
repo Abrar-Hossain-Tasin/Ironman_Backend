@@ -322,6 +322,10 @@ class BookingTest extends ApiTest {
     assertThat(seen.<List<String>>read("$[*].body")).containsExactly("Has called twice");
     assertThat(seen.text("$[0].writtenBy")).isEqualTo(shop.operations().name());
     customer.api().get(notes).refused(403);
+    // The next shift sees it without opening the order
+    var fresh = shop.accounts().api().get("/admin/orders/notes").ok();
+    assertThat(fresh.<List<String>>read("$[?(@.orderId == '" + order + "')].body")).containsExactly("Has called twice");
+    customer.api().get("/admin/orders/notes").refused(403);
     assertThat(shop.seenBy(customer, order).text()).doesNotContain("Has called twice");
   }
 

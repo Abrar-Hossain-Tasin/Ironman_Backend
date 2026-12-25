@@ -200,6 +200,7 @@ class RightsTest extends ApiTest {
         POST /shop/orders/{id}/take-back
         """);
     TABLE.put(Set.of(operations_admin, accounts_admin, owner), """
+        GET /admin/orders/notes
         GET /admin/orders/{id}/notes
         GET /admin/orders/{id}/history
         GET /admin/orders/{id}/messages

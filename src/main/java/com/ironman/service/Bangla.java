@@ -35,6 +35,7 @@ public class Bangla {
   private static final Pattern PLACE = Pattern.compile("\\{(\\d)}");
   private static final Pattern MONEY = Pattern.compile("BDT (-?[\\d.,]*\\d)");
   private static final Pattern DAY = Pattern.compile("(?:(Mon|Tue|Wed|Thu|Fri|Sat|Sun) )?(\\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\b");
+  private static final Pattern HOURS = Pattern.compile("\\b(\\d{2}):(\\d{2})-(\\d{2}):(\\d{2})\\b");
   private static final Map<String, String> WORDS = Map.ofEntries(
       Map.entry("Mon", "সোম"), Map.entry("Tue", "মঙ্গল"), Map.entry("Wed", "বুধ"), Map.entry("Thu", "বৃহস্পতি"),
       Map.entry("Fri", "শুক্র"), Map.entry("Sat", "শনি"), Map.entry("Sun", "রবি"),
@@ -125,8 +126,16 @@ public class Bangla {
     // "Shirt, Wash and iron, tag 12"
     String joined = Arrays.stream(english.split(", ")).map(piece -> word(piece, names)).collect(Collectors.joining(", "));
     String money = MONEY.matcher(joined).replaceAll("$1 টাকা");
-    return DAY.matcher(money).replaceAll(day -> Matcher.quoteReplacement(
+    String days = DAY.matcher(money).replaceAll(day -> Matcher.quoteReplacement(
         (day.group(1) == null ? "" : WORDS.get(day.group(1)) + " ") + day.group(2) + " " + WORDS.get(day.group(3))));
+    return HOURS.matcher(days).replaceAll(time -> hour(time.group(1), time.group(2)) + " – " + hour(time.group(3), time.group(4)));
+  }
+
+  /** "20:00" is "রাত 8টা", as people say it and as the pages write it. */
+  private static String hour(String hour, String minutes) {
+    int h = Integer.parseInt(hour);
+    String part = h < 4 || h >= 20 ? "রাত" : h < 6 ? "ভোর" : h < 12 ? "সকাল" : h < 15 ? "দুপুর" : h < 18 ? "বিকাল" : "সন্ধ্যা";
+    return part + " " + ((h + 11) % 12 + 1) + ("00".equals(minutes) ? "টা" : ":" + minutes);
   }
 
   private String inPlaces(String english, Names names, boolean sameEnd) {

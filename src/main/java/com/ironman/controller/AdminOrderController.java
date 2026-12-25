@@ -35,6 +35,12 @@ public class AdminOrderController {
   private final StopWorkService stopWorkService;
 
   @Needs(Right.SEE_ALL_ORDERS)
+  @GetMapping("/notes")
+  public List<OrderNoteResponse> newNotes() {
+    return orderService.newNotes();
+  }
+
+  @Needs(Right.SEE_ALL_ORDERS)
   @GetMapping("/{id}/notes")
   public List<OrderNoteResponse> notes(@PathVariable UUID id) {
     return orderService.notes(id);
