@@ -53,12 +53,13 @@ public class SettingsService {
     NUMBERS.put("bkash_kind", ShopSettings::getBkashKind);
     NUMBERS.put("shop_phone", ShopSettings::getShopPhone);
     NUMBERS.put("shop_email", ShopSettings::getShopEmail);
+    NUMBERS.put("pay_cuts", numbers -> numbers.isPayCutsAllowed() ? "on" : "off");
     NUMBERS.put("piece_limit", ShopSettings::getDefaultPieceLimit);
     NUMBERS.put("weekly_day_off", ShopSettings::getWeeklyDayOff);
   }
 
   /** Whoever counts the money must not say where customers send it, or how much may be given away. */
-  private static final Set<String> ONLY_THE_OWNER = Set.of("credit_limit", "credit_days", "loss_factor", "bkash_number", "bkash_kind", "shop_phone", "shop_email");
+  private static final Set<String> ONLY_THE_OWNER = Set.of("credit_limit", "credit_days", "loss_factor", "bkash_number", "bkash_kind", "shop_phone", "shop_email", "pay_cuts");
 
   private final AreaRepository areaRepository;
   private final TimeWindowRepository windowRepository;
@@ -160,9 +161,10 @@ public class SettingsService {
       next.setBkashKind(request.bkashKind());
       next.setShopPhone(isEmpty(request.shopPhone()) ? null : phone(request.shopPhone()));
       next.setShopEmail(isEmpty(request.shopEmail()) ? null : request.shopEmail().trim().toLowerCase());
+      next.setPayCutsAllowed(request.payCutsAllowed());
     });
     if (principalService.currentUser().getRole() != UserRole.owner && ONLY_THE_OWNER.stream().anyMatch(what -> isOther(before, after, what))) {
-      throw new BadRequestException("Only the owner changes the phone numbers, the e-mail address, the credits and the limit for lost pieces.");
+      throw new BadRequestException("Only the owner changes the phone numbers, the e-mail address, the credits, the limit for lost pieces and the cuts from a pay.");
     }
     return numbersForTheOffice();
   }

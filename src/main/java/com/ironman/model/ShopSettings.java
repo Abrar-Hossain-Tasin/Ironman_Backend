@@ -79,6 +79,10 @@ public class ShopSettings {
   @Column(name = "shop_email")
   private String shopEmail;
 
+  /** Off, until a lawyer has said what the law allows. Only the owner switches it on. */
+  @Column(name = "pay_cuts_allowed", nullable = false)
+  private boolean payCutsAllowed;
+
   @Column(name = "changed_at", nullable = false)
   private Instant changedAt;
 
@@ -108,6 +112,7 @@ public class ShopSettings {
     next.bkashKind = bkashKind;
     next.shopPhone = shopPhone;
     next.shopEmail = shopEmail;
+    next.payCutsAllowed = payCutsAllowed;
     next.changedAt = Instant.now();
     next.changedBy = who;
     next.reason = why;

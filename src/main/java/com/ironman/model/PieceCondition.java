@@ -58,4 +58,9 @@ public class PieceCondition {
 
   @Column(name = "saved_at", nullable = false)
   private Instant savedAt = Instant.now();
+
+  /** More than a sign for the ironer. */
+  public boolean saysWhat() {
+    return !marks.isEmpty() || note != null;
+  }
 }

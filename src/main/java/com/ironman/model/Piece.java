@@ -17,6 +17,7 @@ import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -130,6 +131,10 @@ public class Piece {
   @OrderBy("takenAt")
   private List<Photo> photos = new ArrayList<>();
 
+  @OneToMany(mappedBy = "piece")
+  @OrderBy("decidedAt")
+  private List<FindingDecision> findingDecisions = new ArrayList<>();
+
   /** Compared by id, because Hibernate can stand in for either of the two. */
   public boolean isOf(OrderItem line) {
     return item.getId().equals(line.getId());
@@ -163,6 +168,19 @@ public class Piece {
   /** Found in the bag, and the office still asks if it shall be done. */
   public boolean isTooMuch() {
     return extra && mark == PieceMark.waiting && openQuestion().isEmpty();
+  }
+
+  /** Something was found during the work, and the office has not dealt with it yet. */
+  public boolean hasFindingToTell() {
+    Instant until = findingDecisions.stream().map(FindingDecision::getDecidedAt).max(Comparator.naturalOrder()).orElse(Instant.MIN);
+    return conditions.stream().anyMatch(one -> one.isFoundInWork() && one.saysWhat() && one.getSavedAt().isAfter(until))
+        || photos.stream().anyMatch(one -> one.getPurpose() == PhotoPurpose.found && one.getSavedAt().isAfter(until));
+  }
+
+  /** Photos from before the work at once, those of a finding only when the office has talked to the customer about it. */
+  public boolean isForTheCustomer(Photo photo) {
+    return photo.getPurpose() == PhotoPurpose.condition || photo.getPurpose() == PhotoPurpose.found
+        && findingDecisions.stream().anyMatch(told -> told.isCustomerTold() && !photo.getSavedAt().isAfter(told.getDecidedAt()));
   }
 
   /** The newest sign for the ironer. */

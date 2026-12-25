@@ -25,4 +25,5 @@ public record NumbersRequest(
     BkashKind bkashKind,
     @Size(max = 20) String shopPhone,
     @Email @Size(max = 200) String shopEmail,
+    @NotNull Boolean payCutsAllowed,
     @NotBlank @Size(max = 500) String reason) {}

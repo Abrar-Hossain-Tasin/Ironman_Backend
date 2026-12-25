@@ -81,7 +81,7 @@ public class Outbox {
 
       @Override
       public void send(UUID person, String title, String body, UUID order) {
-        if (gone.remove(person)) {
+        if (order != null && gone.remove(person)) { // news to everybody from another test must not use it up
           haveTheApp.remove(person);
           throw new NoPhoneException();
         }

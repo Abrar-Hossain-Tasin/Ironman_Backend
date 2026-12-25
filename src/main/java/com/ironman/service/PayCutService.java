@@ -35,12 +35,14 @@ public class PayCutService {
   private final CashEnvelopeRepository envelopeRepository;
   private final UserRepository userRepository;
   private final NotificationService notificationService;
+  private final SettingsService settingsService;
 
   @Transactional
   public PayCutResponse open(PayCutRequest request) {
     if ((request.issueId() == null) == (request.envelopeId() == null)) {
       throw new BadRequestException("Is it about a piece, or about an envelope?");
     }
+    mustBeAllowed();
     User worker = userRepository.findById(request.workerId()).filter(user -> user.isActive() && user.getRole() != UserRole.customer && user.getRole() != UserRole.owner)
         .orElseThrow(() -> new NotFoundException("Nobody here has this name."));
     var cut = new PayCut();
@@ -65,6 +67,12 @@ public class PayCutService {
     notificationService.notifyUser(worker, MessageKind.wage, null, cut.getId(), "Please answer: " + PayCutResponse.from(cut).about(),
         cut.getRecord() + ". Nothing is cut yet. Please write under “My pay” what happened. The owner decides after your answer.");
     return PayCutResponse.from(cut);
+  }
+
+  private void mustBeAllowed() {
+    if (!settingsService.numbers().isPayCutsAllowed()) {
+      throw new BadRequestException("Cuts from a pay are switched off. The owner can switch them on under “Prices”.");
+    }
   }
 
   private static UUID id(UUID one) {
@@ -107,6 +115,9 @@ public class PayCutService {
     }
     if (request.amount().compareTo(cut.getLossAmount()) > 0) {
       throw new BadRequestException("The shop has lost " + MoneyService.text(cut.getLossAmount()) + ". A cut cannot be more.");
+    }
+    if (request.amount().signum() > 0) {
+      mustBeAllowed();
     }
     cut.setDecision(request.amount().signum() > 0 ? PayCut.Decision.cut : PayCut.Decision.no_cut);
     cut.setCutAmount(request.amount());

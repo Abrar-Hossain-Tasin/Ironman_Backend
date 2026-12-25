@@ -11,7 +11,9 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
@@ -212,6 +214,14 @@ class ClaimTest extends ApiTest {
     var owner = shop.owner().api();
     var record = Api.fields("workerId", shop.ironer().id(), "issueId", claim, "loss", 200, "record", "The shirt was burned at the ironing");
     shop.operations().api().post("/admin/pay-cuts", record).refused(403);
+    // Switched off until the owner allows it
+    owner.post("/admin/pay-cuts", record).refused(400);
+    var numbers = new HashMap<>(owner.get("/admin/numbers").ok().<Map<String, Object>>read("$"));
+    assertThat(numbers).containsEntry("payCutsAllowed", false);
+    numbers.remove("changes");
+    numbers.putAll(Map.of("payCutsAllowed", true, "reason", "The lawyer has read the rules"));
+    shop.accounts().api().put("/admin/numbers", numbers).refused(400);
+    owner.put("/admin/numbers", numbers).ok();
     UUID cut = owner.post("/admin/pay-cuts", record).ok().id();
     owner.post("/admin/pay-cuts", record).refused(400);
     owner.put("/admin/pay-cuts/" + cut, "amount", 100, "text", "Half").refused(400); // not answered yet

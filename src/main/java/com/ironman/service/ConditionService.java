@@ -6,7 +6,9 @@ import com.ironman.config.Right;
 import com.ironman.config.ShopTime;
 import com.ironman.dto.order.OrderResponse;
 import com.ironman.dto.shop.ConditionRequest;
+import com.ironman.dto.shop.FindingRequest;
 import com.ironman.dto.shop.ShopOrderResponse;
+import com.ironman.model.FindingDecision;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.MessageKind;
 import com.ironman.model.PartStep;
@@ -19,6 +21,7 @@ import com.ironman.model.PieceQuestion;
 import com.ironman.model.StainAnswer;
 import com.ironman.model.User;
 import com.ironman.model.UserRole;
+import com.ironman.repository.FindingDecisionRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.PhotoRepository;
 import com.ironman.repository.PieceConditionRepository;
@@ -49,6 +52,7 @@ public class ConditionService {
   private final PieceRepository pieceRepository;
   private final PieceConditionRepository conditionRepository;
   private final PieceQuestionRepository questionRepository;
+  private final FindingDecisionRepository findingRepository;
   private final PhotoRepository photoRepository;
   private final PhotoStore photoStore;
   private final OrderAccess orderAccess;
@@ -76,7 +80,7 @@ public class ConditionService {
       throw new BadRequestException("Please choose what you see.");
     }
     piece.getConditions().add(conditionRepository.save(condition));
-    if (condition.isFoundInWork() && (!condition.getMarks().isEmpty() || condition.getNote() != null)) {
+    if (condition.isFoundInWork() && condition.saysWhat()) {
       String what = String.join(", ", condition.getMarks().stream().map(mark -> mark.name().replace('_', ' ')).toList());
       String text = PieceService.nameWithTag(piece) + ": " + what + (condition.getNote() == null ? "" : (what.isEmpty() ? "" : ". ") + "“" + condition.getNote() + "”")
           + ". Seen by " + me.getFullName() + " during the work.";
@@ -122,11 +126,32 @@ public class ConditionService {
     boolean fromTheShop = photo.getPurpose() != PhotoPurpose.claim;
     if (!(Right.SHOP_WORK.allows(role) && fromTheShop)) {
       orderAccess.load(photo.getOrder().getId());
-      if (photo.getPurpose() == PhotoPurpose.found && !Right.SEE_ALL_ORDERS.allows(role)) {
+      if (photo.getPurpose() == PhotoPurpose.found && !Right.SEE_ALL_ORDERS.allows(role) && !photo.getPiece().isForTheCustomer(photo)) {
         throw new NotFoundException("Photo not found");
       }
     }
     return photoStore.load(photo.getStoragePath());
+  }
+
+  /** The office has called the customer about something that was found during the work, or there is nothing to tell. */
+  @Transactional
+  public OrderResponse tell(UUID id, FindingRequest request) {
+    LaundryOrder order = orderRepository.findIdOfPiece(id).flatMap(orderRepository::findForUpdate).orElseThrow(PieceService::pieceNotFound);
+    Piece piece = order.getPieces().stream().filter(one -> one.getId().equals(id)).findFirst().orElseThrow();
+    if (!piece.hasFindingToTell()) {
+      throw new BadRequestException("Nothing new was found on this piece.");
+    }
+    var decision = new FindingDecision();
+    decision.setPiece(piece);
+    decision.setCustomerTold(request.told());
+    decision.setWords(request.words().trim());
+    decision.setDecidedBy(principalService.currentUser());
+    piece.getFindingDecisions().add(findingRepository.save(decision));
+    if (request.told()) {
+      notificationService.notifyUser(order.getCustomer(), MessageKind.condition, order, piece.getId(), "What we told you on the phone: " + order.getOrderNumber(),
+          PieceService.nameOf(piece.getItem()) + ": " + decision.getWords());
+    }
+    return moneyService.shown(order);
   }
 
   // ── A question to the customer ───────────────────────────────────────────────

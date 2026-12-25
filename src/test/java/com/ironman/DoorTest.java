@@ -20,6 +20,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
+import org.postgresql.PGConnection;
 
 /** What a delivery man does at a door, and how the bags come into the shop. */
 class DoorTest extends ApiTest {
@@ -282,10 +283,11 @@ class DoorTest extends ApiTest {
     man.api().post("/delivery/stops/" + before + "/on-my-way", "tap", Shop.tap(1)).ok();
     try (var office = db.getDataSource().getConnection(); var sql = office.createStatement()) {
       office.setAutoCommit(false);
+      int us = office.unwrap(PGConnection.class).getBackendPID();
       sql.execute("select 1 from orders where id = (select order_id from stops where id = '" + before + "') for update");
       sql.execute("update stops set delivery_man_id = '" + other.id() + "', state = 'planned', on_the_way_at = null where id = '" + before + "'");
       var answer = CompletableFuture.supplyAsync(() -> man.api().post("/delivery/stops/" + next + "/on-my-way", "tap", Shop.tap(0)));
-      waitUntil(() -> db.queryForObject("select count(*) from pg_locks where not granted", Integer.class) > 0);
+      waitUntil(() -> db.queryForObject("select count(*) from pg_locks where not granted and ? = any(pg_blocking_pids(pid))", Integer.class, us) > 0); // not the locks of other tests
       office.commit();
       assertThat(answer.get().ok().text("$.stop.state")).isEqualTo("on_the_way");
       office.setAutoCommit(true);

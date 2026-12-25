@@ -7,6 +7,9 @@ import com.ironman.dto.claim.PayCutDecisionRequest;
 import com.ironman.dto.claim.PayCutRequest;
 import com.ironman.dto.claim.PayCutResponse;
 import com.ironman.dto.claim.ProblemResponse;
+import com.ironman.dto.order.OrderResponse;
+import com.ironman.dto.shop.FindingRequest;
+import com.ironman.service.ConditionService;
 import com.ironman.service.PayCutService;
 import com.ironman.service.ProblemService;
 import jakarta.validation.Valid;
@@ -28,11 +31,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProblemController {
   private final ProblemService problemService;
   private final PayCutService payCutService;
+  private final ConditionService conditionService;
 
   @Needs(Right.PROBLEMS)
   @GetMapping("/problems")
   public List<ProblemResponse> problems() {
     return problemService.all();
+  }
+
+  /** Somebody has called the customer about a piece on which something was found during the work. */
+  @Needs(Right.PROBLEMS)
+  @PostMapping("/pieces/{id}/told")
+  public OrderResponse tell(@PathVariable UUID id, @Valid @RequestBody FindingRequest request) {
+    return conditionService.tell(id, request);
   }
 
   @Needs(Right.DECIDE)

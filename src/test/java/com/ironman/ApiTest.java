@@ -61,7 +61,10 @@ public abstract class ApiTest {
 
   /** For what the backend does a moment later, for example sending messages. */
   protected static void waitUntil(BooleanSupplier done) {
-    for (int tries = 0; tries < 400 && !done.getAsBoolean(); tries++) {
+    for (int tries = 0; tries < 400; tries++) {
+      if (done.getAsBoolean()) {
+        return; // asked only once, because some things are true for a moment only
+      }
       try {
         Thread.sleep(50);
       } catch (InterruptedException ex) {

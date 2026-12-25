@@ -99,10 +99,42 @@ class PieceTest extends ApiTest {
     assertThat(shop.seenBy(nusrat, order).<List<Object>>read("$.pieceNotes[0].foundInWork")).isEmpty();
     assertThat(shop.seenBy(nusrat, order).<List<Object>>read("$.pieceNotes[0].photos")).hasSize(1);
     assertThat(shop.operations().api().get("/notifications").ok().text()).contains("tear. Seen by " + shop.ironer().name() + " during the work");
+
+    // The office talks to her first. Then she reads its words and sees the photo, but never what the shop wrote for itself
+    var office = shop.operations().api();
+    String found = after.<List<String>>read("$.pieceNotes[0].photos[?(@.purpose == 'found')].id").get(0);
+    nusrat.api().get("/photos/" + found).refused(404);
+    assertThat(toCall(shop, order)).containsExactly(nusrat.name());
+    assertThat(after.<Boolean>read("$.pieceNotes[0].toTell")).isTrue();
+    office.post("/admin/pieces/" + saree + "/told", "told", true).refused(400);
+    office.post("/admin/pieces/" + saree + "/told", "told", true, "words", "A small tear at the border. We sew it for free.").ok();
+    assertThat(toCall(shop, order)).isEmpty();
+    office.post("/admin/pieces/" + saree + "/told", "told", true, "words", "Once more").refused(400);
+    var reads = shop.seenBy(nusrat, order);
+    assertThat(reads.<List<String>>read("$.pieceNotes[0].told[*].words")).containsExactly("A small tear at the border. We sew it for free.");
+    assertThat(reads.<List<Object>>read("$.pieceNotes[0].told[*].by")).containsOnlyNulls();
+    assertThat(reads.<List<Object>>read("$.pieceNotes[0].foundInWork")).isEmpty();
+    assertThat(reads.<List<Object>>read("$.pieceNotes[0].photos")).hasSize(2);
+    nusrat.api().get("/photos/" + found).ok();
+    assertThat(nusrat.api().get("/notifications").ok().text()).contains("What we told you on the phone");
+    // Something new is a new call. If there is nothing to tell, only the office reads why
+    shop.ironer().api().post("/shop/pieces/" + saree + "/condition", "note", "Label is loose").ok();
+    assertThat(toCall(shop, order)).hasSize(1);
+    office.post("/admin/pieces/" + saree + "/told", "told", false, "words", "Only the washing label").ok();
+    assertThat(toCall(shop, order)).isEmpty();
+    assertThat(shop.seenBy(nusrat, order).<List<String>>read("$.pieceNotes[0].told[*].words")).hasSize(1);
+    assertThat(shop.seenByOffice(order).<List<String>>read("$.pieceNotes[0].told[*].words")).hasSize(2);
+    assertThat(refusedBy("update finding_decisions set words = 'Nothing' where piece_id = ?::uuid", saree)).isNotEmpty();
+
     // The database itself does not take a condition from after the beginning for proof
     assertThat(refusedBy("insert into piece_conditions (piece_id, note, recorded_by, recorded_at) values (?::uuid, 'It was like that before', ?, now() + interval '1 minute')",
         saree, shop.ironer().id())).contains("The work on this piece had begun");
     assertThat(refusedBy("update piece_conditions set note = 'Right sleeve' where piece_id = ?::uuid", saree)).isNotEmpty();
+  }
+
+  /** The customers whom somebody has to call about this order. */
+  private static List<String> toCall(Shop shop, UUID order) {
+    return shop.operations().api().get("/admin/problems").ok().read("$[?(@.kind == 'found_not_told' && @.orderId == '" + order + "')].person");
   }
 
   @Test

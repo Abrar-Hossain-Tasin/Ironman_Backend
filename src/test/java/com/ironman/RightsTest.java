@@ -234,6 +234,7 @@ class RightsTest extends ApiTest {
         GET /admin/issues
         PUT /admin/issues/{id}/proposal
         GET /admin/problems
+        POST /admin/pieces/{id}/told
         POST /admin/orders/{id}/stop
         GET /admin/staff
         GET /admin/staff/{id}/reviews
