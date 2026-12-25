@@ -146,7 +146,7 @@ class MessageTest extends ApiTest {
     db.update("update stops set day = ? where order_id = ? and kind = 'delivery'", tomorrow, order);
     deliveryNews.tellReturnsOf(tomorrow);
     var mail = outbox.waitFor(customer.email(), "Your clothes come back");
-    assertThat(mail.body()).contains(shop.delivery().name() + " brings them. BDT 140 are due, in cash or with bKash.");
+    assertThat(mail.body()).contains(shop.delivery().name() + " brings them. BDT 140 are due. Please have the exact cash ready, or use bKash.");
     db.update("update notifications set created_at = now() + interval '1 day' where reference_id = ?", order); // as if it was after six
     deliveryNews.tellReturnsOf(tomorrow);
     assertThat(count("order_id = ? and kind = 'return_planned'", order)).isEqualTo(1);
