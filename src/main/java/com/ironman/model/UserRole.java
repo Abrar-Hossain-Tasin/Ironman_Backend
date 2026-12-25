@@ -11,7 +11,7 @@ public enum UserRole {
   stain_expert,
   ironer,
   packer,
-  /** Has a name for the history, but no password and no screen. */
+  /** With a password there is a screen. Without one it is only a name, and the shift lead marks the washing. */
   washer,
   operations_admin,
   accounts_admin,

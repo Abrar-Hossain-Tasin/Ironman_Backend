@@ -41,7 +41,7 @@ public class User {
   @Column(name = "email_verified", nullable = false)
   private boolean emailVerified;
 
-  /** Empty for a washer, and for a customer whom the office added on the phone. */
+  /** Empty for a washer without a screen, and for a customer whom the office added on the phone. */
   @Column(name = "password_hash")
   private String passwordHash;
 

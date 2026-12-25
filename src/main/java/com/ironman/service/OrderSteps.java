@@ -97,6 +97,7 @@ public class OrderSteps {
     var now = Instant.now();
     part.setStep(next);
     part.setStepSince(now);
+    part.setWashedAt(null);
     OrderStatus slowest = order.slowestStep().ofOrder();
     boolean alone = order.busyParts().size() < 2;
     if (!alone) {

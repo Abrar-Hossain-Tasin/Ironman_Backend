@@ -197,6 +197,8 @@ class PieceTest extends ApiTest {
     answer(shop.operations(), shop, order, true);
     assertThat(places(order)).containsExactlyInAnyOrder("3 final_check", "1 cleaning");
 
+    var washer = staff(UserRole.washer).api();
+    assertThat(washer.get("/shop/single-pieces").ok().<List<String>>read("$[*].piece.id")).contains(shirt); // it is washed alone
     var expert = shop.stainExpert().api();
     expert.post("/shop/pieces/" + shirt + "/done", "from", "again_ironing").refused(400);
     shop.packer().api().post("/shop/pieces/" + shirt + "/done", "from", "again_cleaning").refused(403);
@@ -204,6 +206,7 @@ class PieceTest extends ApiTest {
     expert.post("/shop/pieces/" + shirt + "/done", "from", "again_cleaning").refused(400); // a second tap
     assertThat(places(order)).containsExactlyInAnyOrder("3 final_check", "1 ironing");
     staff(UserRole.ironer).api().post("/shop/pieces/" + shirt + "/done", "from", "again_ironing").refused(404);
+    washer.post("/shop/pieces/" + shirt + "/done", "from", "again_ironing").refused(404);
     assertThat(shop.ironer().api().get("/shop/single-pieces").ok().<List<String>>read("$[*].piece.id")).contains(shirt);
     shop.ironer().api().post("/shop/pieces/" + shirt + "/done", "from", "again_ironing").ok();
     shop.ready(part).ok();
@@ -424,6 +427,7 @@ class PieceTest extends ApiTest {
 
     // It is ready before the parcel leaves, so it goes with the others
     String suit = shop.stainExpert().api().get("/shop/single-pieces").ok().<List<String>>read("$[?(@.order.orderId=='" + order + "')].piece.id").get(0);
+    staff(UserRole.washer).api().post("/shop/pieces/" + suit + "/done", "from", "again_cleaning").refused(404); // dry cleaning
     shop.shiftLead().api().post("/shop/pieces/" + suit + "/done", "from", "again_cleaning", "ironerId", shop.ironer().id()).ok();
     shop.shiftLead().api().post("/shop/pieces/" + suit + "/done", "from", "again_ironing").ok();
     shop.packer().api().post("/shop/pieces/" + suit + "/accept").ok();

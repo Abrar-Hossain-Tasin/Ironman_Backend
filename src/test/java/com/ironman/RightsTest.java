@@ -9,6 +9,7 @@ import static com.ironman.model.UserRole.owner;
 import static com.ironman.model.UserRole.packer;
 import static com.ironman.model.UserRole.shift_lead;
 import static com.ironman.model.UserRole.stain_expert;
+import static com.ironman.model.UserRole.washer;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ironman.config.Right;
@@ -35,7 +36,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 class RightsTest extends ApiTest {
   private static final Set<UserRole> NOBODY_ASKED = Set.of();
   private static final Set<UserRole> EVERYBODY_SIGNED_IN = Set.of(customer, delivery_man, shift_lead, stain_expert,
-      ironer, packer, operations_admin, accounts_admin, owner);
+      ironer, packer, washer, operations_admin, accounts_admin, owner);
   static final Map<Set<UserRole>, String> TABLE = new LinkedHashMap<>();
 
   static {
@@ -151,26 +152,31 @@ class RightsTest extends ApiTest {
         PUT /shop/pieces/{id}/tag
         POST /shop/orders/{id}/finished
         """);
+    TABLE.put(Set.of(washer, owner), """
+        GET /shop/washing
+        POST /shop/parts/{id}/wash
+        POST /shop/parts/{id}/washed
+        """);
     TABLE.put(Set.of(ironer, owner), """
         GET /shop/my-work
         POST /shop/parts/{id}/ironed
         GET /shop/my-count
         GET /shop/my-count/day
         """);
-    TABLE.put(Set.of(delivery_man, shift_lead, stain_expert, ironer, packer, operations_admin, accounts_admin, owner), """
+    TABLE.put(Set.of(delivery_man, shift_lead, stain_expert, ironer, packer, washer, operations_admin, accounts_admin, owner), """
         GET /users/me/wages
         PUT /users/me/wages/{id}
         GET /users/me/pay-cuts
         PUT /users/me/pay-cuts/{id}
         """);
-    TABLE.put(Set.of(shift_lead, stain_expert, ironer, packer, owner), """
+    TABLE.put(Set.of(shift_lead, stain_expert, ironer, packer, washer, owner), """
         GET /shop/single-pieces
         GET /shop/ironers
         GET /shop/tags/{number}
         POST /shop/pieces/{id}/condition
         POST /shop/pieces/{id}/photos
         """);
-    TABLE.put(Set.of(shift_lead, stain_expert, ironer, owner), """
+    TABLE.put(Set.of(shift_lead, stain_expert, ironer, washer, owner), """
         POST /shop/pieces/{id}/done
         """);
     TABLE.put(Set.of(shift_lead, stain_expert, owner), """
@@ -336,12 +342,6 @@ class RightsTest extends ApiTest {
       });
     });
     assertThat(wrong).isEmpty();
-  }
-
-  /** Without a screen, so also without a sign-in. */
-  @Test
-  void aWasherHasNoRightAtAll() {
-    assertThat(Right.of(UserRole.washer)).containsExactly(Right.OPEN);
   }
 
   private static void note(ArrayList<String> wrong, String address, String who, int expected, int status) {

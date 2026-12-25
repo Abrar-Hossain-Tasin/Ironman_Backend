@@ -52,6 +52,47 @@ class ShopFloorTest extends ApiTest {
         .containsExactly("booked", "pickup_planned", "picked_up", "in_shop", "sorted", "ready", "delivery_planned");
   }
 
+  /** Who irons it, the shift lead decides. */
+  @Test
+  void aWasherWithAScreenMarksTheWashing() {
+    var shop = shop();
+    var washer = staff(UserRole.washer).api();
+    UUID order = shop.inTheShop(customer(), shop.item(1, "Suit", "Dry Clean"), shop.item(2, "Shirt", "Wash+Iron"));
+    UUID washOnly = shop.inTheShop(customer(), shop.item(2, "Shirt", "Wash"));
+    UUID ironOnly = shop.inTheShop(customer(), shop.item(1, "Shirt", "Iron"));
+    assertThat(toWash(washer)).doesNotContain(order.toString()); // the bag is still closed
+    shop.open(order, 1, 2).ok();
+    shop.open(washOnly, 2).ok();
+    shop.open(ironOnly, 1).ok();
+    assertThat(toWash(washer)).contains(order.toString(), washOnly.toString()).doesNotContain(ironOnly.toString());
+
+    UUID shirts = shop.part(order, "laundry");
+    washer.post("/shop/parts/" + shop.part(order, "dry_cleaning") + "/wash").refused(404);
+    washer.post("/shop/parts/" + shirts + "/next", "from", "sorted").refused(403);
+    washer.post("/shop/parts/" + shirts + "/wash").ok();
+    washer.post("/shop/parts/" + shirts + "/wash").ok(); // a second tap
+    assertThat(places(order)).containsExactlyInAnyOrder("1 sorted null", "2 cleaning null");
+    washer.post("/shop/parts/" + shirts + "/washed").ok();
+    washer.post("/shop/parts/" + shirts + "/washed").ok();
+    assertThat(toWash(washer)).doesNotContain(order.toString());
+    assertThat(washedAt(shop, order)).doesNotContainNull();
+    shop.next(shirts, "cleaning").ok();
+    assertThat(places(order)).containsExactlyInAnyOrder("1 sorted null", "2 ironing " + shop.ironer().name());
+    assertThat(washedAt(shop, order)).containsOnlyNulls();
+
+    UUID wash = shop.part(washOnly, "laundry");
+    washer.post("/shop/parts/" + wash + "/wash").ok();
+    assertThat(washer.post("/shop/parts/" + wash + "/washed").ok().text("$.parts[0].step")).isEqualTo("final_check");
+  }
+
+  private static List<String> toWash(Api washer) {
+    return washer.get("/shop/washing").ok().read("$[*].orderId");
+  }
+
+  private static List<String> washedAt(Shop shop, UUID order) {
+    return shop.seenOnBoard(order).read("$.parts[?(@.kind=='laundry')].washedAt");
+  }
+
   @Test
   void shirtsThatAreOnlyIronedAreNotWashedAndWashedOnesAreNotIroned() {
     var shop = shop();

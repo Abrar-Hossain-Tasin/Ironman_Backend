@@ -6,7 +6,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
-/** Phone number or e-mail address, one is enough. A washer needs none of them, and no password. */
+/** Phone number or e-mail address, one is enough. A washer without a password has no screen, and needs none of them. */
 public record CreateStaffRequest(
     @NotBlank String fullName,
     @Email String email,

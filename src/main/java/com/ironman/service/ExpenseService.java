@@ -156,7 +156,7 @@ public class ExpenseService {
     wage.setPeriodFrom(from);
     wage.setPeriodTo(until);
     pay(wage, request.amount(), request.paidFrom());
-    if (person.getRole() != UserRole.washer) {
+    if (person.getPasswordHash() != null) { // a washer without a screen could not read it
       notificationService.notifyUser(person, MessageKind.wage, null, wage.getId(), "Your pay: " + MoneyService.text(request.amount()), "For " + ShopTime.text(from) + " to " + ShopTime.text(until)
           + ", written down by " + wage.getPaidBy().getFullName() + ". Open My account and tap I got it, or I did not get it.");
     }

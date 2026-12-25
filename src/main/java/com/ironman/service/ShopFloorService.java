@@ -13,6 +13,7 @@ import com.ironman.model.LaundryOrder;
 import com.ironman.model.MessageKind;
 import com.ironman.model.OrderPart;
 import com.ironman.model.OrderStatus;
+import com.ironman.model.PartKind;
 import com.ironman.model.PartStep;
 import com.ironman.model.Stop;
 import com.ironman.model.StopKind;
@@ -21,6 +22,7 @@ import com.ironman.model.UserRole;
 import com.ironman.repository.HandoverRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.UserRepository;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -138,6 +140,42 @@ public class ShopFloorService {
           part.getIroner().getFullName() + " irons it now.");
     }
     return ShopOrderResponse.from(part.getOrder());
+  }
+
+  // ── The washer's list ────────────────────────────────────────────────────────
+
+  @Transactional(readOnly = true)
+  public List<ShopOrderResponse> washing() {
+    return firstDueFirst(orderRepository.findWithPartAt(PartStep.sorted, PartStep.cleaning).stream()
+        .filter(order -> order.getParts().stream().anyMatch(OrderPart::isInTheWash)).toList());
+  }
+
+  /** Into the machine. A second tap changes nothing. */
+  @Transactional
+  public ShopOrderResponse wash(UUID id) {
+    OrderPart part = lockWashing(id);
+    return part.getStep() == PartStep.sorted ? next(id, new StepRequest(PartStep.sorted, null)) : ShopOrderResponse.from(part.getOrder());
+  }
+
+  /** Clean. The shift lead gives it to an ironer. What needs no ironing goes to the final check at once. */
+  @Transactional
+  public ShopOrderResponse washed(UUID id) {
+    OrderPart part = lockWashing(id);
+    if (part.getStep() == PartStep.cleaning && part.nextStep() != PartStep.ironing) {
+      return next(id, new StepRequest(PartStep.cleaning, null));
+    }
+    if (part.getStep() == PartStep.cleaning && part.getWashedAt() == null) {
+      part.setWashedAt(Instant.now());
+    }
+    return ShopOrderResponse.from(part.getOrder());
+  }
+
+  private OrderPart lockWashing(UUID id) {
+    OrderPart part = lockPart(id, null);
+    if (part.getKind() != PartKind.laundry) {
+      throw new NotFoundException("This is not on your list.");
+    }
+    return part;
   }
 
   // ── The ironer's own list ────────────────────────────────────────────────────

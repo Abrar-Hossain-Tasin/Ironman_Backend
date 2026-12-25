@@ -189,19 +189,23 @@ class OfficeTest extends ApiTest {
   }
 
   @Test
-  void aWasherIsOnlyAName() {
+  void aWasherIsOnlyANameUntilThereIsAPassword() {
     var admin = shop().operations().api();
     UUID id = admin.post("/auth/admin/create-staff", "fullName", "Washer without a phone", "role", "washer").ok().id();
-    admin.put("/auth/admin/staff/" + id + "/reset-password", "newPassword", PASSWORD, "reason", "x").refused(400);
-    String phone = newPhone();
+    var password = "/auth/admin/staff/" + id + "/reset-password";
+    admin.put(password, "newPassword", PASSWORD, "reason", "x").refused(400); // nothing to sign in with
     admin.put("/auth/admin/staff/" + id, "fullName", "Now an ironer", "role", "ironer", "active", true, "reason", "x").refused(400);
-    admin.put("/auth/admin/staff/" + id, "fullName", "Now an ironer", "phone", phone, "role", "ironer", "active", true, "reason", "New work").ok();
+    String phone = newPhone();
+    admin.put("/auth/admin/staff/" + id, "fullName", "Washer with a phone", "phone", phone, "role", "washer", "active", true, "reason", "Wants a screen").ok();
     visitor().post("/auth/login", "login", phone, "password", PASSWORD).refused(401);
-    admin.put("/auth/admin/staff/" + id + "/reset-password", "newPassword", PASSWORD, "reason", "First sign-in").ok();
-    var person = signedIn(phone, PASSWORD);
-    admin.put("/auth/admin/staff/" + id, "fullName", "Washer again", "role", "washer", "active", true, "reason", "Old work").ok();
-    person.get("/users/me").refused(401);
-    visitor().post("/auth/login", "login", phone, "password", PASSWORD).refused(401);
+    admin.put(password, "newPassword", PASSWORD, "reason", "First sign-in").ok();
+    signedIn(phone, PASSWORD).get("/shop/washing").ok();
+    admin.put("/auth/admin/staff/" + id, "fullName", "Washer with a phone", "role", "washer", "active", true, "reason", "x").refused(400); // the number is needed now
+
+    String other = newPhone();
+    admin.post("/auth/admin/create-staff", "fullName", "Second washer", "password", PASSWORD, "role", "washer").refused(400);
+    admin.post("/auth/admin/create-staff", "fullName", "Second washer", "phone", other, "password", PASSWORD, "role", "washer").ok();
+    signedIn(other, PASSWORD).get("/shop/washing").ok();
   }
 
   @Test

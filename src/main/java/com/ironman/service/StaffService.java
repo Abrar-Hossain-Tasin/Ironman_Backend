@@ -50,15 +50,14 @@ public class StaffService {
     requireMayManage(request.role());
     requireOwnPassword(request.ownPassword(), request.role());
     var user = new User();
-    Contact contact = checkedContact(user, request.role(), request.phone(), request.email());
+    Contact contact = checkedContact(user, request.role() != UserRole.washer || request.password() != null, request.phone(), request.email());
     user.setCreatedBy(principalService.currentUser().getId());
     user.setRole(request.role());
-    if (request.role() != UserRole.washer) {
-      if (request.password() == null) {
-        throw new BadRequestException("Please type a password for the first sign-in.");
-      }
+    if (request.password() != null) {
       user.setPasswordHash(passwordEncoder.encode(request.password()));
       user.setPasswordFromOffice(true);
+    } else if (request.role() != UserRole.washer) {
+      throw new BadRequestException("Please type a password for the first sign-in.");
     }
     setNameAndContact(user, request.fullName(), contact);
     user = userRepository.save(user);
@@ -75,7 +74,7 @@ public class StaffService {
     if (isMyself(user) && request.role() != user.getRole()) {
       throw new BadRequestException("Nobody changes the own role. Ask the owner.");
     }
-    Contact contact = checkedContact(user, request.role(), request.phone(), request.email());
+    Contact contact = checkedContact(user, request.role() != UserRole.washer || user.getPasswordHash() != null, request.phone(), request.email());
     noteIfChanged(id, "name", user.getFullName(), request.fullName().trim(), request.reason());
     noteIfChanged(id, "phone", user.getPhone(), contact.phone(), request.reason());
     noteIfChanged(id, "email", user.getEmail(), contact.email(), request.reason());
@@ -84,10 +83,6 @@ public class StaffService {
     }
     user.setRole(request.role());
     setNameAndContact(user, request.fullName(), contact);
-    if (user.getRole() == UserRole.washer && user.getPasswordHash() != null) {
-      user.setPasswordHash(null);
-      sessionService.endAll(id, "switched_off");
-    }
     switchTo(user, request.active(), request.reason());
     return UserSummary.from(user);
   }
@@ -107,8 +102,8 @@ public class StaffService {
   @Transactional
   public void resetPassword(UUID id, ResetStaffPasswordRequest request) {
     User user = staffAccount(id);
-    if (user.getRole() == UserRole.washer) {
-      throw new BadRequestException("A washer has no screen and needs no password.");
+    if (user.getPhone() == null && user.getEmail() == null) {
+      throw new BadRequestException("Please add a phone number or an e-mail address first. It is needed to sign in.");
     }
     requireOwnPassword(request.ownPassword(), user.getRole());
     user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
@@ -166,9 +161,9 @@ public class StaffService {
   private record Contact(String phone, String email) {}
 
   /** Asks the database, so it comes before the first change. */
-  private Contact checkedContact(User user, UserRole role, String phone, String email) {
+  private Contact checkedContact(User user, boolean signsIn, String phone, String email) {
     var contact = new Contact(phone == null || phone.isBlank() ? null : PhoneNumbers.required(phone), AuthService.cleanEmail(email));
-    if (contact.phone() == null && contact.email() == null && role != UserRole.washer) {
+    if (signsIn && contact.phone() == null && contact.email() == null) {
       throw new BadRequestException("Please type a phone number or an e-mail address. It is needed to sign in.");
     }
     authService.requireFreePhone(contact.phone(), user);

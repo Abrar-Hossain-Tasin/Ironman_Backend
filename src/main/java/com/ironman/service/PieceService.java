@@ -22,6 +22,7 @@ import com.ironman.model.MessageKind;
 import com.ironman.model.OrderItem;
 import com.ironman.model.OrderPart;
 import com.ironman.model.OrderStatus;
+import com.ironman.model.PartKind;
 import com.ironman.model.PartStep;
 import com.ironman.model.Piece;
 import com.ironman.model.PieceCheck;
@@ -29,7 +30,6 @@ import com.ironman.model.PieceCount;
 import com.ironman.model.PieceMark;
 import com.ironman.model.StopKind;
 import com.ironman.model.User;
-import com.ironman.model.UserRole;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.PieceCheckRepository;
 import com.ironman.repository.PieceCountRepository;
@@ -287,7 +287,7 @@ public class PieceService {
     User me = principalService.currentUser();
     return orderRepository.findWithSinglePieces(PieceMark.ASIDE).stream().sorted(Comparator.comparing(LaundryOrder::dueAt).thenComparing(LaundryOrder::getOrderNumber))
         .flatMap(order -> order.getPieces().stream().filter(piece -> piece.isInTheShop() && (piece.isAside() || piece.isLate()))
-            .filter(piece -> me.getRole() != UserRole.ironer || piece.getMark() == PieceMark.again_ironing && isWith(piece, me))
+            .filter(piece -> isFor(me, piece))
             .map(piece -> SinglePieceResponse.from(order, piece))).toList();
   }
 
@@ -305,7 +305,7 @@ public class PieceService {
   public ShopOrderResponse done(UUID pieceId, PieceDoneRequest request) {
     Piece piece = lockPieceInWork(pieceId);
     User me = principalService.currentUser();
-    if (me.getRole() == UserRole.ironer && !(piece.getMark() == PieceMark.again_ironing && isWith(piece, me))) {
+    if (!isFor(me, piece)) {
       throw new NotFoundException("This is not on your list.");
     }
     if (piece.getMark() != request.from() || piece.getMark() == PieceMark.waiting) {
@@ -324,8 +324,13 @@ public class PieceService {
     return ShopOrderResponse.from(piece.getOrder());
   }
 
-  private static boolean isWith(Piece piece, User ironer) {
-    return piece.ironedBy() != null && piece.ironedBy().getId().equals(ironer.getId());
+  /** Ironers have to do only with their own pieces, and washers with what is washed again. */
+  private static boolean isFor(User me, Piece piece) {
+    return switch (me.getRole()) {
+      case ironer -> piece.getMark() == PieceMark.again_ironing && piece.ironedBy() != null && piece.ironedBy().getId().equals(me.getId());
+      case washer -> piece.getMark() == PieceMark.again_cleaning && piece.getItem().getPart().getKind() == PartKind.laundry;
+      default -> true;
+    };
   }
 
   private void tellIroner(Piece piece, String why) {

@@ -9,6 +9,7 @@ import static com.ironman.model.UserRole.owner;
 import static com.ironman.model.UserRole.packer;
 import static com.ironman.model.UserRole.shift_lead;
 import static com.ironman.model.UserRole.stain_expert;
+import static com.ironman.model.UserRole.washer;
 
 import com.ironman.model.UserRole;
 import java.util.Arrays;
@@ -26,10 +27,10 @@ public enum Right {
   /** Everybody, also without signing in. */
   OPEN,
   /** The own account and the own messages. */
-  OWN_ACCOUNT(customer, delivery_man, shift_lead, stain_expert, ironer, packer, operations_admin, accounts_admin, owner),
+  OWN_ACCOUNT(customer, delivery_man, shift_lead, stain_expert, ironer, packer, washer, operations_admin, accounts_admin, owner),
 
   /** The own pay. Everybody who works here and signs in. */
-  OWN_PAY(delivery_man, shift_lead, stain_expert, ironer, packer, operations_admin, accounts_admin, owner),
+  OWN_PAY(delivery_man, shift_lead, stain_expert, ironer, packer, washer, operations_admin, accounts_admin, owner),
 
   /** Book, pay, review. The only right that the owner does not have. */
   BOOK(customer),
@@ -48,20 +49,22 @@ public enum Right {
   /** Say yes or no when a stain is risky. The office does it for somebody who calls. */
   ANSWER_QUESTION(customer, operations_admin, owner),
   /** Customers of their own orders, delivery men of their stops. */
-  SEE_PHOTO(customer, delivery_man, shift_lead, stain_expert, ironer, packer, operations_admin, accounts_admin, owner),
+  SEE_PHOTO(customer, delivery_man, shift_lead, stain_expert, ironer, packer, washer, operations_admin, accounts_admin, owner),
   /** Where the delivery man of an order is now. */
   FOLLOW_DELIVERY(customer, operations_admin, owner),
 
   /** The own stops, and the money of the own stops. */
   DELIVER(delivery_man, owner),
   /** The own work in the shop. */
-  SHOP_WORK(shift_lead, stain_expert, ironer, packer, owner),
+  SHOP_WORK(shift_lead, stain_expert, ironer, packer, washer, owner),
   /** Take the bags in, open them, move the orders on, and give work to the ironers. */
   LEAD_SHOP(shift_lead, owner),
   /** Write down how a piece looks before the work, ask the customer about a stain, refuse a piece. */
   CONDITION(stain_expert, shift_lead, owner),
-  /** A single piece that goes its own way is done. Ironers only their own. */
-  FINISH_PIECE(shift_lead, stain_expert, ironer, owner),
+  /** A single piece that goes its own way is done. Ironers only their own, washers only the washing. */
+  FINISH_PIECE(shift_lead, stain_expert, ironer, washer, owner),
+  /** The washing, for a washer who wants a screen. Not the dry cleaning. */
+  WASH(washer, owner),
   /** The own ironing. */
   IRON(ironer, owner),
   /** The final check, and the parcels that leave. */

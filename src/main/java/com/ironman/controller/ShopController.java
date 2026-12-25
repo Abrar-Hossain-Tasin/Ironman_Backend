@@ -180,6 +180,26 @@ public class ShopController {
     return pieceService.places();
   }
 
+  // ── The washer ───────────────────────────────────────────────────────────────
+
+  @Needs(Right.WASH)
+  @GetMapping("/washing")
+  public List<ShopOrderResponse> washing() {
+    return shopFloorService.washing();
+  }
+
+  @Needs(Right.WASH)
+  @PostMapping("/parts/{id}/wash")
+  public ShopOrderResponse wash(@PathVariable UUID id) {
+    return shopFloorService.wash(id);
+  }
+
+  @Needs(Right.WASH)
+  @PostMapping("/parts/{id}/washed")
+  public ShopOrderResponse washed(@PathVariable UUID id) {
+    return shopFloorService.washed(id);
+  }
+
   // ── The ironer ───────────────────────────────────────────────────────────────
 
   @Needs(Right.IRON)

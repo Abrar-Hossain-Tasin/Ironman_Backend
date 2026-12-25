@@ -63,13 +63,14 @@ public record ShopOrderResponse(
    * @param next    the step that comes now. Empty at the end, and while every piece waits for the customer
    * @param before  for a tap that was wrong
    * @param waiting there is a piece that needs the customer's yes
+   * @param washedAt the washer has finished, and nobody irons it yet
    */
-  public record Part(UUID id, PartKind kind, PartStep step, Instant since, PartStep next, PartStep before, boolean waiting, UUID ironerId,
-                     String ironer, List<Line> lines) {
+  public record Part(UUID id, PartKind kind, PartStep step, Instant since, PartStep next, PartStep before, boolean waiting, Instant washedAt,
+                     UUID ironerId, String ironer, List<Line> lines) {
     static Part from(OrderPart part) {
       boolean waiting = part.piecesHere().stream().anyMatch(piece -> piece.getMark() == PieceMark.waiting);
       return new Part(part.getId(), part.getKind(), part.getStep(), part.getStepSince(), part.isHeldUp() ? null : part.nextStep(), part.stepBefore(),
-          waiting, part.getIroner() == null ? null : part.getIroner().getId(), part.getIroner() == null ? null : part.getIroner().getFullName(),
+          waiting, part.getWashedAt(), part.getIroner() == null ? null : part.getIroner().getId(), part.getIroner() == null ? null : part.getIroner().getFullName(),
           part.getOrder().getItems().stream().filter(item -> item.getPart().getId().equals(part.getId())).map(Line::from).filter(line -> !line.pieces().isEmpty()).toList());
     }
   }

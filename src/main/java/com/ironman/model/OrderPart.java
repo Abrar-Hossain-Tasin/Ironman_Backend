@@ -52,6 +52,10 @@ public class OrderPart {
   @Column(name = "step_since", nullable = false)
   private Instant stepSince = Instant.now();
 
+  /** The washer says that it is clean. Now the shift lead gives it to an ironer. */
+  @Column(name = "washed_at")
+  private Instant washedAt;
+
   @Version
   private int version;
 
@@ -68,6 +72,12 @@ public class OrderPart {
   /** Every piece waits for the customer's answer, so there is nothing to do yet. */
   public boolean isHeldUp() {
     return !piecesHere().isEmpty() && piecesTogether().isEmpty();
+  }
+
+  /** For the washer: it is to be washed, or it is in the machine. */
+  public boolean isInTheWash() {
+    return kind == PartKind.laundry && washedAt == null && !isHeldUp()
+        && (step == PartStep.cleaning || step == PartStep.sorted && nextStep() == PartStep.cleaning);
   }
 
   /** The step after this one that the services need. Shirts that are only ironed are not washed. */
