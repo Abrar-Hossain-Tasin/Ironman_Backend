@@ -8,6 +8,7 @@ import com.ironman.dto.payment.PaymentState;
 import com.ironman.dto.payment.Receipt;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderReceipt;
+import com.ironman.model.ShopSettings;
 import com.ironman.model.Stop;
 import com.ironman.model.StopKind;
 import com.ironman.model.User;
@@ -28,6 +29,7 @@ public class ReceiptService {
   private final MoneyService moneyService;
   private final PaymentRepository paymentRepository;
   private final OrderReceiptRepository receiptRepository;
+  private final SettingsService settingsService;
 
   /** The order is locked, so that two people at once do not make two numbers. */
   @Transactional
@@ -49,8 +51,9 @@ public class ReceiptService {
     boolean delivered = order.getDeliveredAt() != null;
     List<PaymentResponse> payments = paymentRepository.findByOrderIdOrderByCollectedAtDesc(orderId).stream().map(PaymentResponse::from)
         .filter(payment -> payment.state() == PaymentState.received || payment.state() == PaymentState.to_check).toList();
-    return new Receipt(receipt.getReceiptNumber(), receipt.getGeneratedAt(), customer.getFullName(), customer.getPhone(),
-        customer.getEmail(), visit.getAddressLine1() + ", " + visit.getArea().getName() + ", " + visit.getCity(),
+    ShopSettings shop = settingsService.numbers();
+    return new Receipt(receipt.getReceiptNumber(), receipt.getGeneratedAt(), customer.getLanguage(), PhoneNumbers.local(shop.getShopPhone()), shop.getShopEmail(), customer.getFullName(), customer.getPhone(),
+        customer.getEmail(), customer.isEmailVerified(), visit.getAddressLine1() + ", " + visit.getArea().getName() + ", " + visit.getCity(),
         delivered ? visit.getDeliveryMan().getFullName() : null, visit.getReceivedByName(), order.getOrderNumber(), order.getCreatedAt(),
         order.getDeliveredAt(), order.getItems().stream().map(OrderItemResponse::from).filter(line -> line.pieces() == null || line.pieces() > 0).toList(),
         order.getServicesTotal(), order.getDeliveryCharge(), order.getExtraTripCharge(), order.getDiscountAmount(), order.getCreditAmount(),

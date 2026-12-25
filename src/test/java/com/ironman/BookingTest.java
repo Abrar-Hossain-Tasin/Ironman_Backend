@@ -22,6 +22,7 @@ class BookingTest extends ApiTest {
   void fiveShirtsToIronCost140TakaAndTheVisitGoesToTheUsualDeliveryMan() {
     var shop = shop();
     var customer = customer();
+    confirmEmail(customer);
     var quote = customer.api().post("/orders/quote", "items", List.of(shop.item(5, "Shirt", "Iron")), "pickupDay", Shop.day(2)).ok();
     assertThat(quote.money("$.servicesTotal")).isEqualByComparingTo("100");
     assertThat(quote.money("$.deliveryCharge")).isEqualByComparingTo("40");

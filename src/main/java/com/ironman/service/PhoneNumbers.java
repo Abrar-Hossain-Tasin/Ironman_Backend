@@ -24,6 +24,11 @@ public final class PhoneNumbers {
     return phone;
   }
 
+  /** "01712345678", as people write it. */
+  public static String local(String phone) {
+    return phone != null && phone.startsWith("+880") ? "0" + phone.substring(4) : phone;
+  }
+
   /** Bangla digits become 0 to 9. Spaces, hyphens, brackets and invisible signs from copying go away. */
   public static String plainDigits(String typed) {
     var plain = new StringBuilder();

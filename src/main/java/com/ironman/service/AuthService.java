@@ -144,7 +144,7 @@ public class AuthService {
       return new CodeSentResponse("There is no e-mail address to confirm.", null);
     }
     String code = authCodeService.issue(user.getEmail(), AuthCodePurpose.email_verification, user.getId());
-    emailService.sendOtpVerification(user.getEmail(), user.getFullName(), code, AuthCodeService.CODE_TTL_MINUTES);
+    emailService.sendOtpVerification(user.getEmail(), code, AuthCodeService.CODE_TTL_MINUTES, user.getLanguage());
     return new CodeSentResponse("We have sent you a code by e-mail.", showCodes ? code : null);
   }
 
@@ -186,7 +186,7 @@ public class AuthService {
         if (byPhone) {
           sendSms(login, code, user.getLanguage());
         } else {
-          emailService.sendPasswordReset(login, user.getFullName(), code, AuthCodeService.CODE_TTL_MINUTES);
+          emailService.sendPasswordReset(login, code, AuthCodeService.CODE_TTL_MINUTES, user.getLanguage());
         }
       } catch (TooManyRequestsException tooMany) {
         // Said to nobody, because it would tell that the account exists. The code before is still valid.

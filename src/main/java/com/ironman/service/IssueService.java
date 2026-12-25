@@ -211,7 +211,7 @@ public class IssueService {
       creditService.giveForMistake(order, piece.getItem().getUnitPrice(), "We mixed up a piece: " + PieceService.nameOf(piece.getItem()));
     }
     notificationService.notifyUser(order.getCustomer(), MessageKind.answer, order, issue.getId(), "Our answer: " + order.getOrderNumber(),
-        issue.getResolutionNotes() + (issue.isToPay() ? " You get " + MoneyService.text(issue.getDecidedAmount())
+        issue.getResolutionNotes().replaceFirst("(?<![.!?।])$", ".") + (issue.isToPay() ? " You get " + MoneyService.text(issue.getDecidedAmount())
             + (freeOfCharge ? ", and the work on this piece costs nothing." : ".") : ""));
     if (issue.isToPay()) {
       notificationService.notifyAccounts(MessageKind.payment, order, issue.getId(), "To pay: " + order.getOrderNumber(),

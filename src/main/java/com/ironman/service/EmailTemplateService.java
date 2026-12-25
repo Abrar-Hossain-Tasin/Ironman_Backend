@@ -1,6 +1,7 @@
 package com.ironman.service;
 
 import com.ironman.config.BrandingProperties;
+import com.ironman.model.ShopSettings;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -21,6 +22,8 @@ public class EmailTemplateService {
   private static final Pattern HTML_TAG = Pattern.compile("<[^>]+>");
 
   private final BrandingProperties branding;
+  private final SettingsService settings;
+  private final Bangla bangla;
 
   public boolean hasLogo() {
     return branding.getLogoUrl() != null && !branding.getLogoUrl().isBlank();
@@ -42,13 +45,14 @@ public class EmailTemplateService {
   // ─── Reusable building blocks ────────────────────────────────────────────
 
   /** Wraps the inner HTML body in a full themed email shell. */
-  public String wrap(String heading, String introHtml, String innerHtml) {
+  public String wrap(String heading, String introHtml, String innerHtml, String language) {
     String accent = safeColor(branding.getThemeColor());
     String name = escape(branding.getName());
     String tagline = escape(branding.getTagline());
     String website = branding.getWebsite() == null ? "" : escape(branding.getWebsite());
-    String supportEmail = branding.getContactEmail() == null ? "" : escape(branding.getContactEmail());
-    String supportPhone = branding.getContactPhone() == null ? "" : escape(branding.getContactPhone());
+    ShopSettings shop = settings.numbers();
+    String supportEmail = shop.getShopEmail() == null ? "" : escape(shop.getShopEmail());
+    String supportPhone = shop.getShopPhone() == null ? "" : escape(PhoneNumbers.local(shop.getShopPhone()));
     String address = branding.getCompanyAddress() == null ? "" : escape(branding.getCompanyAddress());
 
     String logoBlock = hasLogo()
@@ -58,7 +62,7 @@ public class EmailTemplateService {
             + name.toUpperCase() + "</div>";
 
     return ""
-        + "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\"/>"
+        + "<!DOCTYPE html><html lang=\"" + language + "\"><head><meta charset=\"UTF-8\"/>"
         + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"/>"
         + "<title>" + escape(heading) + "</title></head>"
         + "<body style=\"margin:0;padding:0;background:#eef0f8;font-family:'Helvetica Neue',Arial,sans-serif;color:#1B2454;\">"
@@ -96,9 +100,8 @@ public class EmailTemplateService {
         + "<tr><td style=\"padding:0 32px;\">"
         + "<div style=\"border-top:1px solid #eef0f8;\"></div>"
         + "<p style=\"margin:18px 0 4px 0;font:400 14px/1.6 'Helvetica Neue',Arial,sans-serif;color:#374151;\">"
-        + "Thanks for choosing " + name + ".</p>"
-        + "<p style=\"margin:0 0 28px 0;font:600 14px/1.6 'Helvetica Neue',Arial,sans-serif;color:#1B2454;\">"
-        + "— The " + name + " team</p>"
+        + escape(bangla.in(language, "Thank you for choosing " + branding.getName() + ".")) + "</p>"
+        + "<p style=\"margin:0 0 28px 0;\"></p>"
         + "</td></tr>"
 
         // ── Footer ────────────────────────────────────────────────────────
@@ -115,7 +118,7 @@ public class EmailTemplateService {
 
         + "</table>"
         + "<p style=\"margin:14px 0 0 0;font:400 11px/1.6 'Helvetica Neue',Arial,sans-serif;color:#9ca3af;\">"
-        + "This is an automated message. If you didn’t request it, you can safely ignore this email.</p>"
+        + escape(bangla.in(language, "The program writes this e-mail. Please call us instead of answering it.")) + "</p>"
         + "</td></tr></table></body></html>";
   }
 
@@ -149,11 +152,16 @@ public class EmailTemplateService {
         + "</div></div>";
   }
 
+  /** A small line under the rest. */
+  public String text(String line) {
+    return "<p style=\"margin:14px 0 0 0;font:400 13px/1.6 'Helvetica Neue',Arial,sans-serif;color:#6b7280;\">" + escape(line) + "</p>";
+  }
+
   /** A plain text in the shell of the shop, with a button to the order if there is a link. */
-  public String message(String heading, String body, String link) {
+  public String message(String heading, String body, String link, String language) {
     String inner = "<p style=\"margin:0;font:400 15px/1.6 'Helvetica Neue',Arial,sans-serif;color:#374151;white-space:pre-line;\">"
-        + escape(body == null ? "" : body) + "</p>" + (link == null ? "" : button("See the order", link));
-    return wrap(heading, "", inner);
+        + escape(body == null ? "" : body) + "</p>" + (link == null ? "" : button(bangla.in(language, "See the order"), link));
+    return wrap(heading, "", inner, language);
   }
 
   // ─── helpers ─────────────────────────────────────────────────────────────

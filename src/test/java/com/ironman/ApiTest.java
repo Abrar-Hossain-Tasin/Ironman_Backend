@@ -98,8 +98,13 @@ public abstract class ApiTest {
     String email = "customer" + number + "@test.local";
     var api = visitor();
     var answer = api.post("/auth/register", "fullName", name, "phone", phone, "code", phoneCode(phone), "email", email,
-        "password", PASSWORD).ok();
+        "password", PASSWORD, "language", "en").ok();
     return new Person(UUID.fromString(answer.text("$.user.id")), name, email, phone, api);
+  }
+
+  /** Only then e-mails about orders go there. */
+  protected void confirmEmail(Person person) {
+    db.update("update users set email_verified = true where id = ?", person.id());
   }
 
   /** A new member of the staff, signed in. */
@@ -113,6 +118,7 @@ public abstract class ApiTest {
     user.setPhoneVerified(true);
     user.setPasswordHash(passwords.encode(PASSWORD));
     user.setRole(role);
+    user.setLanguage("en"); // so that the tests can read the messages
     user = users.save(user);
     return new Person(user.getId(), user.getFullName(), user.getEmail(), user.getPhone(), signedIn(user.getEmail(), PASSWORD));
   }

@@ -44,9 +44,12 @@ public class ReceiptController {
     if (receipt.email() == null) {
       throw new BadRequestException("This account has no e-mail address. The receipt can be downloaded instead.");
     }
+    if (!receipt.emailConfirmed()) {
+      throw new BadRequestException("This e-mail address is not confirmed yet. The receipt can be downloaded instead.");
+    }
     emailService.sendWithAttachment(receipt.email(), "Receipt for " + receipt.orderNumber(),
         "Dear " + receipt.customer() + ", here is the receipt " + receipt.number() + " for your order " + receipt.orderNumber() + ".",
-        fileName(receipt), pdfService.render(receipt), MediaType.APPLICATION_PDF_VALUE);
+        receipt.language(), fileName(receipt), pdfService.render(receipt));
     return new ApiMessage("The receipt is on its way to " + receipt.email());
   }
 

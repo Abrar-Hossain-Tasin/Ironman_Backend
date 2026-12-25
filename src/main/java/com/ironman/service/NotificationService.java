@@ -35,15 +35,19 @@ public class NotificationService {
   private final BrandingProperties branding;
   private final ApplicationEventPublisher events;
   private final PushService pushService;
+  private final Bangla bangla;
 
   /**
-   * Saved together with the change that it tells about. {@link MessageSender} sends it afterwards.
+   * Saved together with the change that it tells about, in the language of the person. {@link MessageSender} sends it afterwards.
    *
    * @param order what it is about, or nothing
    * @param about the visit, payment or count that can be told only once. Nothing: this can happen again
    */
   @Transactional
-  public void notifyUser(User user, MessageKind kind, LaundryOrder order, UUID about, String title, String body) {
+  public void notifyUser(User user, MessageKind kind, LaundryOrder order, UUID about, String englishTitle, String englishBody) {
+    boolean written = kind == MessageKind.news; // somebody has written it as it shall be read
+    String title = written ? englishTitle : bangla.in(user.getLanguage(), englishTitle);
+    String body = written ? englishBody : bangla.in(user.getLanguage(), englishBody);
     var notification = new Notification();
     notification.setUser(user);
     notification.setTitle(title);
@@ -75,7 +79,7 @@ public class NotificationService {
     message.setWay(way);
     message.setSendTo(way == MessageWay.push ? null : way == MessageWay.email ? user.getEmail() : user.getPhone());
     message.setTitle(onlyText ? null : title);
-    message.setBody(onlyText ? (way == MessageWay.sms ? branding.getName() + ": " : "") + title + ". " + body : body);
+    message.setBody(onlyText ? (way == MessageWay.sms ? branding.getName() + ": " : "") + title + (title.endsWith("?") ? " " : "en".equals(user.getLanguage()) ? ". " : "। ") + body : body);
     message.setDedupeKey(key + ":" + way);
     message.setDropAfter(dropAfter);
     outbox.save(message);
@@ -93,13 +97,15 @@ public class NotificationService {
     }
     // Who has stolen a password reads the messages in the app too
     boolean aboutTheAccount = kind == MessageKind.account && user.getEmail() != null;
+    // Somebody can have typed a wrong address, and orders are nobody else's business
+    boolean mail = user.getEmail() != null && (user.isEmailVerified() || kind == MessageKind.account);
     if (!aboutTheAccount && pushService.reaches(user.getId())) {
       return MessageWay.push;
     }
     if (byPhone) {
       return MessageWay.sms;
     }
-    if (user.getEmail() != null) {
+    if (mail) {
       return MessageWay.email;
     }
     // Without Firebase the test sender takes it, so that the office can read what would go out

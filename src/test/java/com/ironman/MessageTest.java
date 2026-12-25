@@ -29,6 +29,7 @@ class MessageTest extends ApiTest {
   void everyStepIsToldOnceAndOnOneWay() {
     var shop = shop();
     var customer = customer();
+    confirmEmail(customer);
     UUID order = shop.book(customer, shop.item(5, "Shirt", "Iron"));
     Map<String, Object> way = Map.of("tap", Shop.tap(0));
     shop.delivery().api().send("POST", "/delivery/stops/" + shop.pickup(order) + "/on-my-way", way).ok();
@@ -141,6 +142,7 @@ class MessageTest extends ApiTest {
   void theCustomerHearsTheEveningBeforeWhenTheClothesComeBack() {
     var shop = shop();
     var customer = customer();
+    confirmEmail(customer);
     UUID order = shop.packed(customer, shop.item(5, "Shirt", "Iron"));
     var tomorrow = LocalDate.parse(Shop.day(1));
     db.update("update stops set day = ? where order_id = ? and kind = 'delivery'", tomorrow, order);

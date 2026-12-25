@@ -267,7 +267,7 @@ class SignInTest extends ApiTest {
     var customer = customer();
     customer.api().post("/auth/verify-email", "code", "000000").refused(400); // nobody has asked for a code yet
     customer.api().post("/auth/send-verification").ok();
-    String code = outbox.code(customer.email(), "Verify your email");
+    String code = outbox.code(customer.email(), "Confirm your e-mail address");
     customer().api().post("/auth/verify-email", "code", code).refused(400);
     assertThat(customer.api().get("/users/me").ok().<Boolean>read("$.emailVerified")).isFalse();
     var answer = customer.api().post("/auth/verify-email", "code", code).ok();
@@ -307,11 +307,11 @@ class SignInTest extends ApiTest {
     var customer = customer();
     visitor().post("/auth/forgot-password", "login", customer.email()).ok();
     customer.api().post("/auth/send-verification").ok();
-    customer.api().post("/auth/verify-email", "code", outbox.code(customer.email(), "Verify your email")).ok();
-    assertThat(outbox.to(customer.email())).noneMatch(mail -> mail.subject().contains("Reset your password"));
+    customer.api().post("/auth/verify-email", "code", outbox.code(customer.email(), "Confirm your e-mail address")).ok();
+    assertThat(outbox.to(customer.email())).noneMatch(mail -> mail.subject().contains("Your new password"));
     aMinuteLater(customer.email());
     visitor().post("/auth/forgot-password", "login", customer.email()).ok();
-    String code = outbox.code(customer.email(), "Reset your password");
+    String code = outbox.code(customer.email(), "Your new password");
     visitor().post("/auth/reset-password", "login", customer.email(), "code", code, "newPassword", "New-pass-22").ok();
     signedIn(customer.email(), "New-pass-22");
   }
@@ -365,7 +365,7 @@ class SignInTest extends ApiTest {
         "currentPassword", PASSWORD).ok();
     assertThat(changed.<Boolean>read("$.emailVerified")).isFalse();
     api.post("/auth/send-verification").ok();
-    api.post("/auth/verify-email", "code", outbox.code(next, "Verify your email")).ok();
+    api.post("/auth/verify-email", "code", outbox.code(next, "Confirm your e-mail address")).ok();
     api.put("/users/me", "fullName", customer.name(), "phone", customer.phone(), "email", "", "currentPassword", PASSWORD).ok();
     assertThat(api.get("/users/me").ok().text("$.email")).isNull();
   }

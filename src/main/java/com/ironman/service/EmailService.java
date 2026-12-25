@@ -28,6 +28,7 @@ public class EmailService {
   private static final String RESEND_API = "https://api.resend.com/emails";
 
   private final EmailTemplateService templates;
+  private final Bangla bangla;
   private final BrandingProperties branding;
   private final RestTemplate restTemplate;
 
@@ -51,13 +52,14 @@ public class EmailService {
    * @param link the page of the order, or nothing
    * @param key  the same for every try, so that Resend sends it only once
    */
-  public void sendMessage(String to, String title, String body, String link, String key) {
-    post(to, title, templates.message(title, body, link), key, null, null);
+  public void sendMessage(String to, String title, String body, String link, String language, String key) {
+    post(to, title, templates.message(title, body, link, language), key, null, null);
   }
 
   @Async
-  public void sendWithAttachment(String to, String subject, String body, String filename, byte[] attachment, String contentType) {
-    inBackground(subject, () -> post(to, subject, templates.message(subject, body, null), null, filename, attachment));
+  public void sendWithAttachment(String to, String englishSubject, String body, String language, String filename, byte[] attachment) {
+    String subject = bangla.in(language, englishSubject);
+    inBackground(subject, () -> post(to, subject, templates.message(subject, bangla.in(language, body), null, language), null, filename, attachment));
   }
 
   @Async
@@ -102,24 +104,19 @@ public class EmailService {
 
   // ─── Codes ───────────────────────────────────────────────────────────────
 
-  public void sendOtpVerification(String to, String name, String code, int expiryMinutes) {
-    String intro = "Hi " + escape(name) + ", use the verification code below to confirm your email "
-        + "address. The code expires in " + expiryMinutes + " minutes.";
-    String inner = templates.codeBox(code, "This code expires in " + expiryMinutes + " minutes")
-        + "<p style=\"margin:14px 0 0 0;font:400 13px/1.6 'Helvetica Neue',Arial,sans-serif;color:#6b7280;\">"
-        + "If you didn't try to sign up or sign in, you can safely ignore this email.</p>";
-    sendHtml(to, "Verify your email — code " + code,
-        templates.wrap("Confirm your email", intro, inner));
+  public void sendOtpVerification(String to, String code, int minutes, String language) {
+    code(to, code, minutes, language, "Confirm your e-mail address", "Write this code on the page where you asked for it.");
   }
 
-  public void sendPasswordReset(String to, String name, String code, int expiryMinutes) {
-    String intro = "Hi " + escape(name) + ", we received a request to reset your password. "
-        + "Use the code below to choose a new one. It expires in " + expiryMinutes + " minutes.";
-    String inner = templates.codeBox(code, "Enter this code in the password-reset screen")
-        + "<p style=\"margin:14px 0 0 0;font:400 13px/1.6 'Helvetica Neue',Arial,sans-serif;color:#6b7280;\">"
-        + "If you didn't request a password reset, ignore this email — your password stays the same.</p>";
-    sendHtml(to, "Reset your password — code " + code,
-        templates.wrap("Reset your password", intro, inner));
+  public void sendPasswordReset(String to, String code, int minutes, String language) {
+    code(to, code, minutes, language, "Your new password", "With this code you can choose a new password.");
+  }
+
+  private void code(String to, String code, int minutes, String language, String title, String text) {
+    String heading = bangla.in(language, title);
+    String inner = templates.codeBox(code, bangla.in(language, "It is valid for " + minutes + " minutes."))
+        + templates.text(bangla.in(language, "You did not ask for it? Then you have to do nothing. Never tell the code to anybody."));
+    sendHtml(to, heading + ": " + code, templates.wrap(heading, escape(bangla.in(language, text)), inner, language));
   }
 
   // ─── helpers ─────────────────────────────────────────────────────────────

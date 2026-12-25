@@ -1,6 +1,7 @@
 package com.ironman.support;
 
 import com.ironman.config.BrandingProperties;
+import com.ironman.service.Bangla;
 import com.ironman.service.EmailService;
 import com.ironman.service.EmailTemplateService;
 import com.ironman.service.PushService;
@@ -106,15 +107,15 @@ public class Outbox {
 
   @Bean
   @Primary
-  EmailService emailsAreKept(EmailTemplateService templates, BrandingProperties branding, RestTemplate restTemplate) {
-    return new EmailService(templates, branding, restTemplate) {
+  EmailService emailsAreKept(EmailTemplateService templates, Bangla bangla, BrandingProperties branding, RestTemplate restTemplate) {
+    return new EmailService(templates, bangla, branding, restTemplate) {
       @Override
       public boolean works() {
         return true;
       }
 
       @Override
-      public void sendMessage(String to, String title, String body, String link, String key) {
+      public void sendMessage(String to, String title, String body, String link, String language, String key) {
         keep(new Mail(to, title, body, null));
       }
 
@@ -124,8 +125,7 @@ public class Outbox {
       }
 
       @Override
-      public void sendWithAttachment(String to, String subject, String body, String filename, byte[] attachment,
-                                     String contentType) {
+      public void sendWithAttachment(String to, String subject, String body, String language, String filename, byte[] attachment) {
         keep(new Mail(to, subject, body, attachment));
       }
     };

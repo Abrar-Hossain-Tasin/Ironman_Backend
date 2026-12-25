@@ -9,9 +9,13 @@ import java.util.List;
 public record Receipt(
     String number,
     Instant issuedAt,
+    String language,
+    String shopPhone,
+    String shopEmail,
     String customer,
     String phone,
     String email,
+    boolean emailConfirmed,
     String address,
     String broughtBy,
     String receivedBy,

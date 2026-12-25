@@ -31,7 +31,7 @@ public class MessageSender {
   /** A change with at least one message was saved. */
   record NewMessages() {}
 
-  private record Letter(UUID id, UUID person, MessageWay way, String to, String title, String body, UUID order, String link, String key) {}
+  private record Letter(UUID id, UUID person, MessageWay way, String to, String title, String body, UUID order, String link, String language, String key) {}
 
   private final OutboxMessageRepository messages;
   private final TransactionTemplate transaction;
@@ -91,7 +91,7 @@ public class MessageSender {
     var order = message.getOrder();
     boolean own = order != null && order.getCustomer().getId().equals(message.getUser().getId());
     return new Letter(message.getId(), message.getUser().getId(), message.getWay(), message.getSendTo(), message.getTitle(), message.getBody(),
-        order == null ? null : order.getId(), own ? branding.getWebsite() + "/track?order=" + order.getOrderNumber() : null, message.getDedupeKey());
+        order == null ? null : order.getId(), own ? branding.getWebsite() + "/track?order=" + order.getOrderNumber() : null, message.getUser().getLanguage(), message.getDedupeKey());
   }
 
   private void send(Letter letter) {
@@ -100,7 +100,7 @@ public class MessageSender {
     try {
       switch (letter.way()) {
         case sms -> smsService.send(letter.to(), letter.body());
-        case email -> emailService.sendMessage(letter.to(), letter.title(), letter.body(), letter.link(), letter.key());
+        case email -> emailService.sendMessage(letter.to(), letter.title(), letter.body(), letter.link(), letter.language(), letter.key());
         case push -> pushService.send(letter.person(), letter.title(), letter.body(), letter.order());
         case call -> throw new IllegalStateException("People make the calls");
       }

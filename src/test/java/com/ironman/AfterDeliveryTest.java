@@ -51,9 +51,15 @@ class AfterDeliveryTest extends ApiTest {
     assertThat(receipt.headers().firstValue("Content-Disposition").orElse("")).contains(".pdf");
     String number = db.queryForObject("select receipt_number from order_receipts where order_id = ?", String.class, order);
     assertThat(number).matches("REC-\\d{8}-\\d{4}");
+    // Somebody can have typed a wrong address
+    customer.api().post("/orders/" + order + "/send-receipt").refused(400);
+    confirmEmail(customer);
     customer.api().post("/orders/" + order + "/send-receipt").ok();
     assertThat(db.queryForObject("select count(*) from order_receipts where order_id = ?", Integer.class, order)).isEqualTo(1);
     assertThat(outbox.waitFor(customer.email(), "eceipt").attachment()).isNotEmpty();
+    db.update("update users set language = 'bn', full_name = 'কামাল হোসেন' where id = ?", customer.id());
+    var inBangla = customer.api().get("/orders/" + order + "/receipt").ok();
+    assertThat(new String(inBangla.body(), 0, 5)).isEqualTo("%PDF-");
     customer().api().get("/orders/" + order + "/receipt").refused(404);
   }
 }
