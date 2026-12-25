@@ -49,7 +49,7 @@ public class DeliveryNews {
       var due = money.get(order.getId()).dueNow();
       notificationService.notifyUser(order.getCustomer(), MessageKind.return_planned, order, null, "Your clothes come back: " + order.getOrderNumber(),
           StopService.timeOf(visit) + ". " + visit.getDeliveryMan().getFullName() + " brings them. "
-              + (due.signum() > 0 ? MoneyService.text(due) + " are due, in cash or with bKash." : "Nothing is due."));
+              + (due.signum() > 0 ? MoneyService.text(due) + " are due. Please have the exact cash ready, or use bKash." : "Nothing is due."));
     });
   }
 }
