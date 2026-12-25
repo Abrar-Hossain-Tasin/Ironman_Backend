@@ -1,0 +1,5 @@
+# Only these two are needed to build. Logs, test databases and settings stay out of the image
+*
+!pom.xml
+!src
+src/test

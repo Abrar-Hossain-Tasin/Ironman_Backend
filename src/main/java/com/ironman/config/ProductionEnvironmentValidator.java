@@ -22,7 +22,7 @@ public final class ProductionEnvironmentValidator {
     requireSecret(environment, "app.jwt.secret", "JWT_SECRET", errors);
     requireAllowedOrigins(environment, errors);
     requireTrue(environment, "app.auth.cookies.secure", "AUTH_COOKIE_SECURE", errors);
-    requireSameSiteNone(environment, errors);
+    requireSameSite(environment, errors);
     requirePaymentsIfEnabled(environment, errors);
     requireSentryIfEnabled(environment, errors);
     requireMailIfEnabled(environment, errors);
@@ -106,10 +106,10 @@ public final class ProductionEnvironmentValidator {
     }
   }
 
-  private static void requireSameSiteNone(Environment environment, List<String> errors) {
-    String sameSite = property(environment, "app.auth.cookies.same-site");
-    if (!"none".equalsIgnoreCase(sameSite)) {
-      errors.add("AUTH_COOKIE_SAME_SITE must be None for the cross-origin Vercel/Render deployment.");
+  /** Lax if website and backend share one web address (www.shop.com and api.shop.com), None if they do not. Then iPhones cannot sign in. */
+  private static void requireSameSite(Environment environment, List<String> errors) {
+    if (!property(environment, "app.auth.cookies.same-site").matches("(?i)lax|none")) {
+      errors.add("AUTH_COOKIE_SAME_SITE must be Lax, or None if the website and the backend have different web addresses.");
     }
   }
 
