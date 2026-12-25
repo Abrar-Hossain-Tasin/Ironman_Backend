@@ -19,6 +19,7 @@ public record UserSummary(
     boolean emailVerified,
     boolean phoneVerified,
     String language,
+    boolean passwordFromOffice,
     @JsonInclude(JsonInclude.Include.NON_NULL) List<Right> rights
 ) {
   public static UserSummary from(User user) {
@@ -41,6 +42,7 @@ public record UserSummary(
         user.isEmailVerified(),
         user.isPhoneVerified(),
         user.getLanguage(),
+        user.isPasswordFromOffice(),
         rights
     );
   }

@@ -139,6 +139,7 @@ public class UserService {
       throw new BadRequestException("New password must be different from current password");
     }
     user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+    user.setPasswordFromOffice(false);
     sessionService.endOthers(user.getId(), principalService.currentSessionId(), "password_changed");
     notificationService.passwordChanged(user);
   }

@@ -45,6 +45,10 @@ public class User {
   @Column(name = "password_hash")
   private String passwordHash;
 
+  /** Typed by the office, so somebody else knows it. The pages ask the person to choose an own one. */
+  @Column(name = "password_from_office", nullable = false)
+  private boolean passwordFromOffice;
+
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private UserRole role = UserRole.customer;

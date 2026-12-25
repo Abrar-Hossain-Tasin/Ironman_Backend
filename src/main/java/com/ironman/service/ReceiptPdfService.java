@@ -205,7 +205,7 @@ public class ReceiptPdfService {
           document.leftMargin() + 60, page.getTop() - 35, 0);
       if (branding.getTagline() != null && !branding.getTagline().isBlank()) {
         com.lowagie.text.pdf.ColumnText.showTextAligned(
-            cb, Element.ALIGN_LEFT, new Phrase(branding.getTagline(), taglineFont),
+            cb, Element.ALIGN_LEFT, new Phrase(say.apply(branding.getTagline()), taglineFont),
             document.leftMargin() + 60, page.getTop() - 50, 0);
       }
 

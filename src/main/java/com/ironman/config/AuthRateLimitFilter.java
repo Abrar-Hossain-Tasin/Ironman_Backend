@@ -6,7 +6,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.Map;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -19,6 +23,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * <p>The limits for one account, one phone number and one order number are counted where they are
  * used (AuthService, AuthCodeService, OrderService), because an IP address can be changed.
  */
+@Slf4j
 @Component
 @Order(0)
 public class AuthRateLimitFilter extends OncePerRequestFilter {
@@ -39,6 +44,11 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
   );
 
   private final RecentCounts hits = new RecentCounts(Duration.ofMinutes(1));
+  private final int serversInFront;
+
+  public AuthRateLimitFilter(@Value("${app.auth.servers-in-front}") int serversInFront) {
+    this.serversInFront = serversInFront;
+  }
 
   @Override
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -53,7 +63,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
       return;
     }
 
-    Duration wait = hits.addUnless(clientIp(request) + "|" + path, limit);
+    Duration wait = hits.addUnless(clientAddress(request) + "|" + path, limit);
     if (!wait.isZero()) {
       long retryAfter = Math.max(1, wait.toSeconds());
       response.setStatus(429);
@@ -68,17 +78,20 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
     chain.doFilter(request, response);
   }
 
-  /** Honours X-Forwarded-For when the app sits behind a reverse proxy. */
-  private static String clientIp(HttpServletRequest request) {
-    String xff = request.getHeader("X-Forwarded-For");
-    if (xff != null && !xff.isBlank()) {
-      int comma = xff.indexOf(',');
-      return (comma > 0 ? xff.substring(0, comma) : xff).trim();
+  /**
+   * Every server in front of the backend adds the address that it sees at the end of X-Forwarded-For. What stands before
+   * that was written by the client, and anybody can invent it.
+   */
+  private String clientAddress(HttpServletRequest request) {
+    if (serversInFront == 0) {
+      return request.getRemoteAddr();
     }
-    String real = request.getHeader("X-Real-IP");
-    if (real != null && !real.isBlank()) {
-      return real.trim();
+    var passed = Collections.list(request.getHeaders("X-Forwarded-For")).stream()
+        .flatMap(line -> Arrays.stream(line.split(","))).map(String::trim).filter(entry -> !entry.isEmpty()).toList();
+    if (passed.size() < serversInFront) {
+      log.warn("SERVERS_IN_FRONT is {}, but only {} addresses came along", serversInFront, passed.size());
+      return passed.isEmpty() ? request.getRemoteAddr() : passed.get(0);
     }
-    return request.getRemoteAddr();
+    return passed.get(passed.size() - serversInFront);
   }
 }

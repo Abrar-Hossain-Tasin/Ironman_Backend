@@ -29,6 +29,9 @@ public final class ProductionEnvironmentValidator {
     requireRealSenders(environment, errors);
     requireKeyOfFirebase(environment, errors);
     requireLastingPhotos(environment, errors);
+    if (!property(environment, "app.auth.servers-in-front").matches("[1-9]")) {
+      errors.add("SERVERS_IN_FRONT must say how many servers stand between the internet and the backend, or all customers count as one at the sign-in.");
+    }
     if (Boolean.parseBoolean(environment.getProperty("app.auth.show-codes", "false"))) {
       errors.add("SHOW_CODES must be false in production. Anybody could take over any account with it.");
     }

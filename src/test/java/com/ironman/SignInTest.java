@@ -126,6 +126,16 @@ class SignInTest extends ApiTest {
     customer.api().get("/users/me").ok();
   }
 
+  /** The entries before the last one were written by whoever sends the request. */
+  @Test
+  void anInventedPlaceDoesNotHelp() {
+    var stranger = visitor();
+    for (int i = 0; i <= 20; i++) {
+      var request = stranger.request("/tracking/IRM-" + i + "?phone=1234").GET().setHeader("X-Forwarded-For", "9.9.9." + i + ", 198.51.100.7");
+      stranger.send(request).refused(i < 20 ? 404 : 429);
+    }
+  }
+
   @Test
   void anAddressInAnotherSpellingIsCheckedTheSameWay() {
     var stranger = visitor();

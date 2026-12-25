@@ -48,7 +48,7 @@ public class EmailTemplateService {
   public String wrap(String heading, String introHtml, String innerHtml, String language) {
     String accent = safeColor(branding.getThemeColor());
     String name = escape(branding.getName());
-    String tagline = escape(branding.getTagline());
+    String tagline = escape(bangla.in(language, branding.getTagline()));
     String website = branding.getWebsite() == null ? "" : escape(branding.getWebsite());
     ShopSettings shop = settings.numbers();
     String supportEmail = shop.getShopEmail() == null ? "" : escape(shop.getShopEmail());

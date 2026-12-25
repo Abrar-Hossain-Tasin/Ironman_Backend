@@ -1,42 +1,3 @@
-#server:
-#  port: ${PORT:8080}
-#
-#spring:
-#  application:
-#    name: ironman-backend
-#
-#  main:
-#    allow-circular-references: true
-#
-#  datasource:
-#    url: ${SPRING_DATASOURCE_URL:${SUPABASE_DB_URL:jdbc:postgresql://localhost:5432/ironman}}
-#    username: ${SPRING_DATASOURCE_USERNAME:${SUPABASE_DB_USERNAME:postgres}}
-#    password: ${SPRING_DATASOURCE_PASSWORD:${SUPABASE_DB_PASSWORD:postgres}}
-#    driver-class-name: org.postgresql.Driver
-#
-#  jpa:
-#    hibernate:
-#      ddl-auto: validate
-#    open-in-view: false
-#    properties:
-#      hibernate:
-#        dialect: org.hibernate.dialect.PostgreSQLDialect
-#        jdbc:
-#          time_zone: Asia/Dhaka
-#
-#app:
-#  jwt:
-#    secret: ${JWT_SECRET:dev-secret-for-local-only-change-in-production-make-sure-it-is-long-enough}
-#    access-token-minutes: ${JWT_ACCESS_TOKEN_MINUTES:60}
-#    refresh-token-days: ${JWT_REFRESH_TOKEN_DAYS:14}
-#  cors:
-#    allowed-origins: ${ALLOWED_ORIGINS:http://localhost:3000}
-#  timezone: Asia/Dhaka
-#
-#springdoc:
-#  api-docs:
-#    enabled: true
-
 server:
   tomcat:
     max-swallow-size: 20MB # reads a photo that is too big to its end, so that the answer arrives
@@ -109,6 +70,8 @@ app:
   auth:
     # Only for testing on one computer: codes are shown on the page instead of being sent
     show-codes: ${SHOW_CODES:false}
+    # How many servers (of the hosting company) pass a request on before it arrives here
+    servers-in-front: ${SERVERS_IN_FRONT:0}
     cookies:
       secure: ${AUTH_COOKIE_SECURE:false}
       same-site: ${AUTH_COOKIE_SAME_SITE:Lax}
@@ -181,10 +144,6 @@ app:
     contact-phone: ${BRAND_PHONE:+880 1700 000000}
     contact-email: ${BRAND_EMAIL:support@ironman-laundry.com}
     website: ${BRAND_WEBSITE:https://ironman-laundry.com}
-
-springdoc:
-  api-docs:
-    enabled: true
 
 sentry:
   dsn: ${SENTRY_DSN:}

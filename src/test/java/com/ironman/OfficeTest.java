@@ -103,6 +103,9 @@ class OfficeTest extends ApiTest {
     UUID id = admin.post("/auth/admin/create-staff", account).ok().id();
     admin.post("/auth/admin/create-staff", account).refused(400);
     var person = signedIn(phone, PASSWORD);
+    assertThat(person.get("/users/me").ok().text("$.passwordFromOffice")).isEqualTo("true");
+    person.put("/users/me/password", "currentPassword", PASSWORD, "newPassword", "My-own-pass-1").ok();
+    assertThat(person.get("/users/me").ok().text("$.passwordFromOffice")).isEqualTo("false");
 
     admin.put("/auth/admin/staff/" + id, "fullName", "New Person", "phone", phone, "role", "packer", "active", true).refused(400);
     admin.put("/auth/admin/staff/" + id, "fullName", "New Person", "phone", phone, "role", "packer", "active", true,
@@ -113,7 +116,7 @@ class OfficeTest extends ApiTest {
     admin.put("/auth/admin/staff/" + id + "/reset-password", "newPassword", "Other-pass-1", "reason", "Forgot it").ok();
     person.get("/users/me").refused(401);
     visitor().post("/auth/login", "login", phone, "password", PASSWORD).refused(401);
-    signedIn(phone, "Other-pass-1");
+    assertThat(signedIn(phone, "Other-pass-1").get("/users/me").ok().text("$.passwordFromOffice")).isEqualTo("true");
     admin.put("/auth/admin/staff/" + UUID.randomUUID(), "fullName", "Nobody", "phone", newPhone(), "role", "packer", "active", true,
         "reason", "x").refused(404);
     admin.put("/auth/admin/staff/" + customer().id() + "/deactivate", "reason", "x").refused(404);

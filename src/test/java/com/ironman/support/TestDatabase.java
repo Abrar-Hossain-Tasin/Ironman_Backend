@@ -46,6 +46,15 @@ public final class TestDatabase {
     return server.replaceFirst("(//[^/]+/).*", "$1" + NAME);
   }
 
+  /** Changes the test data in a way that the backend's own login may not. */
+  public static void asAdministrator(String sql) {
+    try (Connection connection = DriverManager.getConnection(server.replaceFirst("(//[^/]+/)[^?]*", "$1" + NAME)); var statement = connection.createStatement()) {
+      statement.execute(sql);
+    } catch (SQLException ex) {
+      throw new IllegalStateException("The test database refused: " + ex.getMessage(), ex);
+    }
+  }
+
   /** As the administrator of the test server. */
   private static void execute(String sql) {
     try (Connection connection = DriverManager.getConnection(server); var statement = connection.createStatement()) {

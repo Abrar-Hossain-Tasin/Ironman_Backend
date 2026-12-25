@@ -203,6 +203,7 @@ public class AuthService {
       User user = userRepository.findByLogin(login).filter(User::isActive)
           .orElseThrow(() -> new BadRequestException("This account cannot be used any more."));
       user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+      user.setPasswordFromOffice(false);
       sessionService.endAll(user.getId(), "password_changed");
       notificationService.passwordChanged(user);
       return user;

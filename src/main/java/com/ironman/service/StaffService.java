@@ -58,6 +58,7 @@ public class StaffService {
         throw new BadRequestException("Please type a password for the first sign-in.");
       }
       user.setPasswordHash(passwordEncoder.encode(request.password()));
+      user.setPasswordFromOffice(true);
     }
     setNameAndContact(user, request.fullName(), contact);
     user = userRepository.save(user);
@@ -111,6 +112,7 @@ public class StaffService {
     }
     requireOwnPassword(request.ownPassword(), user.getRole());
     user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
+    user.setPasswordFromOffice(true);
     sessionService.endAll(id, "password_changed");
     historyService.accountChanged(id, "password", null, null, request.reason());
     notificationService.passwordChanged(user);

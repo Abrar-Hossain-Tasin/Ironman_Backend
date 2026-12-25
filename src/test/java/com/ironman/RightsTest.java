@@ -36,7 +36,7 @@ class RightsTest extends ApiTest {
   private static final Set<UserRole> NOBODY_ASKED = Set.of();
   private static final Set<UserRole> EVERYBODY_SIGNED_IN = Set.of(customer, delivery_man, shift_lead, stain_expert,
       ironer, packer, operations_admin, accounts_admin, owner);
-  private static final Map<Set<UserRole>, String> TABLE = new LinkedHashMap<>();
+  static final Map<Set<UserRole>, String> TABLE = new LinkedHashMap<>();
 
   static {
     TABLE.put(NOBODY_ASKED, """

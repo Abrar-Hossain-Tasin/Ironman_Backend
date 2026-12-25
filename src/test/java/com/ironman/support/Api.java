@@ -18,12 +18,15 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** One phone or browser. Talks to the running backend the way the website does, with cookies and the security token. */
 public final class Api {
+  /** Told how long every answer took. */
+  public static volatile BiConsumer<HttpRequest, Long> clock = (request, nanos) -> {};
   private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
   private static final AtomicInteger COUNT = new AtomicInteger();
 
@@ -164,7 +167,9 @@ public final class Api {
   public Answer send(HttpRequest.Builder builder) {
     var request = builder.build();
     try {
+      long begin = System.nanoTime();
       HttpResponse<byte[]> response = HTTP.send(request, BodyHandlers.ofByteArray());
+      clock.accept(request, System.nanoTime() - begin);
       for (String cookie : response.headers().allValues("Set-Cookie")) {
         String[] parts = cookie.split(";", 2)[0].split("=", 2);
         if (parts[1].isEmpty()) {

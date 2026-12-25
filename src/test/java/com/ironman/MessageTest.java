@@ -184,7 +184,8 @@ class MessageTest extends ApiTest {
   void aLiveSystemNeedsRealSenders() {
     var settings = new MockEnvironment().withProperty("STRICT_ENV_VALIDATION", "true").withProperty("app.mail.enabled", "true");
     assertThat(problems(settings)).contains("SMS_ENABLED must be true", "PUSH_ENABLED must be true").doesNotContain("MAIL_ENABLED must be true");
-    assertThat(problems(settings.withProperty("app.messages.test-senders", "true"))).doesNotContain("SMS_ENABLED", "PUSH_ENABLED");
+    assertThat(problems(settings.withProperty("app.messages.test-senders", "true"))).doesNotContain("SMS_ENABLED", "PUSH_ENABLED").contains("SERVERS_IN_FRONT");
+    assertThat(problems(settings.withProperty("app.auth.servers-in-front", "2"))).doesNotContain("SERVERS_IN_FRONT");
   }
 
   private static String problems(MockEnvironment settings) {

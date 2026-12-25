@@ -55,6 +55,7 @@ public abstract class ApiTest {
     settings.add("spring.flyway.password", () -> TestDatabase.PASSWORD);
     settings.add("app.payments.webhooks.providers.bkash.secret", () -> "test-only-bkash-secret");
     settings.add("app.sms.codes-a-day", () -> 100_000);
+    settings.add("app.auth.servers-in-front", () -> 1); // every visitor of the tests has an address of its own
     settings.add("app.photos.folder", () -> "target/test-photos");
   }
 

@@ -48,6 +48,7 @@ public class FirstOwner implements ApplicationRunner {
       owner.setPhoneVerified(true);
     }
     owner.setPasswordHash(passwordEncoder.encode(password));
+    owner.setPasswordFromOffice(true); // it stands in the settings of the server
     userRepository.save(owner);
     log.info("The first owner account is made. Take FIRST_OWNER_PASSWORD out of the settings and choose a new password.");
   }
