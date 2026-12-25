@@ -121,6 +121,7 @@ public enum Right {
   PAY_LATER(owner),
   COUPONS(owner),
   REPORTS(operations_admin, accounts_admin, owner),
+  /** Messages to everybody, and what the landing page shows. */
   NEWS(operations_admin, accounts_admin, owner);
 
   private final Set<UserRole> roles;

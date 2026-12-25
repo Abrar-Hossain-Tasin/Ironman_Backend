@@ -61,6 +61,8 @@ class RightsTest extends ApiTest {
         GET /services/pricing/{categoryId}/{clothingTypeId}
         GET /services/numbers
         GET /services/slots
+        GET /services/landing
+        GET /services/landing/pictures/{id}
         GET /tracking/{orderNumber}
         POST /payment-webhooks/{provider}/settlements
         """);
@@ -212,6 +214,13 @@ class RightsTest extends ApiTest {
         GET /admin/orders/{id}/messages
         GET /admin/reports/summary
         POST /admin/notifications/broadcast
+        GET /admin/landing
+        PUT /admin/landing/hero
+        POST /admin/landing/slides
+        PUT /admin/landing/slides/{id}
+        POST /admin/landing/announcements
+        PUT /admin/landing/announcements/{id}
+        POST /admin/landing/pictures
         POST /admin/orders/{id}/credits
         PUT /admin/credits/{id}/strike-out
         """);

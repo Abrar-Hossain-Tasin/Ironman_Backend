@@ -14,6 +14,7 @@ class AfterDeliveryTest extends ApiTest {
     UUID waiting = shop.book(customer, shop.item(1, "Shirt", "Iron"));
     customer.api().post("/orders/" + waiting + "/review", "overallRating", 5).refused(400);
     UUID order = shop.deliveredOrder(customer);
+    assertThat(customer.api().get("/orders/" + order + "/review").status()).isEqualTo(204);
     customer.api().post("/orders/" + order + "/review", "overallRating", 4, "serviceRating", 5, "deliveryRating", 3,
         "comment", "Sharp crease").ok();
     customer.api().post("/orders/" + order + "/review", "overallRating", 1).refused(400);

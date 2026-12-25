@@ -8,6 +8,7 @@ import com.ironman.dto.delivery.DoorStopResponse;
 import com.ironman.dto.delivery.HandoverRequest;
 import com.ironman.dto.delivery.MyDayResponse;
 import com.ironman.dto.delivery.NobodyHomeRequest;
+import com.ironman.dto.delivery.Tap;
 import com.ironman.dto.delivery.TapRequest;
 import com.ironman.dto.payment.Money;
 import com.ironman.model.AgreedHow;
@@ -92,7 +93,7 @@ public class DoorService {
   /** This visit is next. If he was on the way to another one, that one waits again. */
   @Transactional
   public DoorStopResponse onMyWay(UUID id, TapRequest request) {
-    Stop stop = lockMine(id);
+    Stop stop = lockMine(id, request.tap());
     if (phoneActions.isNew(request.tap(), "on_my_way", stop) && isOpen(stop).getState() == StopState.planned) {
       User me = stop.getDeliveryMan();
       for (UUID other : stopRepository.findIdsByDeliveryManIdAndState(me.getId(), StopState.on_the_way)) {
@@ -122,7 +123,7 @@ public class DoorService {
 
   @Transactional
   public DoorStopResponse arrived(UUID id, TapRequest request) {
-    Stop stop = lockMine(id);
+    Stop stop = lockMine(id, request.tap());
     if (phoneActions.isNew(request.tap(), "arrived", stop) && isOpen(stop).getState() != StopState.arrived) {
       Instant when = notBefore(stop.getOnTheWayAt(), request.tap().when());
       stop.setState(StopState.arrived);
@@ -135,7 +136,7 @@ public class DoorService {
   /** The time, the place and both calls stay with the visit. The customer chooses a new time. */
   @Transactional
   public DoorStopResponse nobodyHome(UUID id, NobodyHomeRequest request) {
-    Stop stop = lockMine(id);
+    Stop stop = lockMine(id, request.tap());
     if (!phoneActions.isNew(request.tap(), "nobody_home", stop)) {
       return shown(stop);
     }
@@ -170,7 +171,7 @@ public class DoorService {
   /** Both sides agree on the pieces and on the total. From here on every piece exists by itself. */
   @Transactional
   public DoorStopResponse count(UUID id, CountRequest request) {
-    Stop stop = lockMine(id);
+    Stop stop = lockMine(id, request.tap());
     if (!phoneActions.isNew(request.tap(), "door_count", stop)) {
       return shown(stop);
     }
@@ -243,7 +244,7 @@ public class DoorService {
   /** The parcel is given only for the whole amount, or if the owner allowed to pay later. Every taka is saved at once, with both names. */
   @Transactional
   public DoorStopResponse handOver(UUID id, HandoverRequest request) {
-    Stop stop = lockMine(id);
+    Stop stop = lockMine(id, request.tap());
     if (!phoneActions.isNew(request.tap(), "handover", stop)) {
       return shown(stop);
     }
@@ -307,7 +308,7 @@ public class DoorService {
   /** The customer cannot pay the whole amount. The parcel goes back to the shop, and the customer chooses a new time. */
   @Transactional
   public DoorStopResponse notPaid(UUID id, TapRequest request) {
-    Stop stop = lockMine(id);
+    Stop stop = lockMine(id, request.tap());
     if (!phoneActions.isNew(request.tap(), "not_paid", stop)) {
       return shown(stop);
     }
@@ -350,8 +351,11 @@ public class DoorService {
   }
 
   /** First the order, then the visit: whoever comes second sees what the first one did. */
-  private Stop lockMine(UUID id) {
-    return checked(lock(id));
+  /** A tap that is sent again gets its answer also after midnight, when the finished visit is not on his list any more. */
+  private Stop lockMine(UUID id, Tap tap) {
+    Stop stop = lock(id);
+    boolean sentAgain = stop.getFinishedAt() != null && isWith(principalService.currentUser(), stop) && phoneActions.hasDone(tap, stop);
+    return sentAgain ? stop : checked(stop);
   }
 
   private Stop lock(UUID id) {

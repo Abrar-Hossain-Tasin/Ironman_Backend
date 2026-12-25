@@ -170,18 +170,31 @@ public class CouponService {
    */
   @Transactional(readOnly = true)
   public List<CouponResponse> activeForCustomer(User customer) {
-    Instant now = Instant.now();
-    return couponRepository.findAllByOrderByCreatedAtDesc().stream()
-        .filter(Coupon::isActive)
-        .filter(c -> c.getDescription() != null && !c.getDescription().isBlank())
-        .filter(c -> c.getValidFrom() == null || !now.isBefore(c.getValidFrom()))
-        .filter(c -> c.getValidTo() == null || !now.isAfter(c.getValidTo()))
-        .filter(c -> c.getMaxUses() == null || c.getCurrentUses() < c.getMaxUses())
+    return usableNow().stream()
         .filter(c -> {
           long used = redemptionRepository.countUses(c.getId(), customer.getId());
           return used < c.getMaxUsesPerUser();
         })
         .map(CouponResponse::from)
+        .toList();
+  }
+
+  /** What everybody may know and can use at this moment. */
+  @Transactional(readOnly = true)
+  public List<Coupon> usableNow() {
+    Instant now = Instant.now();
+    return known().stream().filter(c -> c.getValidFrom() == null || !now.isBefore(c.getValidFrom())).toList();
+  }
+
+  /** What everybody may know, also what begins later. A coupon without a description is only for whoever gets its code from us. */
+  @Transactional(readOnly = true)
+  public List<Coupon> known() {
+    Instant now = Instant.now();
+    return couponRepository.findAllByOrderByCreatedAtDesc().stream()
+        .filter(Coupon::isActive)
+        .filter(c -> c.getDescription() != null && !c.getDescription().isBlank())
+        .filter(c -> c.getValidTo() == null || !now.isAfter(c.getValidTo()))
+        .filter(c -> c.getMaxUses() == null || c.getCurrentUses() < c.getMaxUses())
         .toList();
   }
 

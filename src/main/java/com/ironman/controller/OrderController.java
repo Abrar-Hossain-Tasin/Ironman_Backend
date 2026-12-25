@@ -38,6 +38,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -198,7 +199,7 @@ public class OrderController {
 
   @Needs(Right.SEE_ORDER)
   @GetMapping("/{id}/review")
-  public ReviewResponse reviewForOrder(@PathVariable UUID id) {
-    return reviewService.forOrder(id);
+  public ResponseEntity<ReviewResponse> reviewForOrder(@PathVariable UUID id) {
+    return reviewService.forOrder(id).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
   }
 }

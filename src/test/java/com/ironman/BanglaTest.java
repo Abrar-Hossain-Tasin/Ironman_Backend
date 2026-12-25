@@ -36,4 +36,11 @@ class BanglaTest extends ApiTest {
     assertThat(bangla.in("bn", "Return: Sat 7 Mar, 18:00-20:00, Jashim.\n2 pieces, BDT 90."))
         .isEqualTo("ফেরত: শনি 7 মার্চ, সন্ধ্যা 6টা – রাত 8টা, Jashim।\n2টি কাপড়, 90 টাকা।");
   }
+
+  @Test
+  void anAreaHasItsBanglaNameEvenWithACommaInIt() {
+    db.update("insert into areas (name, name_bn, display_order) values ('Lake City, Block A to D', 'লেক সিটি, ব্লক এ থেকে ডি', 90)");
+    assertThat(bangla.in("bn", "Pickup IRM-20260307-0001, Sat 7 Mar, 18:00-20:00, Lake City, Block A to D"))
+        .isEqualTo("কাপড় নেওয়া IRM-20260307-0001, শনি 7 মার্চ, সন্ধ্যা 6টা – রাত 8টা, লেক সিটি, ব্লক এ থেকে ডি");
+  }
 }

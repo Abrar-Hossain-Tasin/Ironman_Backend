@@ -123,12 +123,30 @@ public class Bangla {
       String bangla = part(without, names);
       return bangla.equals(without) ? english : bangla + "।";
     }
-    // "Shirt, Wash and iron, tag 12"
-    String joined = Arrays.stream(english.split(", ")).map(piece -> word(piece, names)).collect(Collectors.joining(", "));
-    String money = MONEY.matcher(joined).replaceAll("$1 টাকা");
+    String money = MONEY.matcher(list(english, names)).replaceAll("$1 টাকা");
     String days = DAY.matcher(money).replaceAll(day -> Matcher.quoteReplacement(
         (day.group(1) == null ? "" : WORDS.get(day.group(1)) + " ") + day.group(2) + " " + WORDS.get(day.group(3))));
     return HOURS.matcher(days).replaceAll(time -> hour(time.group(1), time.group(2)) + " – " + hour(time.group(3), time.group(4)));
+  }
+
+  /** "Shirt, Wash and iron, tag 12". A name can have a comma of its own: "Sector 4, Block A to D". */
+  private String list(String english, Names names) {
+    String[] pieces = english.split(", ");
+    var words = new ArrayList<String>();
+    int first = 0;
+    while (first < pieces.length) {
+      int end = pieces.length;
+      while (end > first + 1 && names.get(together(pieces, first, end)) == null) {
+        end--;
+      }
+      words.add(word(together(pieces, first, end), names));
+      first = end;
+    }
+    return String.join(", ", words);
+  }
+
+  private static String together(String[] pieces, int first, int end) {
+    return String.join(", ", Arrays.copyOfRange(pieces, first, end));
   }
 
   /** "20:00" is "রাত 8টা", as people say it and as the pages write it. */

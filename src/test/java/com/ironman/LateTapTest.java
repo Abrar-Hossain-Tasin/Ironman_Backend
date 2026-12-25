@@ -56,6 +56,25 @@ class LateTapTest extends ApiTest {
     assertThat(waiting(shop, orders.get(0))).isEmpty();
   }
 
+  /** The answer got lost just before midnight. The visit is not on his list any more, but the phone still hears that it is done. */
+  @Test
+  void aTapThatIsSentAgainAfterMidnightIsDone() {
+    var shop = shop();
+    UUID order = shop.book(customer(), shop.item(2, "Shirt", "Iron"));
+    String stop = "/delivery/stops/" + shop.pickup(order);
+    var man = shop.delivery().api();
+    var arrived = late(10);
+    var count = late(shop.count(order, 80, 2), 5);
+    man.post(stop + "/arrived", "tap", arrived).ok();
+    man.post(stop + "/count", count).ok();
+    db.update("update stops set finished_at = finished_at - interval '1 day' where order_id = ? and kind = 'pickup'", order);
+
+    man.get(stop).refused(404);
+    man.post(stop + "/arrived", "tap", arrived).ok();
+    assertThat(man.post(stop + "/count", count).ok().text("$.stop.state")).isEqualTo("done");
+    assertThat(count("select count(*) from counts where order_id = ?", order)).isEqualTo(1);
+  }
+
   @Test
   void whoWasThereBeforeTheVisitWasMovedKeepsIt() {
     var shop = shop();

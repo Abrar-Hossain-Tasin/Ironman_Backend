@@ -47,6 +47,11 @@ public class PhoneActionService {
     return false;
   }
 
+  /** This very tap has done its work at this visit before. */
+  boolean hasDone(Tap tap, Stop stop) {
+    return actions.findById(tap.id()).filter(saved -> saved.isWasDone() && saved.getStop() != null && stop.getId().equals(saved.getStop().getId())).isPresent();
+  }
+
   /** The step is done, but the phone showed something else than we have here. */
   @Transactional(propagation = Propagation.MANDATORY)
   public void lookAtIt(Tap tap, Object request, String reason) {

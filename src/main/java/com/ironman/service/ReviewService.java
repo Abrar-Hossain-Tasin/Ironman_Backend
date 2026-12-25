@@ -1,7 +1,6 @@
 package com.ironman.service;
 
 import com.ironman.config.BadRequestException;
-import com.ironman.config.NotFoundException;
 import com.ironman.dto.order.ReviewRequest;
 import com.ironman.dto.order.ReviewResponse;
 import com.ironman.model.LaundryOrder;
@@ -13,6 +12,7 @@ import com.ironman.model.User;
 import com.ironman.repository.OrderReviewRepository;
 import com.ironman.repository.StopRepository;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -55,11 +55,9 @@ public class ReviewService {
   }
 
   @Transactional(readOnly = true)
-  public ReviewResponse forOrder(UUID orderId) {
+  public Optional<ReviewResponse> forOrder(UUID orderId) {
     LaundryOrder order = orderAccess.load(orderId);
-    OrderReview review = reviewRepository.findByOrderId(order.getId())
-        .orElseThrow(() -> new NotFoundException("Review not found"));
-    return ReviewResponse.from(review);
+    return reviewRepository.findByOrderId(order.getId()).map(ReviewResponse::from);
   }
 
   @Transactional(readOnly = true)
