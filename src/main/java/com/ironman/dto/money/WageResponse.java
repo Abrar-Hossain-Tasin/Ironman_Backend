@@ -14,10 +14,11 @@ import java.util.UUID;
  * @param pieces      ironers only: pieces that the packer accepted
  * @param earned      ironers only: these pieces times their rates
  * @param withoutRate so many pieces have no rate yet
- * @param left        ironers only: what is not paid yet
+ * @param cut         what the owner decided in these days to cut from the pay
+ * @param left        ironers only: what is not paid yet, without the cut
  * @param paid        what was paid for days that touch the chosen ones
  */
-public record WageResponse(UUID personId, String name, UserRole role, Long pieces, BigDecimal earned, long withoutRate, BigDecimal left, List<Paid> paid) {
+public record WageResponse(UUID personId, String name, UserRole role, Long pieces, BigDecimal earned, long withoutRate, BigDecimal cut, BigDecimal left, List<Paid> paid) {
 
   /**
    * @param receivedAt  the person says: I got it

@@ -17,6 +17,10 @@ public interface PayCutRepository extends JpaRepository<PayCut, UUID> {
 
   List<PayCut> findByWorkerIdOrderByShownAtDesc(UUID worker);
 
+  /** Something is cut, and it was decided in this time. */
+  @Query("select c from PayCut c where c.cutAmount > 0 and c.decidedAt >= ?1 and c.decidedAt < ?2")
+  List<PayCut> findCutsBetween(Instant from, Instant until);
+
   /** All that are open, and the ones decided since then. */
   @Query("select c from PayCut c join fetch c.worker where c.decision is null or c.decidedAt >= ?1 order by c.shownAt desc")
   List<PayCut> findOpenOrDecidedSince(Instant since);

@@ -74,9 +74,11 @@ public record ShopOrderResponse(
     }
   }
 
-  public record Line(UUID itemId, String clothing, String service, Finish finish, String notes, List<Piece> pieces) {
+  /** @param canBeWashedOnly it is washed and ironed, so a cancelled order can stop in between */
+  public record Line(UUID itemId, String clothing, String service, Finish finish, String notes, boolean canBeWashedOnly, List<Piece> pieces) {
     static Line from(OrderItem item) {
       return new Line(item.getId(), item.getClothingType().getName(), item.getServiceCategory().getName(), item.getFinish(), item.getNotes(),
+          item.getPart().getKind() == PartKind.laundry && item.getServiceCategory().isNeedsCleaning() && item.getServiceCategory().isNeedsIroning(),
           item.getOrder().getPieces().stream()
               .filter(piece -> piece.isOf(item) && !PieceMark.NEVER_HERE.contains(piece.getMark()))
               .sorted(Comparator.comparing(com.ironman.model.Piece::getTagNumber, Comparator.nullsLast(Comparator.naturalOrder()))

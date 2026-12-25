@@ -49,6 +49,12 @@ public interface LaundryOrderRepository
       and (p.mark in ?1 or p.laterAgreedAt is not null and (p.mark is null or p.mark = com.ironman.model.PieceMark.refused))""")
   List<LaundryOrder> findWithSinglePieces(Collection<PieceMark> aside);
 
+  /** With a piece that nobody finds. After 90 days nobody looks for it any more. */
+  @Query("""
+      select distinct p.order from Piece p where p.mark in (com.ironman.model.PieceMark.missing, com.ironman.model.PieceMark.lost) and p.missingSince > ?1
+      and p.order.status <> com.ironman.model.OrderStatus.cancelled""")
+  List<LaundryOrder> findWithMissingPieces(Instant since);
+
   /** The numbers of the orders with this service that still have to be finished, the earliest day first. */
   @Query("""
       select o.orderNumber from LaundryOrder o where o.status in ?2 and exists (select 1 from OrderItem i where i.order = o and i.serviceCategory.id = ?1)

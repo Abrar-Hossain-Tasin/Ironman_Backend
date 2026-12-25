@@ -235,6 +235,12 @@ public class ShopController {
   }
 
   @Needs(Right.PACK)
+  @GetMapping("/missing-pieces")
+  public List<SinglePieceResponse> missingPieces() {
+    return pieceService.missingPieces();
+  }
+
+  @Needs(Right.PACK)
   @PostMapping("/pieces/{id}/found")
   public ShopOrderResponse found(@PathVariable UUID id) {
     return pieceService.found(id);

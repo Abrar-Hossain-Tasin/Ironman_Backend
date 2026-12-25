@@ -36,6 +36,7 @@ import com.ironman.repository.PieceCountRepository;
 import com.ironman.repository.PieceRepository;
 import com.ironman.repository.UserRepository;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -288,6 +289,15 @@ public class PieceService {
         .flatMap(order -> order.getPieces().stream().filter(piece -> piece.isInTheShop() && (piece.isAside() || piece.isLate()))
             .filter(piece -> me.getRole() != UserRole.ironer || piece.getMark() == PieceMark.again_ironing && isWith(piece, me))
             .map(piece -> SinglePieceResponse.from(order, piece))).toList();
+  }
+
+  /** What nobody finds. It can turn up weeks later, long after the others have left. */
+  @Transactional(readOnly = true)
+  public List<SinglePieceResponse> missingPieces() {
+    Instant since = Instant.now().minus(Duration.ofDays(90));
+    return orderRepository.findWithMissingPieces(since).stream().flatMap(order -> order.getPieces().stream()
+            .filter(piece -> (piece.getMark() == PieceMark.missing || piece.getMark() == PieceMark.lost) && piece.getMissingSince().isAfter(since)))
+        .sorted(Comparator.comparing(Piece::getMissingSince).reversed()).map(piece -> SinglePieceResponse.from(piece.getOrder(), piece)).toList();
   }
 
   /** One step further, alone: from the cleaning to the ironing, and then to the packer. */

@@ -12,9 +12,11 @@ import com.ironman.model.Expense;
 import com.ironman.model.ExpenseKind;
 import com.ironman.model.MessageKind;
 import com.ironman.model.MoneyPlace;
+import com.ironman.model.PayCut;
 import com.ironman.model.User;
 import com.ironman.model.UserRole;
 import com.ironman.repository.ExpenseRepository;
+import com.ironman.repository.PayCutRepository;
 import com.ironman.repository.PieceCheckRepository;
 import com.ironman.repository.UserRepository;
 import java.math.BigDecimal;
@@ -41,6 +43,7 @@ public class ExpenseService {
   private final ExpenseRepository expenseRepository;
   private final UserRepository userRepository;
   private final PieceCheckRepository checkRepository;
+  private final PayCutRepository payCutRepository;
   private final CashService cashService;
   private final NotificationService notificationService;
 
@@ -100,19 +103,22 @@ public class ExpenseService {
     var counts = checkRepository.count(from, until, null).stream().collect(Collectors.groupingBy(PieceCheckRepository.IronedOnADay::getIroner));
     var paid = expenseRepository.findByKindAndStruckAtIsNullAndPeriodFromLessThanEqualAndPeriodToGreaterThanEqualOrderByPaidAtDesc(ExpenseKind.wage, until, from).stream()
         .collect(Collectors.groupingBy(wage -> wage.getTakenBy().getId()));
+    var cuts = payCutRepository.findCutsBetween(ShopTime.startOf(from), ShopTime.startOf(until.plusDays(1))).stream()
+        .collect(Collectors.groupingBy(cut -> cut.getWorker().getId(), Collectors.reducing(BigDecimal.ZERO, PayCut::getCutAmount, BigDecimal::add)));
     return userRepository.findByRoleInOrderByFullName(UserRole.STAFF).stream()
-        .filter(user -> counts.containsKey(user.getId()) || paid.containsKey(user.getId()) || user.isActive() && user.getRole() != UserRole.owner)
-        .map(user -> wageOf(user, from, until, counts, paid)).toList();
+        .filter(user -> counts.containsKey(user.getId()) || cuts.containsKey(user.getId()) || paid.containsKey(user.getId()) || user.isActive() && user.getRole() != UserRole.owner)
+        .map(user -> wageOf(user, from, until, counts, paid, cuts.getOrDefault(user.getId(), BigDecimal.ZERO))).toList();
   }
 
-  private static WageResponse wageOf(User user, LocalDate from, LocalDate until, Map<UUID, List<PieceCheckRepository.IronedOnADay>> counts, Map<UUID, List<Expense>> paid) {
+  private static WageResponse wageOf(User user, LocalDate from, LocalDate until, Map<UUID, List<PieceCheckRepository.IronedOnADay>> counts, Map<UUID, List<Expense>> paid,
+                                     BigDecimal cut) {
     var days = counts.getOrDefault(user.getId(), List.of());
     var wages = paid.getOrDefault(user.getId(), List.of());
     boolean byPiece = user.getRole() == UserRole.ironer || !days.isEmpty();
     BigDecimal earned = days.stream().map(PieceCheckRepository.IronedOnADay::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
     return new WageResponse(user.getId(), user.getFullName(), user.getRole(), byPiece ? days.stream().mapToLong(PieceCheckRepository.IronedOnADay::getCounted).sum() : null,
-        byPiece ? earned : null, days.stream().mapToLong(PieceCheckRepository.IronedOnADay::getWithoutRate).sum(),
-        byPiece ? earned.subtract(sum(wages.stream().filter(wage -> isInside(wage.getPeriodFrom(), wage.getPeriodTo(), from, until)).toList())) : null, wages.stream().map(WageResponse.Paid::from).toList());
+        byPiece ? earned : null, days.stream().mapToLong(PieceCheckRepository.IronedOnADay::getWithoutRate).sum(), cut,
+        byPiece ? earned.subtract(cut).subtract(sum(wages.stream().filter(wage -> isInside(wage.getPeriodFrom(), wage.getPeriodTo(), from, until)).toList())) : null, wages.stream().map(WageResponse.Paid::from).toList());
   }
 
   /**

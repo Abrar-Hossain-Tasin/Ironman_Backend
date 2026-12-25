@@ -132,8 +132,10 @@ class ClaimTest extends ApiTest {
     shop.pack(order);
     shop.owner().api().put("/admin/issues/" + claim + "/decision", "solution", "money", "amount", 4000, "answer", "We have lost it").ok();
     // Then somebody finds it behind the machine. Nothing was paid yet
+    assertThat(shop.packer().api().get("/shop/missing-pieces").ok().<List<String>>read("$[*].piece.id")).contains(suit);
     shop.packer().api().post("/shop/pieces/" + suit + "/found").ok();
     assertThat(mark(suit)).isEqualTo("refused");
+    assertThat(shop.packer().api().get("/shop/missing-pieces").ok().<List<String>>read("$[*].piece.id")).doesNotContain(suit);
     assertThat(imran.api().get("/orders/" + order + "/issues").ok().text("$[0].withdrawn")).contains("found it");
     assertThat(shop.seenBy(imran, order).money("$.totalAmount")).isEqualByComparingTo("40");
     shop.accounts().api().post("/admin/issues/" + claim + "/payments", "amount", 100, "method", "cash", "signedBy", "Imran", "reason", "Suit").refused(400);
@@ -225,6 +227,11 @@ class ClaimTest extends ApiTest {
     owner.put("/admin/pay-cuts/" + cut, "amount", 0, "text", "Changed my mind").refused(400);
     assertThat(shop.accounts().api().get("/admin/pay-cuts").ok().<List<String>>read("$[*].id")).contains(cut.toString());
     assertThat(shop.ironer().api().get("/users/me/pay-cuts").ok().text("$[0].decision")).isEqualTo("The iron was reported late");
+    // The accounts admin pays so much less
+    String today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Dhaka")).toString();
+    var wage = shop.accounts().api().get("/admin/wages?from=" + today + "&until=" + today).ok();
+    String mine = "$[?(@.personId == '" + shop.ironer().id() + "')].";
+    assertThat(wage.<List<Object>>read(mine + "cut")).hasSize(1).allSatisfy(one -> assertThat(new java.math.BigDecimal(one.toString())).isGreaterThanOrEqualTo(new java.math.BigDecimal("50")));
   }
 
   // ── Small steps ──────────────────────────────────────────────────────────────
