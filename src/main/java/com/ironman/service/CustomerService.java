@@ -1,9 +1,15 @@
 package com.ironman.service;
 
+import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
 import com.ironman.dto.claim.IssueResponse;
 import com.ironman.dto.order.OrderResponse;
+import com.ironman.dto.order.PlaceOrderRequest;
+import com.ironman.dto.order.QuoteRequest;
+import com.ironman.dto.order.QuoteResponse;
+import com.ironman.dto.user.AddressRequest;
 import com.ironman.dto.user.AddressResponse;
+import com.ironman.dto.user.OpenCustomerRequest;
 import com.ironman.dto.user.CustomerDetailResponse;
 import com.ironman.dto.user.CustomerListResponse;
 import com.ironman.dto.user.CustomerSummary;
@@ -37,6 +43,10 @@ public class CustomerService {
   private final OrderIssueRepository issueRepository;
   private final IssueService issueService;
   private final AddressRepository addressRepository;
+  private final UserService userService;
+  private final BookingService bookingService;
+  private final HistoryService historyService;
+  private final PrincipalService principalService;
 
   @Transactional(readOnly = true)
   public CustomerListResponse list(String query, int page, int size) {
@@ -58,6 +68,42 @@ public class CustomerService {
           sums == null ? null : sums.getLastOrderAt());
     }).toList();
     return new CustomerListResponse(rows, users.getNumber(), users.getSize(), users.getTotalElements(), users.getTotalPages());
+  }
+
+  /** For somebody who calls and is not known yet. The number is not proved, so nobody can sign in before a code by SMS. */
+  @Transactional
+  public CustomerDetailResponse open(OpenCustomerRequest request) {
+    String phone = PhoneNumbers.required(request.phone());
+    if (userRepository.findByPhone(phone).isPresent()) {
+      throw new BadRequestException("This number already has an account. Please search for it.");
+    }
+    var customer = new User();
+    customer.setFullName(request.fullName().trim());
+    customer.setPhone(phone);
+    customer.setCreatedBy(principalService.currentUser().getId());
+    userRepository.saveAndFlush(customer);
+    historyService.accountChanged(customer.getId(), "created", null, UserRole.customer, "Order by phone");
+    return detail(customer.getId());
+  }
+
+  @Transactional
+  public AddressResponse addAddress(UUID customer, AddressRequest request) {
+    return userService.addAddress(caller(customer), request);
+  }
+
+  @Transactional(readOnly = true)
+  public QuoteResponse quote(UUID customer, QuoteRequest request) {
+    return bookingService.quote(request, caller(customer));
+  }
+
+  @Transactional
+  public OrderResponse book(UUID customer, PlaceOrderRequest request) {
+    return bookingService.book(request, caller(customer));
+  }
+
+  private User caller(UUID id) {
+    return userRepository.findById(id).filter(found -> found.getRole() == UserRole.customer && found.isActive())
+        .orElseThrow(() -> new NotFoundException("Customer not found"));
   }
 
   @Transactional(readOnly = true)

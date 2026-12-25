@@ -33,6 +33,8 @@ public enum Right {
 
   /** Book, pay, review. The only right that the owner does not have. */
   BOOK(customer),
+  /** Leave, and take name, phone number and address along. */
+  DELETE_ACCOUNT(customer),
   ASK_PRICE(customer, operations_admin, owner),
   /** Customers only their own orders. */
   SEE_ORDER(customer, operations_admin, accounts_admin, owner),
@@ -81,6 +83,8 @@ public enum Right {
   /** Where the shop goes to and when, and who goes there. */
   AREAS(operations_admin, owner),
   CUSTOMERS(operations_admin, owner),
+  /** Open an account for somebody who calls, and book for them. */
+  BOOK_FOR_CALLER(operations_admin, owner),
   /** Read the reports and propose an answer. */
   CLAIMS(operations_admin, owner),
   /** Everything that goes wrong today, with a name beside it. */
@@ -92,6 +96,8 @@ public enum Right {
   ADMIN_ACCOUNTS(owner),
   /** Who changed an account, when and why, and where the person was signed in. */
   ACCOUNT_HISTORY(owner),
+  /** Search everything that anybody changed. Accounts and roles only with {@link #ACCOUNT_HISTORY}. */
+  HISTORY(accounts_admin, owner),
   /** Prices, cloth types and the delivery charge. Phone numbers and limits for money only the owner, see SettingsService. */
   PRICES(accounts_admin, owner),
   CHECK_PAYMENTS(accounts_admin, owner),

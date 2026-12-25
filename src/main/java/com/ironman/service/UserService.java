@@ -95,8 +95,12 @@ public class UserService {
 
   @Transactional
   public AddressResponse addAddress(AddressRequest request) {
+    return addAddress(principalService.currentUser(), request);
+  }
+
+  AddressResponse addAddress(User user, AddressRequest request) {
     var address = new Address();
-    address.setUser(principalService.currentUser());
+    address.setUser(user);
     return save(address, request);
   }
 
@@ -131,6 +135,17 @@ public class UserService {
     user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
     sessionService.endOthers(user.getId(), principalService.currentSessionId(), "password_changed");
     notificationService.passwordChanged(user);
+  }
+
+  /**
+   * Name, phone number and address leave everywhere, orders and payments stay without them. The database refuses it
+   * while an order is open or money is due.
+   */
+  @Transactional
+  public void deleteMyAccount(String password) {
+    User me = principalService.currentUser();
+    authService.requirePassword(me, password, "This password is wrong.");
+    userRepository.forget(me.getId());
   }
 
   /** The phones and browsers on which this account is signed in. */

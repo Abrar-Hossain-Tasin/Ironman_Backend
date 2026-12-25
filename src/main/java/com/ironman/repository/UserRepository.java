@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.NativeQuery;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -20,6 +21,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
   List<User> findByRole(UserRole role);
   List<User> findByRoleInOrderByFullName(Collection<UserRole> roles);
   boolean existsByRole(UserRole role);
+
+  /** Removes everything personal. The database knows all places, see V12. */
+  @NativeQuery("select 1 from (select forget_customer(:customer)) done")
+  Integer forget(@Param("customer") UUID customer);
 
   /** By phone number, in any spelling, or by e-mail address. */
   default Optional<User> findByLogin(String login) {

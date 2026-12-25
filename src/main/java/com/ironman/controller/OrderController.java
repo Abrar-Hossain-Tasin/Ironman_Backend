@@ -29,6 +29,7 @@ import com.ironman.service.IssueService;
 import com.ironman.service.OrderService;
 import com.ironman.service.PaymentService;
 import com.ironman.service.PieceService;
+import com.ironman.service.PrincipalService;
 import com.ironman.service.ReviewService;
 import jakarta.validation.Valid;
 import java.math.BigDecimal;
@@ -61,17 +62,18 @@ public class OrderController {
   private final ConditionService conditionService;
   private final PieceService pieceService;
   private final PaymentService paymentService;
+  private final PrincipalService principalService;
 
   @Needs(Right.ASK_PRICE)
   @PostMapping("/quote")
   public QuoteResponse quote(@Valid @RequestBody QuoteRequest request) {
-    return bookingService.quote(request);
+    return bookingService.quote(request, principalService.currentUser());
   }
 
   @Needs(Right.BOOK)
   @PostMapping
   public OrderResponse place(@Valid @RequestBody PlaceOrderRequest request) {
-    return bookingService.book(request);
+    return bookingService.book(request, principalService.currentUser());
   }
 
   @Needs(Right.CHANGE_ORDER)

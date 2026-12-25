@@ -84,6 +84,7 @@ class RightsTest extends ApiTest {
         DELETE /users/me/addresses/{id}
         GET /coupons/active
         POST /orders
+        POST /users/me/delete
         POST /orders/{id}/payments/bkash
         GET /orders/issues/mine
         POST /orders/{id}/review
@@ -199,6 +200,7 @@ class RightsTest extends ApiTest {
         """);
     TABLE.put(Set.of(operations_admin, accounts_admin, owner), """
         GET /admin/orders/{id}/notes
+        GET /admin/orders/{id}/history
         GET /admin/orders/{id}/messages
         GET /admin/reports/summary
         POST /admin/notifications/broadcast
@@ -223,6 +225,10 @@ class RightsTest extends ApiTest {
         PUT /admin/messages/{id}/told
         GET /admin/customers
         GET /admin/customers/{id}
+        POST /admin/customers
+        POST /admin/customers/{id}/addresses
+        POST /admin/customers/{id}/quote
+        POST /admin/customers/{id}/orders
         GET /admin/issues
         PUT /admin/issues/{id}/proposal
         GET /admin/problems
@@ -237,6 +243,7 @@ class RightsTest extends ApiTest {
         PUT /auth/admin/staff/{id}/reset-password
         """);
     TABLE.put(Set.of(accounts_admin, owner), """
+        GET /admin/history
         GET /admin/numbers
         PUT /admin/numbers
         GET /admin/pricing/clothes

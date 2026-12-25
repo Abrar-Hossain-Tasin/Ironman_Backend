@@ -42,6 +42,8 @@ public class GlobalExceptionHandler {
       entry("closing_needs_envelopes", "A delivery man still has cash or change of this day without an envelope."),
       entry("closing_needs_counts", "An envelope of this day is not counted yet."),
       entry("closing_needs_explanations", "A difference of this day has no explanation yet."),
+      entry("customer_has_open_order", "An order is still open. You can delete the account when everything is back and closed. That is two days after the return."),
+      entry("customer_has_open_money", "Money is still due, to you or to us. Please call us, then you can delete the account."),
       entry("closing_needs_bkash_checks", "A bKash number of this day is not checked yet."));
 
   @ExceptionHandler(NotFoundException.class)

@@ -8,6 +8,7 @@ import com.ironman.dto.money.WageResponse;
 import com.ironman.dto.user.AddressRequest;
 import com.ironman.dto.user.AddressResponse;
 import com.ironman.dto.user.ChangePasswordRequest;
+import com.ironman.dto.user.DeleteAccountRequest;
 import com.ironman.dto.user.PushTokenRequest;
 import com.ironman.dto.user.SessionResponse;
 import com.ironman.dto.user.UpdateProfileRequest;
@@ -116,6 +117,13 @@ public class UserController {
   @Needs(Right.OWN_PAY)
   public List<PayCutResponse> answerPayCut(@PathVariable UUID id, @Valid @RequestBody AnswerRequest request) {
     return payCutService.answer(id, request.text());
+  }
+
+  @Needs(Right.DELETE_ACCOUNT)
+  @PostMapping("/me/delete")
+  public ApiMessage deleteAccount(@Valid @RequestBody DeleteAccountRequest request) {
+    userService.deleteMyAccount(request.password());
+    return new ApiMessage("Your account is deleted.");
   }
 
   @PutMapping("/me/password")

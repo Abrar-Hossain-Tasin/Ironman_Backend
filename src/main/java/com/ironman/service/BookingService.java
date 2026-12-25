@@ -58,8 +58,9 @@ public class BookingService {
   private final HistoryService historyService;
   private final NotificationService notificationService;
 
+  /** Customers ask for themselves, the office for somebody who calls. */
   @Transactional(readOnly = true)
-  public QuoteResponse quote(QuoteRequest request) {
+  public QuoteResponse quote(QuoteRequest request, User customer) {
     var numbers = settingsService.numbers();
     var lines = new ArrayList<QuoteResponse.Line>();
     int days = 0;
@@ -71,8 +72,8 @@ public class BookingService {
       days = Math.max(days, price.getServiceCategory().getServiceDays());
     }
     BigDecimal services = PriceRule.services(lines.stream().map(line -> new PriceRule.Line(line.quantity(), line.unitPrice())).toList());
-    var coupon = couponService.check(request.couponCode(), services, principalService.currentUser());
-    List<Credit> credits = creditService.usable(principalService.currentUser());
+    var coupon = couponService.check(request.couponCode(), services, customer);
+    List<Credit> credits = creditService.usable(customer);
     var bill = PriceRule.bill(services, numbers, BigDecimal.ZERO, coupon == null ? BigDecimal.ZERO : coupon.discount(),
         Boolean.FALSE.equals(request.useCredit()) ? BigDecimal.ZERO : CreditService.sum(credits));
     BigDecimal lost = CreditService.sum(needed(credits, bill.credit())).subtract(bill.credit());
@@ -82,11 +83,11 @@ public class BookingService {
   }
 
   @Transactional
-  public OrderResponse book(PlaceOrderRequest request) {
-    User customer = principalService.currentUser();
+  public OrderResponse book(PlaceOrderRequest request, User customer) {
+    User who = principalService.currentUser();
     var order = new LaundryOrder();
     order.setCustomer(customer);
-    order.setBookedBy(customer);
+    order.setBookedBy(who);
     order.setSettings(settingsService.numbers());
     order.setSpecialInstructions(cleaned(request.specialInstructions()));
     order.setPaymentMethod(request.paymentMethod() == null ? PaymentMethod.cod : request.paymentMethod());
@@ -113,13 +114,13 @@ public class BookingService {
     orderRepository.saveAndFlush(order);
     order.getCredits().addAll(needed(credits, order.getCreditAmount()));
     order.spreadCredits();
-    orderSteps.booked(order, customer);
+    orderSteps.booked(order, who);
     stopService.showInOrder(pickup, null);
     couponService.redeem(coupon, order);
     stopService.tellAboutNewVisits(order);
     int pieces = order.getItems().stream().mapToInt(OrderItem::getQuantity).sum();
     notificationService.notifyAdmins(MessageKind.booked, order, order.getId(), "New order " + order.getOrderNumber(),
-        customer.getFullName() + " booked for " + MoneyService.text(order.getTotalAmount()) + ". Pickup " + StopService.timeOf(pickup) + ".");
+        customer.getFullName() + (who.equals(customer) ? " booked for " : " booked by phone with " + who.getFullName() + " for ") + MoneyService.text(order.getTotalAmount()) + ". Pickup " + StopService.timeOf(pickup) + ".");
     notificationService.notifyUser(customer, MessageKind.booked, order, order.getId(), "Your order " + order.getOrderNumber(),
         pieces + (pieces == 1 ? " piece, " : " pieces, ") + MoneyService.text(order.getTotalAmount()) + ".\n" + visitsOf(order));
     return moneyService.shown(order);

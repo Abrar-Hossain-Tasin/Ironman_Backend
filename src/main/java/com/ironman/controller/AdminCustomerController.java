@@ -2,13 +2,23 @@ package com.ironman.controller;
 
 import com.ironman.config.Needs;
 import com.ironman.config.Right;
+import com.ironman.dto.order.OrderResponse;
+import com.ironman.dto.order.PlaceOrderRequest;
+import com.ironman.dto.order.QuoteRequest;
+import com.ironman.dto.order.QuoteResponse;
+import com.ironman.dto.user.AddressRequest;
+import com.ironman.dto.user.AddressResponse;
 import com.ironman.dto.user.CustomerDetailResponse;
 import com.ironman.dto.user.CustomerListResponse;
+import com.ironman.dto.user.OpenCustomerRequest;
 import com.ironman.service.CustomerService;
+import jakarta.validation.Valid;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -32,5 +42,29 @@ public class AdminCustomerController {
   @GetMapping("/{id}")
   public CustomerDetailResponse detail(@PathVariable UUID id) {
     return customerService.detail(id);
+  }
+
+  @Needs(Right.BOOK_FOR_CALLER)
+  @PostMapping
+  public CustomerDetailResponse open(@Valid @RequestBody OpenCustomerRequest request) {
+    return customerService.open(request);
+  }
+
+  @Needs(Right.BOOK_FOR_CALLER)
+  @PostMapping("/{id}/addresses")
+  public AddressResponse addAddress(@PathVariable UUID id, @Valid @RequestBody AddressRequest request) {
+    return customerService.addAddress(id, request);
+  }
+
+  @Needs(Right.BOOK_FOR_CALLER)
+  @PostMapping("/{id}/quote")
+  public QuoteResponse quote(@PathVariable UUID id, @Valid @RequestBody QuoteRequest request) {
+    return customerService.quote(id, request);
+  }
+
+  @Needs(Right.BOOK_FOR_CALLER)
+  @PostMapping("/{id}/orders")
+  public OrderResponse book(@PathVariable UUID id, @Valid @RequestBody PlaceOrderRequest request) {
+    return customerService.book(id, request);
   }
 }

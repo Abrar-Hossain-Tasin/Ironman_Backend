@@ -1,11 +1,17 @@
 package com.ironman.service;
 
+import com.ironman.config.BadRequestException;
+import com.ironman.config.Right;
+import com.ironman.config.ShopTime;
+import com.ironman.dto.history.HistoryResponse;
 import com.ironman.dto.pricing.ChangeResponse;
 import com.ironman.dto.user.AccountHistoryResponse;
 import com.ironman.model.ChangeLogEntry;
 import com.ironman.model.User;
 import com.ironman.repository.ChangeLogRepository;
+import com.ironman.repository.ChangesRepository;
 import com.ironman.repository.UserRepository;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +19,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,7 +28,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class HistoryService {
+  private static final int PAGE = 50;
+
   private final ChangeLogRepository changes;
+  private final ChangesRepository allChanges;
   private final UserRepository userRepository;
   private final PrincipalService principalService;
 
@@ -76,6 +86,24 @@ public class HistoryService {
     var people = namesOf(entries);
     return entries.stream().map(entry -> new ChangeResponse(entry.getChangedAt(), people.getOrDefault(entry.getChangedBy(), "The system"), entry.getSubject(),
         names.getOrDefault(entry.getSubjectId(), entry.getSubjectId()), entry.getWhat(), entry.getOldValue(), entry.getNewValue(), entry.getReason())).toList();
+  }
+
+  /** @param to the last day, also inside */
+  @Transactional(readOnly = true)
+  public HistoryResponse search(LocalDate from, LocalDate to, String subject, String words, int page) {
+    if (to.isBefore(from)) {
+      throw new BadRequestException("The last day comes before the first one.");
+    }
+    String text = words.isBlank() ? "" : "%" + words.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+    var found = allChanges.search(ShopTime.startOf(from), ShopTime.startOf(to.plusDays(1)), Right.ACCOUNT_HISTORY.allows(principalService.currentUser().getRole()),
+        subject.trim(), text, PageRequest.of(Math.max(0, page), PAGE));
+    return new HistoryResponse(found.getContent().stream().map(HistoryResponse.Entry::from).toList(), found.getNumber(), PAGE, found.getTotalElements());
+  }
+
+  /** Everything that happened with one order, the oldest first. */
+  @Transactional(readOnly = true)
+  public List<HistoryResponse.Entry> ofOrder(UUID order) {
+    return allChanges.findOfOrder(order).stream().map(HistoryResponse.Entry::from).toList();
   }
 
   private Map<UUID, String> namesOf(List<ChangeLogEntry> entries) {
