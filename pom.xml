@@ -21,6 +21,8 @@
     <java.version>17</java.version>
     <jjwt.version>0.12.6</jjwt.version>
     <sentry.version>8.41.0</sentry.version>
+    <!-- The tests run with the clock of a server, not with the one of the computer in Dhaka -->
+    <argLine>-Duser.timezone=UTC</argLine>
   </properties>
 
   <dependencies>
