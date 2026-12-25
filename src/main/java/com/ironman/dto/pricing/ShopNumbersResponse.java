@@ -13,10 +13,11 @@ public record ShopNumbersResponse(
     String bkashNumber,
     BkashKind bkashKind,
     String shopPhone,
+    String shopEmail,
     int claimHours
 ) {
   public static ShopNumbersResponse from(ShopSettings numbers) {
     return new ShopNumbersResponse(numbers.getDeliveryCharge(), numbers.getFreeDeliveryFrom(), numbers.getExtraTripCharge(), numbers.getLossFactor(),
-        numbers.getBkashNumber(), numbers.getBkashKind(), numbers.getShopPhone(), numbers.getClaimHours());
+        numbers.getBkashNumber(), numbers.getBkashKind(), numbers.getShopPhone(), numbers.getShopEmail(), numbers.getClaimHours());
   }
 }
