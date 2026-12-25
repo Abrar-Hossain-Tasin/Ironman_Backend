@@ -9,7 +9,9 @@ import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -46,7 +48,11 @@ public class LocationController {
     @GetMapping(value = "/orders/{orderId}/stream",
             produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Needs(Right.FOLLOW_DELIVERY)
-    public SseEmitter streamOrderLocation(@PathVariable UUID orderId) {
-        return locationService.subscribeToOrder(orderId);
+    public ResponseEntity<SseEmitter> streamOrderLocation(@PathVariable UUID orderId) {
+        // Packed or collected by a server in between, the next place would only arrive when there are many of them
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore().noTransform())
+                .header("X-Accel-Buffering", "no")
+                .body(locationService.subscribeToOrder(orderId));
     }
 }

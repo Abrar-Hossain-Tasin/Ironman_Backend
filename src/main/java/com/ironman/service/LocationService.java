@@ -112,15 +112,16 @@ public class LocationService {
         emitter.onTimeout(remove);
         emitter.onError(error -> remove.run());
 
-        locationRepository.findByOrderId(orderId).ifPresent(loc -> {
-            try {
-                emitter.send(SseEmitter.event()
-                        .name("location")
-                        .data(LocationResponse.from(loc)));
-            } catch (Exception ignored) {
-                remove.run();
+        try {
+            // The answer begins at once, not only with the first place
+            emitter.send(SseEmitter.event().comment("open"));
+            var last = locationRepository.findByOrderId(orderId);
+            if (last.isPresent()) {
+                emitter.send(SseEmitter.event().name("location").data(LocationResponse.from(last.get())));
             }
-        });
+        } catch (Exception gone) {
+            remove.run();
+        }
 
         return emitter;
     }
