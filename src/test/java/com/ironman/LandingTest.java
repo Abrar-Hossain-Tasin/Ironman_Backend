@@ -41,9 +41,9 @@ class LandingTest extends ApiTest {
   @Test
   void whoeverComesInSeesTheSlidesWithoutSigningIn() {
     var page = visitor().get("/services/landing").ok();
-    assertThat(page.<List<String>>read("$.slides[*].title")).containsExactly("Your clothes, washed and ironed,", "No time for the laundry?", "From the everyday shirt");
-    assertThat(page.text("$.slides[0].titleBn")).isEqualTo("আপনার কাপড় ধুয়ে, ইস্ত্রি করে");
-    assertThat(page.text("$.slides[0].titleEndBn")).isEqualTo("আবার আপনার দরজায়");
+    assertThat(page.<List<String>>read("$.slides[*].title")).containsExactly("Professional laundry care,", "No time for laundry?", "From everyday shirts");
+    assertThat(page.text("$.slides[0].titleBn")).isEqualTo("পেশাদার লন্ড্রি সেবা,");
+    assertThat(page.text("$.slides[0].titleEndBn")).isEqualTo("আপনার দোরগোড়ায়");
     assertThat(page.<List<String>>read("$.slides[*].drawing")).containsExactly("iron", "van", "machine");
     assertThat(page.<List<Object>>read("$.announcements")).isEmpty();
   }
