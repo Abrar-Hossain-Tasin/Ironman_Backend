@@ -9,8 +9,8 @@ import com.ironman.dto.common.ReportSummaryResponse.TopService;
 import com.ironman.model.OrderStatus;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.LaundryOrderRepository.OrdersOfAStatus;
-import com.ironman.repository.OrderItemRepository;
 import com.ironman.repository.MoneyPlaceRepository;
+import com.ironman.repository.OrderItemRepository;
 import com.ironman.repository.PaymentRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -71,7 +71,7 @@ public class ReportService {
         sum(money, MoneyPlaceRepository.Day::getWages), paymentRepository.sumToCheck(),
         all == cancelled ? BigDecimal.ZERO : booked.divide(BigDecimal.valueOf(all - cancelled), 0, RoundingMode.HALF_UP),
         topServices, collectors, daily);
-    return Right.CHECK_PAYMENTS.allows(principalService.currentUser().getRole()) ? summary : summary.withoutMoney();
+    return principalService.may(Right.CHECK_PAYMENTS) ? summary : summary.withoutMoney();
   }
 
   private static BigDecimal sum(List<MoneyPlaceRepository.Day> days, Function<MoneyPlaceRepository.Day, BigDecimal> what) {

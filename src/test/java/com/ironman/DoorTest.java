@@ -216,7 +216,7 @@ class DoorTest extends ApiTest {
     man.post(path + "/arrived", "tap", at("10:30")).ok();
     man.post(path + "/nobody-home", nobodyHome("10:31", null, "10:36")).refused(400);
     assertThat(man.post(path + "/nobody-home", nobodyHome("10:31", "10:31", "10:36")).refused(400).text("$.detail")).contains("one minute between");
-    assertThat(man.post(path + "/nobody-home", nobodyHome("10:31", "10:33", "10:34")).refused(400).text("$.detail")).contains("five minutes");
+    assertThat(man.post(path + "/nobody-home", nobodyHome("10:31", "10:33", "10:34")).refused(400).text("$.detail")).contains("5 minutes");
     assertThat(man.post(path + "/nobody-home", nobodyHome("10:31", "10:33", "10:36")).ok().text("$.stop.state")).isEqualTo("nobody_home");
 
     var office = shop.operations().api().get("/orders/" + order).ok();

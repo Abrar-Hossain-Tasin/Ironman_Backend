@@ -2,6 +2,7 @@ package com.ironman.service;
 
 import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
+import com.ironman.config.Right;
 import com.ironman.config.ShopTime;
 import com.ironman.dto.money.CashOfficeResponse;
 import com.ironman.dto.money.EnvelopeRequest;
@@ -60,6 +61,7 @@ public class CashService {
       MoneyPlace.bkash, EnumSet.of(MoneyPlace.owner, MoneyPlace.shop_cash)));
 
   private final PrincipalService principalService;
+  private final RightsService rightsService;
   private final UserRepository userRepository;
   private final PaymentRepository paymentRepository;
   private final CashEnvelopeRepository envelopeRepository;
@@ -180,9 +182,6 @@ public class CashService {
       }
       throw new BadRequestException(envelope.getCountedBy().getFullName() + " has counted this envelope already.");
     }
-    if (envelope.getDeliveryMan().getId().equals(me.getId())) {
-      throw new BadRequestException("Somebody else has to count your envelope.");
-    }
     envelope.count(found, me);
     envelopeRepository.flush();
     EnvelopeResponse result = shown(List.of(envelope)).get(0);
@@ -191,6 +190,11 @@ public class CashService {
         + (result.red() ? " Please count it together at the start of your next shift. Nobody takes it from your pay." : "");
     notificationService.notifyUser(envelope.getDeliveryMan(), MessageKind.cash, null, id, "Your envelope: " + MoneyService.text(found) + " counted",
         "Counted by " + me.getFullName() + ". " + difference);
+    if (envelope.getDeliveryMan().getId().equals(me.getId()) && me.getRole() != UserRole.owner) {
+      // Allowed since the owner can give one person both kinds of work, but never in silence
+      notificationService.notifyOwner(MessageKind.cash, null, null, "Own envelope counted: " + me.getFullName(),
+          me.getFullName() + " has brought this cash and has counted it too: " + MoneyService.text(found) + ".");
+    }
     if (result.red()) {
       // The first message about this envelope has its id already. An envelope is counted only once
       notificationService.notifyAccounts(MessageKind.cash, null, null, "Another amount: envelope of " + result.man(),
@@ -218,7 +222,7 @@ public class CashService {
 
   @Transactional
   public CashOfficeResponse giveChange(UUID personId, BigDecimal amount) {
-    User man = userRepository.findById(personId).filter(user -> user.isActive() && (user.getRole() == UserRole.delivery_man || user.getRole() == UserRole.owner))
+    User man = userRepository.findById(personId).filter(user -> user.isActive() && rightsService.of(user).contains(Right.DELIVER))
         .orElseThrow(() -> new NotFoundException("Delivery man not found"));
     lock(ShopTime.today());
     transfer(MoneyPlace.shop_cash, MoneyPlace.delivery_man, man, amount, "Change for the day");
@@ -264,7 +268,7 @@ public class CashService {
     User me = principalService.currentUser();
     if (before.signum() > 0) {
       var shortage = new Expense();
-      shortage.setKind(ExpenseKind.shortage);
+      shortage.setKind(ExpenseKind.SHORTAGE);
       shortage.setDescription(reason.trim());
       shortage.setAmount(before);
       shortage.setPaidFrom(MoneyPlace.delivery_man);
@@ -293,9 +297,10 @@ public class CashService {
   List<CashOfficeResponse.Man> men() {
     Map<UUID, BigDecimal> onName = placeRepository.places().stream().filter(place -> place.getPlace().equals(MoneyPlace.delivery_man.name()))
         .collect(Collectors.toMap(MoneyPlaceRepository.Place::getPersonId, MoneyPlaceRepository.Place::getAmount));
-    return userRepository.findByRoleInOrderByFullName(UserRole.STAFF).stream()
-        .filter(user -> onName.containsKey(user.getId()) || user.isActive() && user.getRole() == UserRole.delivery_man)
-        .map(user -> {
+    return rightsService.staff().stream()
+        .filter(worker -> onName.containsKey(worker.user().getId()) || worker.user().isActive() && worker.does(Right.DELIVER))
+        .map(worker -> {
+          User user = worker.user();
           var pocket = pocketOf(user.getId());
           return new CashOfficeResponse.Man(user.getId(), user.getFullName(), pocket.onName(), pocket.change(), pocket.before());
         }).toList();

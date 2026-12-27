@@ -55,8 +55,11 @@ public interface PieceRepository extends JpaRepository<Piece, UUID> {
   @NativeQuery("select work_began_at(?1)")
   Instant findWorkBeganAt(UUID piece);
 
-  @NativeQuery("select id from pieces where mark = 'missing' and missing_since <= ?1 order by missing_since")
-  List<UUID> findMissingSince(Instant moment);
+  /** Missing for so long that they count as lost, by the settings of their order. */
+  @NativeQuery("""
+      select p.id from pieces p join orders o on o.id = p.order_id join shop_settings s on s.version = o.settings_version
+      where p.mark = 'missing' and p.missing_since + make_interval(hours => s.search_hours) <= ?1 order by p.missing_since""")
+  List<UUID> findLost(Instant now);
 
   @NativeQuery("select id from pieces where tag_number = ?1 and accepted_at is null")
   Optional<UUID> findIdByTag(int tag);

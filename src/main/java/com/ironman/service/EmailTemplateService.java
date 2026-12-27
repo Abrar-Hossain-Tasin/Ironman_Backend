@@ -1,6 +1,5 @@
 package com.ironman.service;
 
-import com.ironman.config.BrandingProperties;
 import com.ironman.model.ShopSettings;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -21,12 +20,12 @@ public class EmailTemplateService {
 
   private static final Pattern HTML_TAG = Pattern.compile("<[^>]+>");
 
-  private final BrandingProperties branding;
+  private final Brand brand;
   private final SettingsService settings;
   private final Bangla bangla;
 
   public boolean hasLogo() {
-    return branding.getLogoUrl() != null && !branding.getLogoUrl().isBlank();
+    return brand.logoUrl() != null && !brand.logoUrl().isBlank();
   }
 
   /** Plain-text fallback derived from an HTML body — for the multipart alternative. */
@@ -46,17 +45,17 @@ public class EmailTemplateService {
 
   /** Wraps the inner HTML body in a full themed email shell. */
   public String wrap(String heading, String introHtml, String innerHtml, String language) {
-    String accent = safeColor(branding.getThemeColor());
-    String name = escape(branding.getName());
-    String tagline = escape(bangla.in(language, branding.getTagline()));
-    String website = branding.getWebsite() == null ? "" : escape(branding.getWebsite());
+    String accent = safeColor(brand.color());
+    String name = escape(brand.name(language));
+    String tagline = escape(bangla.in(language, brand.tagline()));
+    String website = brand.website() == null ? "" : escape(brand.website());
     ShopSettings shop = settings.numbers();
     String supportEmail = shop.getShopEmail() == null ? "" : escape(shop.getShopEmail());
     String supportPhone = shop.getShopPhone() == null ? "" : escape(PhoneNumbers.local(shop.getShopPhone()));
-    String address = branding.getCompanyAddress() == null ? "" : escape(branding.getCompanyAddress());
+    String address = brand.address() == null ? "" : escape(brand.address());
 
     String logoBlock = hasLogo()
-        ? "<img src=\"" + escape(branding.getLogoUrl()) + "\" alt=\"" + name
+        ? "<img src=\"" + escape(brand.logoUrl()) + "\" alt=\"" + name
             + "\" width=\"56\" height=\"56\" style=\"display:block;border-radius:8px;background:#ffffff;padding:6px;\" />"
         : "<div style=\"font:700 22px/1 'Helvetica Neue',Arial,sans-serif;color:#ffffff;letter-spacing:1px;\">"
             + name.toUpperCase() + "</div>";
@@ -100,7 +99,7 @@ public class EmailTemplateService {
         + "<tr><td style=\"padding:0 32px;\">"
         + "<div style=\"border-top:1px solid #eef0f8;\"></div>"
         + "<p style=\"margin:18px 0 4px 0;font:400 14px/1.6 'Helvetica Neue',Arial,sans-serif;color:#374151;\">"
-        + escape(bangla.in(language, "Thank you for choosing " + branding.getName() + ".")) + "</p>"
+        + escape(bangla.in(language, "Thank you for choosing " + brand.name() + ".")) + "</p>"
         + "<p style=\"margin:0 0 28px 0;\"></p>"
         + "</td></tr>"
 
@@ -124,7 +123,7 @@ public class EmailTemplateService {
 
   /** A theme-colored CTA button. URL is optional; falls back to a static badge. */
   public String button(String label, String url) {
-    String accent = safeColor(branding.getThemeColor());
+    String accent = safeColor(brand.color());
     if (url == null || url.isBlank()) {
       return "<div style=\"margin:22px 0;\">"
           + "<span style=\"display:inline-block;background:" + accent + ";color:#ffffff;"
@@ -140,7 +139,7 @@ public class EmailTemplateService {
 
   /** Highlight panel for an OTP code or reference number. */
   public String codeBox(String code, String caption) {
-    String accent = safeColor(branding.getThemeColor());
+    String accent = safeColor(brand.color());
     return "<div style=\"margin:22px 0;text-align:center;\">"
         + "<div style=\"display:inline-block;border:2px dashed " + accent + ";border-radius:12px;"
         + "padding:18px 32px;\">"

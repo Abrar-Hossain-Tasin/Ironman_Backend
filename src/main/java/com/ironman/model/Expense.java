@@ -19,6 +19,7 @@ import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.Formula;
 
 /** Money that went out: soap, petrol, wages. A wrong entry is struck out with a reason and stays in the list. */
 @Getter
@@ -31,9 +32,16 @@ public class Expense {
   @GeneratedValue(strategy = GenerationType.UUID)
   private UUID id;
 
-  @Enumerated(EnumType.STRING)
+  /** A code of the list "expense", see {@link ListWord}. */
   @Column(nullable = false, updatable = false)
-  private ExpenseKind kind;
+  private String kind;
+
+  /** Of a new row {@link com.ironman.service.ExpenseService} sets both names. */
+  @Formula("(select w.name from app.list_words w where w.list = 'expense' and w.code = kind)")
+  private String kindName;
+
+  @Formula("(select w.name_bn from app.list_words w where w.list = 'expense' and w.code = kind)")
+  private String kindNameBn;
 
   @Column(nullable = false, updatable = false)
   private String description;

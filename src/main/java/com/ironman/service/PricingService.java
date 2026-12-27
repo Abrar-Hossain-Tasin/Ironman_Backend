@@ -9,7 +9,11 @@ import com.ironman.dto.pricing.PriceHistoryResponse;
 import com.ironman.dto.pricing.PricingResponse;
 import com.ironman.dto.pricing.PricingUpdateRequest;
 import com.ironman.dto.pricing.ServiceCategoryResponse;
+import com.ironman.dto.pricing.ServiceRequest;
+import com.ironman.dto.pricing.ServiceResponse;
 import com.ironman.model.ClothingType;
+import com.ironman.model.PartKind;
+import com.ironman.model.ServiceCategory;
 import com.ironman.model.ServicePricing;
 import com.ironman.repository.ClothingTypeRepository;
 import com.ironman.repository.ServiceCategoryRepository;
@@ -82,6 +86,69 @@ public class PricingService {
       historyService.changedIfOther("cloth_type", type.getId(), what[i], before[i], after[i], request.reason());
     }
     return clothTypes();
+  }
+
+  /** For the office, with the ones that are switched off. */
+  @Transactional(readOnly = true)
+  public List<ServiceResponse> services() {
+    return serviceCategoryRepository.findAllByOrderByDisplayOrderAscNameAsc().stream().map(ServiceResponse::from).toList();
+  }
+
+  /**
+   * A new service can be booked as soon as it has a price. What happens with it in the shop is chosen only once: orders in work go by it.
+   * How long it takes the shift lead changes later, see {@link LimitsService}.
+   */
+  @Transactional
+  public List<ServiceResponse> saveService(UUID id, ServiceRequest request) {
+    ServiceCategory service = id == null ? new ServiceCategory() : serviceCategoryRepository.findById(id).orElseThrow(() -> new NotFoundException("Service not found"));
+    if (serviceCategoryRepository.existsWithName(request.name().trim(), request.nameBn().trim(), id == null ? new UUID(0, 0) : id)) {
+      throw new BadRequestException("There is a service with this name already.");
+    }
+    if (id == null) {
+      if (request.part() == null || request.days() == null) {
+        throw new BadRequestException("Please choose what happens with it in the shop, and how many days it takes.");
+      }
+      if (!request.needsCleaning() && !request.needsIroning()) {
+        throw new BadRequestException("Please choose cleaning, ironing or both.");
+      }
+      if (request.part() == PartKind.dry_cleaning && !request.needsCleaning()) {
+        throw new BadRequestException("Dry cleaning always needs the cleaning.");
+      }
+      service.setCode(codeFor(request.name()));
+      service.setPart(request.part());
+      service.setNeedsCleaning(request.needsCleaning());
+      service.setNeedsIroning(request.needsIroning());
+      service.setServiceDays(request.days());
+      service.setSameDayHours(request.sameDayHours() == null || request.sameDayHours() == 0 ? null : request.sameDayHours());
+    }
+    Object[] before = {service.getName(), service.getNameBn(), service.getDescription(), service.getDescriptionBn(), id == null ? null : service.getIcon(), id == null ? null : service.isActive()};
+    service.setName(request.name().trim());
+    service.setNameBn(request.nameBn().trim());
+    service.setDescription(textOf(request.description()));
+    service.setDescriptionBn(textOf(request.descriptionBn()));
+    service.setIcon(request.icon());
+    service.setActive(request.offered());
+    service.setDisplayOrder(request.displayOrder());
+    serviceCategoryRepository.saveAndFlush(service);
+    Object[] after = {service.getName(), service.getNameBn(), service.getDescription(), service.getDescriptionBn(), service.getIcon(), service.isActive()};
+    String[] what = {"name", "name_bn", "description", "description_bn", "icon", "offered"};
+    for (int i = 0; i < what.length; i++) {
+      historyService.changedIfOther("service", service.getId(), what[i], before[i], after[i], request.reason());
+    }
+    return services();
+  }
+
+  private String codeFor(String name) {
+    String word = ListService.codeOf(name);
+    String code = word;
+    for (int i = 2; serviceCategoryRepository.existsByCode(code); i++) {
+      code = word + "_" + i;
+    }
+    return code;
+  }
+
+  private static String textOf(String typed) {
+    return typed == null || typed.isBlank() ? null : typed.trim();
   }
 
   /** Every price there ever was, the newest first. */

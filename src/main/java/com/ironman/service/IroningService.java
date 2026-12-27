@@ -55,14 +55,14 @@ public class IroningService {
 
   @Transactional(readOnly = true)
   public List<IroningCountResponse> all(LocalDate from, LocalDate until) {
-    return count(from, until, null, Right.SEE_PAY.allows(principalService.currentUser().getRole()));
+    return count(from, until, null, principalService.may(Right.SEE_PAY));
   }
 
   /** The own count with the own pay, so that it can be compared with the notebook every evening. */
   @Transactional(readOnly = true)
   public IroningCountResponse mine(LocalDate from, LocalDate until) {
     User me = principalService.currentUser();
-    var paid = expenseRepository.findTop12ByTakenByIdAndKindAndStruckAtIsNullOrderByPaidAtDesc(me.getId(), ExpenseKind.wage).stream().map(WageResponse.Paid::from).toList();
+    var paid = expenseRepository.findTop12ByTakenByIdAndKindAndStruckAtIsNullOrderByPaidAtDesc(me.getId(), ExpenseKind.WAGE).stream().map(WageResponse.Paid::from).toList();
     return count(from, until, me.getId(), true).stream().findFirst()
         .map(one -> new IroningCountResponse(one.ironerId(), one.ironer(), one.pieces(), one.sentBack(), one.amount(), one.withoutRate(), one.atThePacker(), one.days(), paid))
         .orElseGet(() -> new IroningCountResponse(me.getId(), me.getFullName(), 0, 0, BigDecimal.ZERO, 0, atThePacker().getOrDefault(me.getId(), 0L), List.of(), paid));
@@ -95,7 +95,7 @@ public class IroningService {
   @Transactional(readOnly = true)
   public List<IroningCountResponse.Check> ofDay(UUID ironer, LocalDate day) {
     User me = principalService.currentUser();
-    boolean withPay = ironer == null || Right.SEE_PAY.allows(me.getRole());
+    boolean withPay = ironer == null || principalService.may(Right.SEE_PAY);
     List<IroningRate> rates = withPay ? rateRepository.findByOrderByEffectiveFromDesc() : List.of();
     return checkRepository.findOfDay(ironer == null ? me.getId() : ironer, day == null ? ShopTime.today() : day).stream()
         .map(check -> new IroningCountResponse.Check(check.getId(), check.getCheckedAt(), check.getPiece().getOrder().getOrderNumber(), check.getPiece().getTagNumber(),

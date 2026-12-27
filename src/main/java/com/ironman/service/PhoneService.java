@@ -1,15 +1,14 @@
 package com.ironman.service;
 
+import com.ironman.config.Right;
 import com.ironman.config.ShopTime;
 import com.ironman.dto.delivery.LateTapResponse;
 import com.ironman.dto.delivery.PhonesResponse;
 import com.ironman.model.StopState;
 import com.ironman.model.User;
-import com.ironman.model.UserRole;
 import com.ironman.model.UserSession;
 import com.ironman.repository.PhoneActionRepository;
 import com.ironman.repository.StopRepository;
-import com.ironman.repository.UserRepository;
 import com.ironman.repository.UserSessionRepository;
 import java.util.Collection;
 import java.util.List;
@@ -25,14 +24,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class PhoneService {
-  private final UserRepository userRepository;
+  private final RightsService rightsService;
   private final UserSessionRepository sessions;
   private final StopRepository stopRepository;
   private final PhoneActionRepository actions;
 
   @Transactional(readOnly = true)
   public PhonesResponse phones() {
-    List<User> men = userRepository.findByRoleInOrderByFullName(List.of(UserRole.delivery_man)).stream().filter(User::isActive).toList();
+    List<User> men = rightsService.whoDo(Right.DELIVER);
     var heard = lastHeardFrom(men.stream().map(User::getId).toList());
     Map<UUID, Long> toCheck = actions.countToCheck().stream()
         .collect(Collectors.toMap(PhoneActionRepository.Waiting::getPerson, PhoneActionRepository.Waiting::getCount));

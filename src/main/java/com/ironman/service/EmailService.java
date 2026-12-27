@@ -1,6 +1,5 @@
 package com.ironman.service;
 
-import com.ironman.config.BrandingProperties;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
@@ -29,7 +28,7 @@ public class EmailService {
 
   private final EmailTemplateService templates;
   private final Bangla bangla;
-  private final BrandingProperties branding;
+  private final Brand brand;
   private final RestTemplate restTemplate;
 
   @Value("${app.mail.from:noreply@ironman-laundry.com}")
@@ -90,7 +89,7 @@ public class EmailService {
       headers.set("Idempotency-Key", key);
     }
     var payload = new HashMap<String, Object>();
-    payload.put("from", branding.getName() + " <" + fromAddress + ">");
+    payload.put("from", brand.name() + " <" + fromAddress + ">");
     payload.put("to", List.of(to));
     payload.put("subject", subject);
     payload.put("html", html);

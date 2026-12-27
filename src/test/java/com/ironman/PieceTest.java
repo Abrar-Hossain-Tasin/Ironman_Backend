@@ -95,10 +95,10 @@ class PieceTest extends ApiTest {
     shop.ironer().api().upload("/shop/pieces/" + saree + "/photos", photo("jpg"), Instant.now().minusSeconds(60)).ok();
     var after = shop.seenByOffice(order);
     assertThat(after.<List<String>>read("$.pieceNotes[0].marks")).containsExactly("old_stain");
-    assertThat(after.text("$.pieceNotes[0].foundInWork[0]")).isEqualTo("tear, " + shop.ironer().name());
+    assertThat(after.text("$.pieceNotes[0].foundInWork[0]")).isEqualTo("Tear, " + shop.ironer().name());
     assertThat(shop.seenBy(nusrat, order).<List<Object>>read("$.pieceNotes[0].foundInWork")).isEmpty();
     assertThat(shop.seenBy(nusrat, order).<List<Object>>read("$.pieceNotes[0].photos")).hasSize(1);
-    assertThat(shop.operations().api().get("/notifications").ok().text()).contains("tear. Seen by " + shop.ironer().name() + " during the work");
+    assertThat(shop.operations().api().get("/notifications").ok().text()).contains("Tear. Seen by " + shop.ironer().name() + " during the work");
 
     // The office talks to her first. Then she reads its words and sees the photo, but never what the shop wrote for itself
     var office = shop.operations().api();

@@ -1,7 +1,6 @@
 package com.ironman.service;
 
 import com.ironman.config.BadRequestException;
-import com.ironman.config.BrandingProperties;
 import com.ironman.config.RecentCounts;
 import com.ironman.config.TooManyRequestsException;
 import com.ironman.config.UnauthorizedException;
@@ -39,7 +38,7 @@ public class AuthService {
   private final EmailService emailService;
   private final NotificationService notificationService;
   private final SmsService smsService;
-  private final BrandingProperties branding;
+  private final Brand brand;
   private final boolean showCodes;
   private final RecentCounts wrongPasswords = new RecentCounts(Duration.ofMinutes(15));
   /** So that the answer takes as long for a login that does not exist. */
@@ -47,7 +46,7 @@ public class AuthService {
 
   public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuthCodeService authCodeService,
                      SessionService sessionService, PrincipalService principalService, EmailService emailService,
-                     NotificationService notificationService, SmsService smsService, BrandingProperties branding,
+                     NotificationService notificationService, SmsService smsService, Brand brand,
                      @Value("${app.auth.show-codes}") boolean showCodes) {
     this.userRepository = userRepository;
     this.passwordEncoder = passwordEncoder;
@@ -57,7 +56,7 @@ public class AuthService {
     this.emailService = emailService;
     this.notificationService = notificationService;
     this.smsService = smsService;
-    this.branding = branding;
+    this.brand = brand;
     this.showCodes = showCodes;
     this.nobodysPassword = passwordEncoder.encode(UUID.randomUUID().toString());
   }
@@ -129,7 +128,7 @@ public class AuthService {
       user.setPasswordHash(passwordEncoder.encode(request.password()));
       user.setLanguage("en".equals(request.language()) ? "en" : "bn");
       User saved = userRepository.save(user);
-      notificationService.notifyUser(saved, MessageKind.account, null, null, "Welcome to " + branding.getName(),
+      notificationService.notifyUser(saved, MessageKind.account, null, null, "Welcome to " + brand.name(),
           "Your account is ready. You can book a pickup, and see at any time where your clothes are.");
       return sessionService.start(saved, place);
     });
@@ -243,7 +242,7 @@ public class AuthService {
 
   /** Short enough for one SMS. With Bangla letters that is 70 signs. */
   private void sendSms(String phone, String code, String language) {
-    smsService.send(phone, branding.getName() + ": " + ("en".equals(language)
+    smsService.send(phone, brand.name(language) + ": " + ("en".equals(language)
         ? "your code is " + code + ". Never tell it to anybody."
         : "আপনার কোড " + code + "। কাউকে বলবেন না।"));
   }

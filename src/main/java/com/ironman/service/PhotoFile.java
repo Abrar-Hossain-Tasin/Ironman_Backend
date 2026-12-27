@@ -6,6 +6,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.util.Arrays;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -25,11 +26,40 @@ final class PhotoFile {
   /** The picture, and how many points it is wide and high. */
   record Cleaned(byte[] jpeg, int width, int height) {}
 
+  /** @param clear one can see through at least a part of it */
+  record Logo(byte[] png, int width, int height, boolean clear) {}
+
   static byte[] cleaned(byte[] file) {
     return cleanedWithSize(file).jpeg();
   }
 
   static Cleaned cleanedWithSize(byte[] file) {
+    BufferedImage read = read(file);
+    try {
+      return new Cleaned(jpeg(read), read.getWidth(), read.getHeight());
+    } catch (IOException ex) {
+      throw noPicture();
+    }
+  }
+
+  /** Stays a PNG, so that one can still see through its background. */
+  static Logo logo(byte[] file) {
+    BufferedImage read = read(file);
+    var picture = new BufferedImage(read.getWidth(), read.getHeight(), BufferedImage.TYPE_INT_ARGB);
+    var canvas = picture.createGraphics();
+    canvas.drawImage(read, 0, 0, null);
+    canvas.dispose();
+    var result = new ByteArrayOutputStream();
+    try {
+      ImageIO.write(picture, "png", result);
+    } catch (IOException ex) {
+      throw noPicture();
+    }
+    boolean clear = Arrays.stream(picture.getRGB(0, 0, picture.getWidth(), picture.getHeight(), null, 0, picture.getWidth())).anyMatch(point -> point >>> 24 < 128);
+    return new Logo(result.toByteArray(), picture.getWidth(), picture.getHeight(), clear);
+  }
+
+  private static BufferedImage read(byte[] file) {
     try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(file))) {
       var readers = ImageIO.getImageReaders(input);
       if (!readers.hasNext()) {
@@ -42,7 +72,7 @@ final class PhotoFile {
         if (!type.equals("jpeg") && !type.equals("png") || Math.max(reader.getWidth(0), reader.getHeight(0)) > LONGEST_SIDE) {
           throw noPicture();
         }
-        return new Cleaned(jpeg(reader.read(0)), reader.getWidth(0), reader.getHeight(0));
+        return reader.read(0);
       } finally {
         reader.dispose();
       }

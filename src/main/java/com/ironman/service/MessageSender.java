@@ -1,6 +1,5 @@
 package com.ironman.service;
 
-import com.ironman.config.BrandingProperties;
 import com.ironman.model.MessageWay;
 import com.ironman.model.OutboxMessage;
 import com.ironman.model.UserRole;
@@ -40,7 +39,7 @@ public class MessageSender {
   private final EmailService emailService;
   private final PushService pushService;
   private final NotificationService notificationService;
-  private final BrandingProperties branding;
+  private final Brand brand;
   private final ReentrantLock sending = new ReentrantLock();
   private volatile boolean more;
 
@@ -93,7 +92,7 @@ public class MessageSender {
     boolean own = order != null && order.getCustomer().getId().equals(message.getUser().getId());
     boolean customer = message.getUser().getRole() == UserRole.customer;
     // Customers see their order without signing in
-    String link = own ? branding.getWebsite() + "/track?order=" + order.getOrderNumber() : customer ? null : notificationService.linkTo(message.getNotificationId());
+    String link = own ? brand.website() + "/track?order=" + order.getOrderNumber() : customer ? null : notificationService.linkTo(message.getNotificationId());
     return new Letter(message.getId(), message.getUser().getId(), message.getWay(), message.getSendTo(),
         new PushService.Message(message.getTitle(), message.getBody(), message.getNotificationId(), message.getKind(), order == null ? null : order.getId()),
         link, message.getUser().getLanguage(), message.getDedupeKey());

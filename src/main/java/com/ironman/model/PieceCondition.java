@@ -17,6 +17,7 @@ import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -35,10 +36,14 @@ public class PieceCondition {
   @JoinColumn(name = "piece_id")
   private Piece piece;
 
+  /** Codes of the list "mark", see {@link ListWord}. */
   @JdbcTypeCode(SqlTypes.ARRAY)
-  @Enumerated(EnumType.STRING)
   @Column(nullable = false, columnDefinition = "text[]")
-  private List<ConditionMark> marks = List.of();
+  private List<String> marks = List.of();
+
+  /** Their names, for a text. Of a new row whoever makes it sets them. */
+  @Formula("(select string_agg(w.name, ', ' order by w.display_order) from app.list_words w where w.list = 'mark' and w.code = any(marks))")
+  private String markNames;
 
   @Enumerated(EnumType.STRING)
   private Care care;

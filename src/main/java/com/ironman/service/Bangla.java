@@ -2,10 +2,15 @@ package com.ironman.service;
 
 import com.ironman.model.Area;
 import com.ironman.model.ClothingType;
+import com.ironman.model.ListWord;
 import com.ironman.model.ServiceCategory;
+import com.ironman.model.ShopIdentity;
+import com.ironman.model.ShopText;
 import com.ironman.repository.AreaRepository;
 import com.ironman.repository.ClothingTypeRepository;
+import com.ironman.repository.ListWordRepository;
 import com.ironman.repository.ServiceCategoryRepository;
+import com.ironman.repository.ShopTextRepository;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -13,6 +18,9 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.IntFunction;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -43,18 +51,29 @@ public class Bangla {
       Map.entry("May", "মে"), Map.entry("Jun", "জুন"), Map.entry("Jul", "জুলাই"), Map.entry("Aug", "আগস্ট"),
       Map.entry("Sep", "সেপ্টেম্বর"), Map.entry("Oct", "অক্টোবর"), Map.entry("Nov", "নভেম্বর"), Map.entry("Dec", "ডিসেম্বর"));
 
-  private record Sentence(Pattern english, List<Integer> places, String bangla, boolean stop, int letters) {}
+  /** So begins the key of a sentence that the office has written itself, see {@link ShopText}. */
+  static final String OWN_WORDS = "message.";
+
+  /** @param key the English sentence with its places */
+  private record Sentence(String key, Pattern english, List<Integer> places, String bangla, boolean stop, int letters) {}
 
   private final Map<String, String> exact = new HashMap<>();
   private final List<Sentence> withPlaces = new ArrayList<>();
   private final ClothingTypeRepository clothes;
   private final ServiceCategoryRepository services;
   private final AreaRepository areas;
+  private final ListWordRepository listWords;
+  private final ShopTextRepository texts;
+  private final Brand brand;
 
-  public Bangla(ObjectMapper json, ClothingTypeRepository clothes, ServiceCategoryRepository services, AreaRepository areas) throws IOException {
+  public Bangla(ObjectMapper json, ClothingTypeRepository clothes, ServiceCategoryRepository services, AreaRepository areas, ListWordRepository listWords,
+                ShopTextRepository texts, Brand brand) throws IOException {
     this.clothes = clothes;
     this.services = services;
     this.areas = areas;
+    this.listWords = listWords;
+    this.texts = texts;
+    this.brand = brand;
     try (var file = new ClassPathResource("texts/messages.bn.json").getInputStream()) {
       json.readValue(file, new TypeReference<Map<String, String>>() {}).forEach(this::add);
     }
@@ -76,24 +95,60 @@ public class Bangla {
       exact.put(english, bangla);
     } else {
       pattern.append(Pattern.quote(english.substring(done)));
-      withPlaces.add(new Sentence(Pattern.compile(pattern.toString()), places, bangla, english.endsWith("."), english.length() - 3 * places.size()));
+      withPlaces.add(new Sentence(english, Pattern.compile(pattern.toString()), places, bangla, english.endsWith("."), english.length() - 3 * places.size()));
     }
   }
 
   /** In the language of the person. */
   public String in(String language, String english) {
-    return "en".equals(language) ? english : say(english);
+    return "en".equals(language) ? english : say(english, Map.of());
+  }
+
+  /** The same for a customer: a sentence that the office has written itself comes in its words, in English too. */
+  public String forCustomer(String language, String english) {
+    boolean inEnglish = "en".equals(language);
+    var own = new HashMap<String, String>();
+    for (ShopText text : texts.findNewest(OWN_WORDS)) {
+      String words = inEnglish ? text.getEnglish() : text.getBangla();
+      if (words != null) {
+        own.put(text.getKey().substring(OWN_WORDS.length()), words);
+      }
+    }
+    if (!inEnglish) {
+      return say(english, own);
+    }
+    return own.isEmpty() || english == null ? english : bySentence(english, sentence -> inOwnEnglish(sentence, own));
+  }
+
+  /** The Bangla of a sentence with its places, as the system brings it. */
+  String standardOf(String english) {
+    return exact.containsKey(english) ? exact.get(english)
+        : withPlaces.stream().filter(sentence -> sentence.key().equals(english)).map(Sentence::bangla).findFirst().orElseThrow(() -> new IllegalArgumentException(english));
+  }
+
+  private String inOwnEnglish(String english, Map<String, String> own) {
+    if (exact.containsKey(english)) {
+      return own.getOrDefault(english, english);
+    }
+    var found = find(english);
+    if (found.isEmpty() || !own.containsKey(found.get().getKey().key())) {
+      return english;
+    }
+    Matcher values = found.get().getValue();
+    return filled(own.get(found.get().getKey().key()), found.get().getKey().places(), place -> values.group(place));
+  }
+
+  private static String bySentence(String text, UnaryOperator<String> how) {
+    return text.lines().map(line -> Arrays.stream(SENTENCES.split(line)).map(how).collect(Collectors.joining(" "))).collect(Collectors.joining("\n"));
   }
 
   /** Several lines and sentences. */
-  private String say(String english) {
+  private String say(String english, Map<String, String> own) {
     if (english == null || english.isBlank()) {
       return english;
     }
-    var names = new Names();
-    String bangla = english.lines()
-        .map(line -> Arrays.stream(SENTENCES.split(line)).map(sentence -> part(sentence, names)).collect(Collectors.joining(" ")))
-        .collect(Collectors.joining("\n"));
+    var names = new Names(own);
+    String bangla = bySentence(english, sentence -> part(sentence, names));
     if (ENGLISH.matcher(bangla).find()) {
       log.debug("Still English: {}", bangla); // switch it on in a test to find messages without Bangla
     }
@@ -101,17 +156,16 @@ public class Bangla {
   }
 
   private String part(String english, Names names) {
-    String known = exact.containsKey(english) ? exact.get(english) : names.get(english);
+    String known = exact.containsKey(english) ? names.own.getOrDefault(english, exact.get(english)) : names.get(english);
     if (known != null) {
       return known;
     }
     // "Pickup {0}." before "Pickup {0}, {1}", if there is a full stop
-    String found = inPlaces(english, names, true);
-    if (found == null) {
-      found = inPlaces(english, names, false);
-    }
-    if (found != null) {
-      return found;
+    var found = find(english);
+    if (found.isPresent()) {
+      Sentence sentence = found.get().getKey();
+      Matcher values = found.get().getValue();
+      return filled(names.own.getOrDefault(sentence.key(), sentence.bangla()), sentence.places(), place -> part(values.group(place), names));
     }
     // "Shirt, Wash and iron: what somebody has typed"
     int typed = english.indexOf(": ");
@@ -156,18 +210,26 @@ public class Bangla {
     return part + " " + hour + (minutes == null ? "টা" : ":" + minutes);
   }
 
-  private String inPlaces(String english, Names names, boolean sameEnd) {
-    for (Sentence candidate : withPlaces) {
-      Matcher found = candidate.english().matcher(english);
-      if (sameEnd == (candidate.stop() == english.endsWith(".")) && found.matches()) {
-        String bangla = candidate.bangla();
-        for (int i = 0; i < candidate.places().size(); i++) {
-          bangla = bangla.replace("{" + candidate.places().get(i) + "}", part(found.group(i + 1), names));
+  /** The sentence that fits. With a full stop one that has it too comes first. */
+  private Optional<Map.Entry<Sentence, Matcher>> find(String english) {
+    for (boolean sameEnd : new boolean[] {true, false}) {
+      for (Sentence candidate : withPlaces) {
+        Matcher found = candidate.english().matcher(english);
+        if (sameEnd == (candidate.stop() == english.endsWith(".")) && found.matches()) {
+          return Optional.of(Map.entry(candidate, found));
         }
-        return bangla;
       }
     }
-    return null;
+    return Optional.empty();
+  }
+
+  /** @param value of the first, second … place in the English sentence */
+  private static String filled(String words, List<Integer> places, IntFunction<String> value) {
+    var values = new HashMap<String, String>();
+    for (int i = 0; i < places.size(); i++) {
+      values.put(places.get(i).toString(), value.apply(i + 1));
+    }
+    return PLACE.matcher(words).replaceAll(place -> Matcher.quoteReplacement(values.getOrDefault(place.group(1), place.group())));
   }
 
   private String word(String piece, Names names) {
@@ -178,9 +240,15 @@ public class Bangla {
     return name == null ? piece : name;
   }
 
-  /** The clothes, the work and the areas have their Bangla name in the price list. Read only if a text needs them. */
+  /** The clothes, the work, the areas, the lists and the shop have their Bangla name in the office. Read only if a text needs them. */
   private class Names {
+    private final Map<String, String> own;
     private Map<String, String> all;
+
+    /** @param own sentences of the office */
+    Names(Map<String, String> own) {
+      this.own = own;
+    }
 
     String get(String english) {
       if (all == null) {
@@ -193,6 +261,16 @@ public class Bangla {
         }
         for (ClothingType type : clothes.findAll()) {
           all.put(type.getName(), type.getNameBn());
+        }
+        for (ListWord word : listWords.findAll()) {
+          all.putIfAbsent(word.getName(), word.getNameBn());
+        }
+        ShopIdentity shop = brand.identity();
+        if (shop.getNameBn() != null) {
+          all.put(brand.name(), shop.getNameBn());
+        }
+        if (shop.getTaglineBn() != null) {
+          all.put(brand.tagline(), shop.getTaglineBn());
         }
       }
       return all.get(english);

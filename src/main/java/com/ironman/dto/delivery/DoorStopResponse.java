@@ -23,6 +23,7 @@ import java.util.UUID;
  * @param due      what he has to take for the parcel
  * @param payLater the owner lets the customer pay later
  * @param sameDay  the clothes shall come back on the day of the pickup
+ * @param waitMinutes so long he waits if nobody opens
  */
 public record DoorStopResponse(
     StopResponse stop,
@@ -41,7 +42,8 @@ public record DoorStopResponse(
     BigDecimal paid,
     BigDecimal due,
     boolean payLater,
-    boolean sameDay
+    boolean sameDay,
+    int waitMinutes
 ) {
   /** @param counted empty before the pickup */
   public record Line(UUID itemId, String clothing, String service, int quantity, Integer counted, BigDecimal unitPrice, Finish finish,
@@ -81,7 +83,8 @@ public record DoorStopResponse(
         money.paid(),
         money.dueNow().max(BigDecimal.ZERO),
         order.isPayLater(),
-        order.sameDayIsOpen()
+        order.sameDayIsOpen(),
+        order.getSettings().getDoorWaitMinutes()
     );
   }
 }

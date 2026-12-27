@@ -20,11 +20,16 @@ public record ShopNumbersResponse(
     BkashKind bkashKind,
     String shopPhone,
     String shopEmail,
-    int claimHours
+    int claimHours,
+    int answerHours,
+    int searchHours,
+    int doorWaitMinutes,
+    int refundDays
 ) {
   public static ShopNumbersResponse from(ShopSettings numbers) {
     return new ShopNumbersResponse(numbers.deliveryChargeNow(), numbers.getFreeDeliveryFrom(), numbers.getExtraTripCharge(),
         numbers.isSameDayOn() ? SameDayPrice.from(numbers) : null, numbers.getLossFactor(),
-        numbers.getBkashNumber(), numbers.getBkashKind(), numbers.getShopPhone(), numbers.getShopEmail(), numbers.getClaimHours());
+        numbers.getBkashNumber(), numbers.getBkashKind(), numbers.getShopPhone(), numbers.getShopEmail(), numbers.getClaimHours(), numbers.getAnswerHours(),
+        numbers.getSearchHours(), numbers.getDoorWaitMinutes(), numbers.getRefundDays());
   }
 }

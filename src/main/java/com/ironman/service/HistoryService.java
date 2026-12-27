@@ -104,7 +104,7 @@ public class HistoryService {
       throw new BadRequestException("The last day comes before the first one.");
     }
     String text = words.isBlank() ? "" : "%" + words.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
-    var found = allChanges.search(ShopTime.startOf(from), ShopTime.startOf(to.plusDays(1)), Right.ACCOUNT_HISTORY.allows(principalService.currentUser().getRole()),
+    var found = allChanges.search(ShopTime.startOf(from), ShopTime.startOf(to.plusDays(1)), principalService.may(Right.ACCOUNT_HISTORY),
         subject.trim(), text, PageRequest.of(Math.max(0, page), PAGE));
     return new HistoryResponse(found.getContent().stream().map(HistoryResponse.Entry::from).toList(), found.getNumber(), PAGE, found.getTotalElements());
   }

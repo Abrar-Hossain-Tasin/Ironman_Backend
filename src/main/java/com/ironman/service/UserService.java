@@ -34,11 +34,16 @@ public class UserService {
   private final AuthService authService;
   private final AuthCodeService authCodeService;
   private final SessionService sessionService;
+  private final RightsService rightsService;
   private final SettingsService settingsService;
   private final TransactionTemplate transaction;
 
   public UserSummary me() {
-    return UserSummary.ofMyself(principalService.currentUser());
+    return shown(principalService.currentUser());
+  }
+
+  private UserSummary shown(User me) {
+    return UserSummary.ofMyself(rightsService.worker(me), principalService.rights());
   }
 
   /**
@@ -62,7 +67,7 @@ public class UserService {
         ? authCodeService.ifRight(phone, AuthCodePurpose.phone_verification,
             Objects.requireNonNullElse(request.phoneCode(), ""), () -> save(me.getId(), request, phone, email))
         : transaction.execute(status -> save(me.getId(), request, phone, email));
-    return UserSummary.ofMyself(changed);
+    return shown(changed);
   }
 
   private User save(UUID id, UpdateProfileRequest request, String phone, String email) {

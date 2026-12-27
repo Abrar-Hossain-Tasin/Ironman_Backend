@@ -62,6 +62,22 @@ public class ShopSettings {
   @Column(name = "claim_hours", nullable = false)
   private int claimHours;
 
+  /** So long after a report the customer has the written answer. */
+  @Column(name = "answer_hours", nullable = false)
+  private int answerHours = 48;
+
+  /** So long somebody looks for a missing piece. After that it counts as lost. */
+  @Column(name = "search_hours", nullable = false)
+  private int searchHours = 48;
+
+  /** So long a delivery man waits at a door where nobody opens. */
+  @Column(name = "door_wait_minutes", nullable = false)
+  private int doorWaitMinutes = 5;
+
+  /** So many working days until a customer has the money back. */
+  @Column(name = "refund_days", nullable = false)
+  private int refundDays = 5;
+
   @Column(name = "default_piece_limit", nullable = false)
   private int defaultPieceLimit;
 
@@ -127,6 +143,10 @@ public class ShopSettings {
     next.changeAmount = changeAmount;
     next.lossFactor = lossFactor;
     next.claimHours = claimHours;
+    next.answerHours = answerHours;
+    next.searchHours = searchHours;
+    next.doorWaitMinutes = doorWaitMinutes;
+    next.refundDays = refundDays;
     next.defaultPieceLimit = defaultPieceLimit;
     next.sameDayOn = sameDayOn;
     next.sameDayType = sameDayType;

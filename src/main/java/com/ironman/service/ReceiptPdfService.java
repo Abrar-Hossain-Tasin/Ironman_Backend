@@ -1,6 +1,5 @@
 package com.ironman.service;
 
-import com.ironman.config.BrandingProperties;
 import com.ironman.config.ShopTime;
 import com.ironman.dto.order.OrderItemResponse;
 import com.ironman.dto.payment.PaymentState;
@@ -46,7 +45,7 @@ public class ReceiptPdfService {
   private BaseFont plain;
   private BaseFont bold;
 
-  private final BrandingProperties branding;
+  private final Brand brand;
   private final Bangla bangla;
 
   /** Names can be in Bangla on an English receipt too, so there is one font for both. Java puts the Bangla letters together. */
@@ -75,7 +74,7 @@ public class ReceiptPdfService {
   }
 
   public byte[] render(Receipt receipt) {
-    Color accent = parseColor(branding.getThemeColor(), new Color(0xF5, 0xA6, 0x23));
+    Color accent = parseColor(brand.color(), new Color(0xF5, 0xA6, 0x23));
     UnaryOperator<String> say = english -> bangla.in(receipt.language(), english);
     Document document = new Document(PageSize.A4, 36, 36, 110, 70);
     ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -163,7 +162,7 @@ public class ReceiptPdfService {
   private void addThankYouBlock(Document document, Receipt receipt, UnaryOperator<String> say) {
     Font thanksFont = plain(11, Color.DARK_GRAY);
     Font fine = plain(8, Color.GRAY);
-    Paragraph thanks = new Paragraph(say.apply("Thank you for choosing " + branding.getName() + "."), thanksFont);
+    Paragraph thanks = new Paragraph(say.apply("Thank you for choosing " + brand.name() + "."), thanksFont);
     thanks.setSpacingBefore(16f);
     thanks.setAlignment(Element.ALIGN_CENTER);
     document.add(thanks);
@@ -206,20 +205,20 @@ public class ReceiptPdfService {
 
       Font brandFont = bold(18, Color.WHITE);
       Font taglineFont = plain(9, Color.WHITE);
-      Phrase brand = new Phrase(safe(branding.getName()), brandFont);
+      Phrase shopName = new Phrase(safe(brand.name(receipt.language())), brandFont);
       com.lowagie.text.pdf.ColumnText.showTextAligned(
-          cb, Element.ALIGN_LEFT, brand,
+          cb, Element.ALIGN_LEFT, shopName,
           document.leftMargin() + 60, page.getTop() - 35, 0);
-      if (branding.getTagline() != null && !branding.getTagline().isBlank()) {
+      if (brand.tagline() != null && !brand.tagline().isBlank()) {
         com.lowagie.text.pdf.ColumnText.showTextAligned(
-            cb, Element.ALIGN_LEFT, new Phrase(say.apply(branding.getTagline()), taglineFont),
+            cb, Element.ALIGN_LEFT, new Phrase(say.apply(brand.tagline()), taglineFont),
             document.leftMargin() + 60, page.getTop() - 50, 0);
       }
 
       drawLogo(cb, page, document);
 
       Font footerFont = plain(8, Color.WHITE);
-      String footer = Stream.of(branding.getCompanyAddress(), receipt.shopPhone(), receipt.shopEmail(), branding.getWebsite())
+      String footer = Stream.of(brand.address(), receipt.shopPhone(), receipt.shopEmail(), brand.website())
           .filter(line -> line != null && !line.isBlank()).collect(Collectors.joining(" • "));
       com.lowagie.text.pdf.ColumnText.showTextAligned(
           cb, Element.ALIGN_CENTER, new Phrase(footer, footerFont),
@@ -231,18 +230,19 @@ public class ReceiptPdfService {
     }
 
     private void drawLogo(PdfContentByte cb, Rectangle page, Document document) {
-      String url = branding.getLogoUrl();
-      if (url == null || url.isBlank()) {
+      String url = brand.logoUrl();
+      var uploaded = brand.logo();
+      if (uploaded.isEmpty() && (url == null || url.isBlank())) {
         return;
       }
       try {
-        Image logo = Image.getInstance(new java.net.URL(url));
+        Image logo = uploaded.isPresent() ? Image.getInstance(uploaded.get()) : Image.getInstance(new java.net.URL(url));
         logo.scaleToFit(48, 48);
         logo.setAbsolutePosition(
             document.leftMargin(), page.getTop() - 60);
         cb.addImage(logo);
       } catch (Exception ex) {
-        log.warn("Failed to embed receipt logo from {}: {}", url, ex.getMessage());
+        log.warn("The logo is missing on a receipt: {}", ex.getMessage());
       }
     }
 

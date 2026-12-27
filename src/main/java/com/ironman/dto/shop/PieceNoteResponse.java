@@ -1,7 +1,6 @@
 package com.ironman.dto.shop;
 
 import com.ironman.model.Care;
-import com.ironman.model.ConditionMark;
 import com.ironman.model.Piece;
 import com.ironman.model.PieceMark;
 import java.time.Instant;
@@ -19,7 +18,7 @@ import java.util.UUID;
  * @param later    it follows after the parcel, free of charge
  * @param question the newest one. The customer answers it while it has no answer
  */
-public record PieceNoteResponse(UUID id, Integer tag, String clothing, String service, List<ConditionMark> marks, List<String> notes, List<String> foundInWork, List<Told> told,
+public record PieceNoteResponse(UUID id, Integer tag, String clothing, String service, List<String> marks, List<String> notes, List<String> foundInWork, List<Told> told,
                                 boolean toTell, Care care, List<PhotoResponse> photos, QuestionResponse question, String refused, boolean later) {
   /**
    * @param customerTold false: there was nothing to tell. Only the office sees that
@@ -33,7 +32,7 @@ public record PieceNoteResponse(UUID id, Integer tag, String clothing, String se
         before.stream().flatMap(condition -> condition.getMarks().stream()).distinct().toList(),
         before.stream().map(condition -> condition.getNote()).filter(Objects::nonNull).toList(),
         !forOffice ? List.of() : piece.getConditions().stream().filter(condition -> condition.isFoundInWork() && condition.saysWhat())
-            .map(condition -> String.join(", ", condition.getMarks().stream().map(mark -> mark.name().replace('_', ' ')).toList())
+            .map(condition -> (condition.getMarkNames() == null ? "" : condition.getMarkNames())
                 + (condition.getNote() == null ? "" : " “" + condition.getNote() + "”") + ", " + condition.getRecordedBy().getFullName()).toList(),
         piece.getFindingDecisions().stream().filter(one -> forOffice || one.isCustomerTold())
             .map(one -> new Told(one.isCustomerTold(), one.getWords(), one.getDecidedAt(), forOffice ? one.getDecidedBy().getFullName() : null)).toList(),

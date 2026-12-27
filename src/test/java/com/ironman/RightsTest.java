@@ -30,7 +30,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 /**
- * Section 1 of REQUIREMENTS.md once more, written down on its own. A new address without a line here
+ * Section 1 of REQUIREMENTS.md once more, written down on its own: what the roles may do as long as the owner has ticked
+ * nothing else, see RolesTest for the rest. A new address without a line here
  * fails, and so does every change of who may use an address, until somebody says here that it is meant.
  */
 class RightsTest extends ApiTest {
@@ -63,6 +64,9 @@ class RightsTest extends ApiTest {
         GET /services/numbers
         GET /services/slots
         GET /services/landing
+        GET /services/shop
+        GET /services/shop/logos/{id}
+        GET /services/policies/{name}
         GET /services/landing/pictures/{id}
         GET /tracking/{orderNumber}
         POST /payment-webhooks/{provider}/settlements
@@ -220,6 +224,7 @@ class RightsTest extends ApiTest {
         GET /admin/orders/{id}/messages
         GET /admin/reports/summary
         POST /admin/notifications/broadcast
+        GET /admin/notifications/roles
         GET /admin/landing
         PUT /admin/landing/hero
         POST /admin/landing/slides
@@ -240,6 +245,7 @@ class RightsTest extends ApiTest {
         POST /admin/areas
         PUT /admin/areas/{id}
         PUT /admin/windows/{id}
+        POST /admin/windows
         GET /admin/stops
         GET /admin/phones
         PUT /admin/phones/taps/{id}/settle
@@ -260,6 +266,7 @@ class RightsTest extends ApiTest {
         POST /admin/pieces/{id}/told
         POST /admin/orders/{id}/stop
         GET /admin/staff
+        GET /admin/roles
         GET /admin/staff/{id}/reviews
         GET /admin/staff/{id}/rating
         POST /auth/admin/create-staff
@@ -275,6 +282,9 @@ class RightsTest extends ApiTest {
         GET /admin/pricing/clothes
         POST /admin/pricing/clothes
         PUT /admin/pricing/clothes/{id}
+        GET /admin/pricing/services
+        POST /admin/pricing/services
+        PUT /admin/pricing/services/{id}
         POST /admin/pricing
         GET /admin/pricing/history
         PUT /admin/pricing/{id}/end
@@ -294,6 +304,7 @@ class RightsTest extends ApiTest {
         GET /admin/money
         GET /admin/expenses
         POST /admin/expenses
+        GET /admin/expenses/kinds
         GET /admin/expenses/people
         PUT /admin/expenses/{id}/strike-out
         GET /admin/wages
@@ -306,6 +317,8 @@ class RightsTest extends ApiTest {
         """);
     TABLE.put(Set.of(owner), """
         GET /auth/admin/staff/{id}/history
+        POST /admin/roles
+        PUT /admin/roles/{id}
         PUT /admin/orders/{id}/pay-later
         PUT /admin/issues/{id}/decision
         PUT /admin/issues/{id}/withdraw
@@ -318,6 +331,16 @@ class RightsTest extends ApiTest {
         POST /admin/coupons
         PUT /admin/coupons/{id}
         DELETE /admin/coupons/{id}
+        GET /admin/shop
+        PUT /admin/shop
+        POST /admin/shop/logo
+        GET /admin/shop/texts
+        PUT /admin/shop/texts
+        GET /admin/shop/messages
+        PUT /admin/shop/messages
+        GET /admin/shop/lists
+        POST /admin/shop/lists/{list}
+        PUT /admin/shop/lists/{list}/{code}
         """);
   }
 
@@ -370,7 +393,7 @@ class RightsTest extends ApiTest {
 
   private static Set<UserRole> allowed(Right right) {
     var roles = EnumSet.noneOf(UserRole.class);
-    Stream.of(UserRole.values()).filter(right::allows).forEach(roles::add);
+    Stream.of(UserRole.values()).filter(right::isStandardFor).forEach(roles::add);
     return roles;
   }
 

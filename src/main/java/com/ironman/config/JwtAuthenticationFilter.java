@@ -1,5 +1,7 @@
 package com.ironman.config;
 
+import com.ironman.service.PrincipalService;
+import com.ironman.service.RightsService;
 import com.ironman.service.SessionService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -14,11 +16,12 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** Finds out who sends a request. The sign-in, the account and the role are read anew every time. */
+/** Finds out who sends a request. The sign-in, the account and what the person may do are read anew every time. */
 @Component
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
   private final SessionService sessionService;
+  private final RightsService rightsService;
 
   @Override
   protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -27,7 +30,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     if (token != null && !"OPTIONS".equalsIgnoreCase(request.getMethod())) {
       sessionService.signedIn(token).ifPresent(session -> {
         var signedIn = new UsernamePasswordAuthenticationToken(session.getUser(), null, List.of());
-        signedIn.setDetails(session.getId());
+        signedIn.setDetails(new PrincipalService.SignedIn(session.getId(), rightsService.of(session.getUser())));
         SecurityContextHolder.getContext().setAuthentication(signedIn);
       });
     }

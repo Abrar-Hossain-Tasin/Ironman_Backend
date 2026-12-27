@@ -1,6 +1,5 @@
 package com.ironman.dto.money;
 
-import com.ironman.model.ExpenseKind;
 import com.ironman.model.MoneyPlace;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
@@ -16,6 +15,6 @@ import java.util.UUID;
  * @param takenById   one of the staff, or
  * @param takenByName somebody else
  */
-public record ExpenseRequest(@NotNull ExpenseKind kind, @NotBlank @Size(max = 300) String description,
+public record ExpenseRequest(@NotBlank String kind, @NotBlank @Size(max = 300) String description,
                              @NotNull @DecimalMin("0.01") @Digits(integer = 8, fraction = 2) BigDecimal amount, @NotNull MoneyPlace paidFrom,
                              UUID takenById, @Size(max = 120) String takenByName) {}

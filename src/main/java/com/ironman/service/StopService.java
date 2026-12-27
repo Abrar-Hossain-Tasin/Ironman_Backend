@@ -2,6 +2,7 @@ package com.ironman.service;
 
 import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
+import com.ironman.config.Right;
 import com.ironman.config.ShopTime;
 import com.ironman.dto.order.GiveStopsRequest;
 import com.ironman.dto.order.PlanResponse;
@@ -13,7 +14,6 @@ import com.ironman.model.Stop;
 import com.ironman.model.StopKind;
 import com.ironman.model.StopState;
 import com.ironman.model.User;
-import com.ironman.model.UserRole;
 import com.ironman.repository.ChangeLogRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.StopRepository;
@@ -48,6 +48,7 @@ public class StopService {
   private final LaundryOrderRepository orderRepository;
   private final StopRepository stopRepository;
   private final UserRepository userRepository;
+  private final RightsService rightsService;
   private final OrderSteps orderSteps;
   private final HistoryService historyService;
   private final ChangeLogRepository changes;
@@ -59,7 +60,7 @@ public class StopService {
   @Transactional(readOnly = true)
   public PlanResponse plan(LocalDate day) {
     LocalDate shown = day == null ? ShopTime.today() : day;
-    List<User> men = userRepository.findByRoleInOrderByFullName(List.of(UserRole.delivery_man)).stream().filter(User::isActive).toList();
+    List<User> men = rightsService.whoDo(Right.DELIVER);
     var heard = phoneService.lastHeardFrom(men.stream().map(User::getId).toList());
     return new PlanResponse(shown,
         stopRepository.findOfDay(shown).stream().map(PlanResponse.Row::from).toList(),
@@ -73,7 +74,7 @@ public class StopService {
   public void give(GiveStopsRequest request) {
     User who = principalService.currentUser();
     User man = userRepository.findById(request.deliveryManId())
-        .filter(user -> user.getRole() == UserRole.delivery_man && user.isActive())
+        .filter(user -> rightsService.does(user, Right.DELIVER))
         .orElseThrow(() -> new BadRequestException("Please choose a delivery man whose account is switched on."));
     // The orders are locked first, always in the same order
     List<LaundryOrder> orders = stopRepository.findOrdersOf(request.stopIds()).stream()
@@ -199,7 +200,7 @@ public class StopService {
   /** A visit is offered first to the delivery man who always comes to this area. */
   void offerToUsualMan(Stop visit) {
     User usual = visit.getArea().getUsualDeliveryMan();
-    boolean comes = usual != null && usual.isActive() && usual.getRole() == UserRole.delivery_man;
+    boolean comes = usual != null && rightsService.does(usual, Right.DELIVER);
     visit.setDeliveryMan(comes ? usual : null);
     visit.setState(comes ? StopState.planned : StopState.open);
   }

@@ -291,7 +291,7 @@ public class PieceService {
     User me = principalService.currentUser();
     return orderRepository.findWithSinglePieces(PieceMark.ASIDE).stream().sorted(Comparator.comparing(LaundryOrder::dueAt).thenComparing(LaundryOrder::getOrderNumber))
         .flatMap(order -> order.getPieces().stream().filter(piece -> piece.isInTheShop() && (piece.isAside() || piece.isLate()))
-            .filter(piece -> isFor(me, piece))
+            .filter(piece -> principalService.may(Right.PACK) || isFor(me, piece))
             .map(piece -> SinglePieceResponse.from(order, piece))).toList();
   }
 
@@ -329,12 +329,14 @@ public class PieceService {
   }
 
   /** Ironers have to do only with their own pieces, and washers with what is washed again. */
-  private static boolean isFor(User me, Piece piece) {
-    return switch (me.getRole()) {
-      case ironer -> piece.getMark() == PieceMark.again_ironing && piece.ironedBy() != null && piece.ironedBy().getId().equals(me.getId());
-      case washer -> piece.getMark() == PieceMark.again_cleaning && piece.getItem().getPart().getKind() == PartKind.laundry;
-      default -> true;
-    };
+  private boolean isFor(User me, Piece piece) {
+    boolean toIron = piece.getMark() == PieceMark.again_ironing && piece.ironedBy() != null && piece.ironedBy().getId().equals(me.getId());
+    boolean toWash = piece.getMark() == PieceMark.again_cleaning && piece.getItem().getPart().getKind() == PartKind.laundry;
+    return hasToDoWithAll() || principalService.may(Right.IRON) && toIron || principalService.may(Right.WASH) && toWash;
+  }
+
+  private boolean hasToDoWithAll() {
+    return principalService.may(Right.LEAD_SHOP) || principalService.may(Right.CONDITION) || !principalService.may(Right.IRON) && !principalService.may(Right.WASH);
   }
 
   private void tellIroner(Piece piece, String why) {
@@ -350,7 +352,7 @@ public class PieceService {
     LaundryOrder order = orderAccess.loadForUpdate(id);
     order.mustNotBeStopped();
     User me = principalService.currentUser();
-    if (!order.canComeInTwo(Right.SEE_ALL_ORDERS.allows(me.getRole()))) {
+    if (!order.canComeInTwo(principalService.may(Right.SEE_ALL_ORDERS))) {
       throw new BadRequestException("This is not possible now. Either nothing is finished yet, or nothing holds the order up.");
     }
     List<Piece> rest = order.piecesThatHoldUp();

@@ -51,7 +51,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class DoorService {
   /** So long he waits, and he calls twice. */
-  private static final Duration WAIT = Duration.ofMinutes(5);
   /** Two taps in one second are one call. */
   private static final Duration BETWEEN_CALLS = Duration.ofMinutes(1);
 
@@ -183,8 +182,9 @@ public class DoorService {
     if (request.secondCallAt().isBefore(request.firstCallAt().plus(BETWEEN_CALLS))) {
       throw new BadRequestException("Please wait one minute between the two calls.");
     }
-    if (when.isBefore(stop.getArrivedAt().plus(WAIT))) {
-      throw new BadRequestException("Please wait five minutes. Maybe somebody still comes to the door.");
+    int minutes = stop.getOrder().getSettings().getDoorWaitMinutes();
+    if (when.isBefore(stop.getArrivedAt().plus(Duration.ofMinutes(minutes)))) {
+      throw new BadRequestException("Please wait " + minutes + (minutes == 1 ? " minute" : " minutes") + " at the door. Maybe somebody still comes.");
     }
     stop.setState(StopState.nobody_home);
     stop.setFirstCallAt(earlier(request.tap().corrected(request.firstCallAt()), when));

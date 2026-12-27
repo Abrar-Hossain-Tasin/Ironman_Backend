@@ -14,7 +14,11 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
-/** The accounts admin changes the prices, the change and the same day. All others are for the owner, see SettingsService. */
+/**
+ * The accounts admin changes the prices, the change and the same day. All others are for the owner, see SettingsService.
+ *
+ * @param claimHours like the next four empty: as before
+ */
 public record NumbersRequest(
     @NotNull Boolean deliveryChargeOn,
     @NotNull @DecimalMin("0") @DecimalMax("10000") @WholeTaka @Digits(integer = 5, fraction = 2) BigDecimal deliveryCharge,
@@ -27,6 +31,11 @@ public record NumbersRequest(
     @NotNull @DecimalMin("0") @DecimalMax("100000") @Digits(integer = 6, fraction = 2) BigDecimal creditLimit,
     @Min(1) @Max(1000) int creditDays,
     @Min(1) @Max(100) int lossFactor,
+    @Min(1) @Max(720) Integer claimHours,
+    @Min(1) @Max(720) Integer answerHours,
+    @Min(1) @Max(720) Integer searchHours,
+    @Min(1) @Max(60) Integer doorWaitMinutes,
+    @Min(1) @Max(60) Integer refundDays,
     @Size(max = 20) String bkashNumber,
     BkashKind bkashKind,
     @Size(max = 20) String shopPhone,

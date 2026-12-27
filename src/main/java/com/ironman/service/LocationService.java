@@ -58,6 +58,7 @@ public class LocationService {
   private static final Duration JUST_LEFT = Duration.ofMinutes(2);
 
   private final PrincipalService principalService;
+  private final RightsService rightsService;
   private final SessionService sessionService;
   private final JwtService jwtService;
   private final NotificationService notificationService;
@@ -87,7 +88,7 @@ public class LocationService {
     show(transaction.execute(status -> {
       var key = jwtService.placeKey(text).orElseThrow(LocationService::over);
       User man = sessionService.stillSignedIn(key.sessionId()).map(UserSession::getUser)
-          .filter(user -> Right.DELIVER.allows(user.getRole())).orElseThrow(LocationService::over);
+          .filter(user -> rightsService.of(user).contains(Right.DELIVER)).orElseThrow(LocationService::over);
       Stop stop = stopRepository.findById(key.stopId())
           .filter(found -> ON_THE_WAY.contains(found.getState()) && found.getDeliveryMan().getId().equals(man.getId()))
           .orElseThrow(LocationService::over);

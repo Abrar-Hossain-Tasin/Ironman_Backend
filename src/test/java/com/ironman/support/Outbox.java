@@ -1,8 +1,8 @@
 package com.ironman.support;
 
-import com.ironman.config.BrandingProperties;
 import com.ironman.model.MessageKind;
 import com.ironman.service.Bangla;
+import com.ironman.service.Brand;
 import com.ironman.service.EmailService;
 import com.ironman.service.EmailTemplateService;
 import com.ironman.service.PushService;
@@ -109,8 +109,8 @@ public class Outbox {
 
   @Bean
   @Primary
-  EmailService emailsAreKept(EmailTemplateService templates, Bangla bangla, BrandingProperties branding, RestTemplate restTemplate) {
-    return new EmailService(templates, bangla, branding, restTemplate) {
+  EmailService emailsAreKept(EmailTemplateService templates, Bangla bangla, Brand brand, RestTemplate restTemplate) {
+    return new EmailService(templates, bangla, brand, restTemplate) {
       @Override
       public boolean works() {
         return true;

@@ -45,6 +45,12 @@ public class AdminSettingsController {
   }
 
   @Needs(Right.AREAS)
+  @PostMapping("/windows")
+  public AreasResponse addWindow(@Valid @RequestBody WindowRequest request) {
+    return settingsService.addWindow(request);
+  }
+
+  @Needs(Right.AREAS)
   @PutMapping("/windows/{id}")
   public AreasResponse changeWindow(@PathVariable int id, @Valid @RequestBody WindowRequest request) {
     return settingsService.saveWindow(id, request);

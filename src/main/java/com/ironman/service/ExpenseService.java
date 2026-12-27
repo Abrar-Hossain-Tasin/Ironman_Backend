@@ -2,14 +2,18 @@ package com.ironman.service;
 
 import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
+import com.ironman.config.Right;
 import com.ironman.config.ShopTime;
+import com.ironman.dto.identity.ListsResponse;
 import com.ironman.dto.money.ExpenseRequest;
 import com.ironman.dto.money.ExpenseResponse;
 import com.ironman.dto.money.StaffName;
 import com.ironman.dto.money.WageRequest;
 import com.ironman.dto.money.WageResponse;
+import com.ironman.dto.user.RoleName;
 import com.ironman.model.Expense;
 import com.ironman.model.ExpenseKind;
+import com.ironman.model.ListWord;
 import com.ironman.model.MessageKind;
 import com.ironman.model.MoneyPlace;
 import com.ironman.model.PayCut;
@@ -40,12 +44,14 @@ public class ExpenseService {
   private static final Set<MoneyPlace> PAID_FROM = EnumSet.of(MoneyPlace.shop_cash, MoneyPlace.bkash, MoneyPlace.owner);
 
   private final PrincipalService principalService;
+  private final RightsService rightsService;
   private final ExpenseRepository expenseRepository;
   private final UserRepository userRepository;
   private final PieceCheckRepository checkRepository;
   private final PayCutRepository payCutRepository;
   private final CashService cashService;
   private final NotificationService notificationService;
+  private final ListService listService;
 
   @Transactional(readOnly = true)
   public List<ExpenseResponse> between(LocalDate from, LocalDate until) {
@@ -55,13 +61,20 @@ public class ExpenseService {
 
   @Transactional(readOnly = true)
   public List<StaffName> people() {
-    return userRepository.findByRoleInOrderByFullName(UserRole.STAFF).stream().filter(User::isActive).map(user -> new StaffName(user.getId(), user.getFullName())).toList();
+    return userRepository.findStaff().stream().filter(User::isActive).map(user -> new StaffName(user.getId(), user.getFullName())).toList();
+  }
+
+  /** What somebody can choose. Wages and missing cash have a way of their own. */
+  @Transactional(readOnly = true)
+  public List<ListsResponse.Word> kinds() {
+    return listService.of(ListWord.EXPENSE).stream().filter(word -> word.isActive() && !Set.of(ExpenseKind.WAGE, ExpenseKind.SHORTAGE).contains(word.getCode()))
+        .map(word -> new ListsResponse.Word(word.getCode(), word.getName(), word.getNameBn(), word.isFixed(), true, word.getDisplayOrder())).toList();
   }
 
   @Transactional
   public ExpenseResponse add(ExpenseRequest request) {
-    if (request.kind() == ExpenseKind.wage || request.kind() == ExpenseKind.shortage) {
-      throw new BadRequestException(request.kind() == ExpenseKind.wage ? "Wages have a page of their own, because they belong to days." : "Only the owner takes missing cash off a name.");
+    if (ExpenseKind.WAGE.equals(request.kind()) || ExpenseKind.SHORTAGE.equals(request.kind())) {
+      throw new BadRequestException(ExpenseKind.WAGE.equals(request.kind()) ? "Wages have a page of their own, because they belong to days." : "Only the owner takes missing cash off a name.");
     }
     var expense = new Expense();
     if (request.takenById() != null) {
@@ -73,7 +86,7 @@ public class ExpenseService {
     } else {
       throw new BadRequestException("Who took the money? Please write a name.");
     }
-    expense.setKind(request.kind());
+    expense.setKind(listService.chosen(ListWord.EXPENSE, Set.of(request.kind())).get(0).getCode());
     expense.setDescription(request.description().trim());
     return pay(expense, request.amount(), request.paidFrom());
   }
@@ -86,7 +99,7 @@ public class ExpenseService {
     if (expense.getStruckAt() != null) {
       throw new BadRequestException("This entry is struck out already.");
     }
-    if (expense.getKind() == ExpenseKind.shortage) {
+    if (ExpenseKind.SHORTAGE.equals(expense.getKind())) {
       throw new BadRequestException("The owner has decided this. It cannot be struck out.");
     }
     expense.strikeOut(principalService.currentUser(), reason.trim());
@@ -101,22 +114,26 @@ public class ExpenseService {
   public List<WageResponse> wages(LocalDate from, LocalDate until) {
     checkDays(from, until);
     var counts = checkRepository.count(from, until, null).stream().collect(Collectors.groupingBy(PieceCheckRepository.IronedOnADay::getIroner));
-    var paid = expenseRepository.findByKindAndStruckAtIsNullAndPeriodFromLessThanEqualAndPeriodToGreaterThanEqualOrderByPaidAtDesc(ExpenseKind.wage, until, from).stream()
+    var paid = expenseRepository.findByKindAndStruckAtIsNullAndPeriodFromLessThanEqualAndPeriodToGreaterThanEqualOrderByPaidAtDesc(ExpenseKind.WAGE, until, from).stream()
         .collect(Collectors.groupingBy(wage -> wage.getTakenBy().getId()));
     var cuts = payCutRepository.findCutsBetween(ShopTime.startOf(from), ShopTime.startOf(until.plusDays(1))).stream()
         .collect(Collectors.groupingBy(cut -> cut.getWorker().getId(), Collectors.reducing(BigDecimal.ZERO, PayCut::getCutAmount, BigDecimal::add)));
-    return userRepository.findByRoleInOrderByFullName(UserRole.STAFF).stream()
-        .filter(user -> counts.containsKey(user.getId()) || cuts.containsKey(user.getId()) || paid.containsKey(user.getId()) || user.isActive() && user.getRole() != UserRole.owner)
-        .map(user -> wageOf(user, from, until, counts, paid, cuts.getOrDefault(user.getId(), BigDecimal.ZERO))).toList();
+    return rightsService.staff().stream()
+        .filter(worker -> {
+          User user = worker.user();
+          return counts.containsKey(user.getId()) || cuts.containsKey(user.getId()) || paid.containsKey(user.getId()) || user.isActive() && user.getRole() != UserRole.owner;
+        })
+        .map(worker -> wageOf(worker, from, until, counts, paid, cuts.getOrDefault(worker.user().getId(), BigDecimal.ZERO))).toList();
   }
 
-  private static WageResponse wageOf(User user, LocalDate from, LocalDate until, Map<UUID, List<PieceCheckRepository.IronedOnADay>> counts, Map<UUID, List<Expense>> paid,
+  private static WageResponse wageOf(RightsService.Worker worker, LocalDate from, LocalDate until, Map<UUID, List<PieceCheckRepository.IronedOnADay>> counts, Map<UUID, List<Expense>> paid,
                                      BigDecimal cut) {
+    User user = worker.user();
     var days = counts.getOrDefault(user.getId(), List.of());
     var wages = paid.getOrDefault(user.getId(), List.of());
-    boolean byPiece = user.getRole() == UserRole.ironer || !days.isEmpty();
+    boolean byPiece = worker.does(Right.IRON) || !days.isEmpty();
     BigDecimal earned = days.stream().map(PieceCheckRepository.IronedOnADay::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-    return new WageResponse(user.getId(), user.getFullName(), user.getRole(), byPiece ? days.stream().mapToLong(PieceCheckRepository.IronedOnADay::getCounted).sum() : null,
+    return new WageResponse(user.getId(), user.getFullName(), RoleName.of(worker), byPiece ? days.stream().mapToLong(PieceCheckRepository.IronedOnADay::getCounted).sum() : null,
         byPiece ? earned : null, days.stream().mapToLong(PieceCheckRepository.IronedOnADay::getWithoutRate).sum(), cut,
         byPiece ? earned.subtract(cut).subtract(sum(wages.stream().filter(wage -> isInside(wage.getPeriodFrom(), wage.getPeriodTo(), from, until)).toList())) : null, wages.stream().map(WageResponse.Paid::from).toList());
   }
@@ -149,7 +166,7 @@ public class ExpenseService {
       throw new BadRequestException("Only " + MoneyService.text(now.left().max(BigDecimal.ZERO)) + " are counted for these days and not paid yet.");
     }
     var wage = new Expense();
-    wage.setKind(ExpenseKind.wage);
+    wage.setKind(ExpenseKind.WAGE);
     wage.setDescription(request.note() == null || request.note().isBlank() ? ShopTime.text(from) + " to " + ShopTime.text(until) : request.note().trim());
     wage.setTakenBy(person);
     wage.setTakenByName(person.getFullName());
@@ -166,7 +183,7 @@ public class ExpenseService {
   /** The last pays of the person who asks. */
   @Transactional(readOnly = true)
   public List<WageResponse.Paid> myWages() {
-    return expenseRepository.findTop12ByTakenByIdAndKindAndStruckAtIsNullOrderByPaidAtDesc(principalService.currentUser().getId(), ExpenseKind.wage).stream()
+    return expenseRepository.findTop12ByTakenByIdAndKindAndStruckAtIsNullOrderByPaidAtDesc(principalService.currentUser().getId(), ExpenseKind.WAGE).stream()
         .map(WageResponse.Paid::from).toList();
   }
 
@@ -174,7 +191,7 @@ public class ExpenseService {
   @Transactional
   public List<WageResponse.Paid> answerWage(UUID id, boolean received, String note) {
     User me = principalService.currentUser();
-    Expense wage = expenseRepository.findForUpdate(id).filter(one -> one.getKind() == ExpenseKind.wage && one.getStruckAt() == null && one.getTakenBy().getId().equals(me.getId()))
+    Expense wage = expenseRepository.findForUpdate(id).filter(one -> ExpenseKind.WAGE.equals(one.getKind()) && one.getStruckAt() == null && one.getTakenBy().getId().equals(me.getId()))
         .orElseThrow(() -> new NotFoundException("Pay not found"));
     if (wage.getReceivedAt() != null) {
       throw new BadRequestException("You have said already that you got it. Please talk to the owner.");
@@ -203,6 +220,10 @@ public class ExpenseService {
     expense.setAmount(amount);
     expense.setPaidFrom(from);
     expense.setPaidBy(principalService.currentUser());
+    listService.of(ListWord.EXPENSE).stream().filter(word -> word.getCode().equals(expense.getKind())).findFirst().ifPresent(word -> {
+      expense.setKindName(word.getName());
+      expense.setKindNameBn(word.getNameBn());
+    });
     return ExpenseResponse.from(expenseRepository.saveAndFlush(expense));
   }
 

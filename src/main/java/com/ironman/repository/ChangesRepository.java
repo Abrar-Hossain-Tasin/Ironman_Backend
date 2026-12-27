@@ -40,7 +40,7 @@ public interface ChangesRepository extends Repository<ChangeLogEntry, Long> {
       """;
   String FROM = "from all_changes a left join users u on u.id = a.changed_by left join orders o on o.id = a.order_id ";
   String WHERE = """
-      where a.changed_at >= :from and a.changed_at < :until and (:accounts or a.subject <> 'account') and (:subject = '' or a.subject = :subject)
+      where a.changed_at >= :from and a.changed_at < :until and (:accounts or a.subject not in ('account', 'role')) and (:subject = '' or a.subject = :subject)
         and (:text = '' or concat_ws(' ', u.full_name, a.subject, a.about, a.what, o.order_number, a.old_value, a.new_value, a.reason,
           (select string_agg(n.name_bn, ' ') from (select name, name_bn from clothing_types union all select name, name_bn from service_categories
             union all select name, name_bn from areas) n where n.name = any(string_to_array(a.about, ', ')))) ilike :text)

@@ -45,7 +45,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class IssueService {
   private static final EnumSet<IssueStatus> OPEN = EnumSet.of(IssueStatus.open, IssueStatus.in_review);
-  private static final Duration ANSWER_WITHIN = Duration.ofHours(48);
   private static final int DAYS_SHOWN = 60;
   private static final int MOST_PHOTOS = 6;
 
@@ -65,7 +64,7 @@ public class IssueService {
 
   // ── The customer ─────────────────────────────────────────────────────────────
 
-  /** Within 48 hours after the delivery. After that the customer calls, and the office writes it down. */
+  /** Within the hours of the settings after the delivery. After that the customer calls, and the office writes it down. */
   @Transactional
   public IssueResponse create(UUID orderId, CreateIssueRequest request) {
     LaundryOrder order = orderAccess.loadForUpdate(orderId);
@@ -92,13 +91,13 @@ public class IssueService {
     if (request.itemId() != null) {
       about(issue, pieceOf(order, request.itemId()));
     }
-    issue.setAnswerDueAt(issue.getCreatedAt().plus(ANSWER_WITHIN));
+    issue.setAnswerDueAt(issue.getCreatedAt().plus(answerWithin(order)));
     issueRepository.saveAndFlush(issue);
     notificationService.notifyAdmins(MessageKind.complaint, order, issue.getId(), "Report: " + order.getOrderNumber(),
         nameOf(issue) + ": " + issue.getDescription() + ". The answer has to be written until " + ShopTime.textWithTime(issue.getAnswerDueAt()) + ".");
     if (me.getRole() != UserRole.customer) {
       notificationService.notifyUser(order.getCustomer(), MessageKind.complaint, order, issue.getId(), "Your report: " + order.getOrderNumber(),
-          "We have written it down: " + issue.getDescription() + ". You get our answer in writing within 48 hours.");
+          "We have written it down: " + issue.getDescription() + ". You get our answer in writing within " + hours(order.getSettings().getAnswerHours()) + ".");
     }
     return shown(issue);
   }
@@ -112,6 +111,14 @@ public class IssueService {
     }
     return pieces.stream().filter(piece -> issueRepository.findFirstByPieceIdOrderByCreatedAtDesc(piece.getId()).filter(before -> before.getWithdrawnAt() == null).isEmpty())
         .findFirst().orElseThrow(() -> new BadRequestException("There is a report about this already. Our answer stands below it."));
+  }
+
+  private static Duration answerWithin(LaundryOrder order) {
+    return Duration.ofHours(order.getSettings().getAnswerHours());
+  }
+
+  private static String hours(int hours) {
+    return hours + (hours == 1 ? " hour" : " hours");
   }
 
   private static void about(OrderIssue issue, Piece piece) {
@@ -264,7 +271,7 @@ public class IssueService {
 
   // ── Pieces that nobody finds ─────────────────────────────────────────────────
 
-  /** After 48 hours of looking it counts as lost. The shop pays, and does not wait for a report. */
+  /** After the hours of the settings it counts as lost. The shop pays, and does not wait for a report. */
   @Transactional(propagation = Propagation.MANDATORY)
   void countsAsLost(Piece piece) {
     LaundryOrder order = piece.getOrder();
@@ -277,13 +284,13 @@ public class IssueService {
         order.setExtraTripCharge(order.getExtraTripCharge().subtract(stop.getCharge()));
       });
     }
-    pieceBill.free(piece, PieceMark.lost, "Nobody found it for 48 hours");
+    pieceBill.free(piece, PieceMark.lost, "Nobody found it for " + hours(order.getSettings().getSearchHours()));
     var issue = new OrderIssue();
     issue.setOrder(order);
     issue.setType(IssueType.missing);
-    issue.setDescription("Nobody found it for 48 hours. It counts as lost");
+    issue.setDescription("Nobody found it for " + hours(order.getSettings().getSearchHours()) + ". It counts as lost");
     about(issue, piece);
-    issue.setAnswerDueAt(issue.getCreatedAt().plus(ANSWER_WITHIN));
+    issue.setAnswerDueAt(issue.getCreatedAt().plus(answerWithin(order)));
     issueRepository.saveAndFlush(issue);
     OrderPart part = piece.getItem().getPart();
     if (nothingIsLeft) {
@@ -298,7 +305,7 @@ public class IssueService {
     }
     notificationService.notifyUser(order.getCustomer(), MessageKind.answer, order, piece.getId(), "We are sorry: " + order.getOrderNumber(),
         "We could not find " + name + ". The work on it costs nothing, and we pay for the piece, up to " + MoneyService.text(issue.getLimitAmount())
-            + ". Please write on the page of the order what it cost and how old it is. You get our answer within 48 hours.");
+            + ". Please write on the page of the order what it cost and how old it is. You get our answer within " + hours(order.getSettings().getAnswerHours()) + ".");
     notificationService.notifyAdmins(MessageKind.complaint, order, issue.getId(), "Lost: " + order.getOrderNumber(),
         name + (piece.getLastPerson() == null ? "" : ", last with " + piece.getLastPerson().getFullName()) + ". Please propose what we pay, at most "
             + MoneyService.text(issue.getLimitAmount()) + ".");
@@ -332,7 +339,7 @@ public class IssueService {
   }
 
   IssueResponse shown(OrderIssue issue) {
-    boolean forOffice = Right.SEE_ALL_ORDERS.allows(principalService.currentUser().getRole());
+    boolean forOffice = principalService.may(Right.SEE_ALL_ORDERS);
     return IssueResponse.from(issue, photoRepository.findByIssueIdOrderByTakenAt(issue.getId()), issue.isToPay() ? issueRepository.sumPaid(issue.getId()) : null, forOffice);
   }
 

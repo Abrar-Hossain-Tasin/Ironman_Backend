@@ -3,7 +3,6 @@ package com.ironman.repository;
 import com.ironman.model.User;
 import com.ironman.model.UserRole;
 import com.ironman.service.PhoneNumbers;
-import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -19,7 +18,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
   Optional<User> findByPhone(String phone);
   Optional<User> findByEmail(String email);
   List<User> findByRole(UserRole role);
-  List<User> findByRoleInOrderByFullName(Collection<UserRole> roles);
+  /** Everybody who works here, with their other roles, by name. */
+  @Query("select distinct u from User u left join fetch u.moreRoles where u.role <> com.ironman.model.UserRole.customer order by u.fullName")
+  List<User> findStaff();
   boolean existsByRole(UserRole role);
 
   /** Removes everything personal. The database knows all places, see V12. */

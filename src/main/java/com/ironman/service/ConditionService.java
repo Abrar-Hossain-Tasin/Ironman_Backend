@@ -10,6 +10,7 @@ import com.ironman.dto.shop.FindingRequest;
 import com.ironman.dto.shop.ShopOrderResponse;
 import com.ironman.model.FindingDecision;
 import com.ironman.model.LaundryOrder;
+import com.ironman.model.ListWord;
 import com.ironman.model.MessageKind;
 import com.ironman.model.PartStep;
 import com.ironman.model.Photo;
@@ -31,6 +32,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -46,6 +48,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class ConditionService {
   /** A photo can wait on a phone. An older one is a mistake of its clock. */
   private static final Duration OLDEST_PHOTO = Duration.ofHours(24);
+  /** Who only irons looks after the own pieces. With one of these it can be any piece. */
+  private static final Set<Right> OTHER_WORK_WITH_PIECES = Set.of(Right.LEAD_SHOP, Right.CONDITION, Right.PACK, Right.WASH);
 
   private final PrincipalService principalService;
   private final LaundryOrderRepository orderRepository;
@@ -59,6 +63,7 @@ public class ConditionService {
   private final CouponService couponService;
   private final MoneyService moneyService;
   private final HistoryService historyService;
+  private final ListService listService;
   private final NotificationService notificationService;
   private final TransactionTemplate transaction;
 
@@ -71,7 +76,9 @@ public class ConditionService {
     User me = mayLookAt(piece);
     var condition = new PieceCondition();
     condition.setPiece(piece);
-    condition.setMarks(request.marks() == null ? List.of() : request.marks().stream().sorted().toList());
+    var marks = listService.chosen(ListWord.MARK, request.marks() == null ? Set.of() : request.marks());
+    condition.setMarks(marks.stream().map(ListWord::getCode).toList());
+    condition.setMarkNames(marks.isEmpty() ? null : String.join(", ", marks.stream().map(ListWord::getName).toList()));
     condition.setCare(request.care());
     condition.setNote(request.note() == null || request.note().isBlank() ? null : request.note().trim());
     condition.setFoundInWork(!isBeforeWork(piece));
@@ -81,12 +88,12 @@ public class ConditionService {
     }
     piece.getConditions().add(conditionRepository.save(condition));
     if (condition.isFoundInWork() && condition.saysWhat()) {
-      String what = String.join(", ", condition.getMarks().stream().map(mark -> mark.name().replace('_', ' ')).toList());
+      String what = condition.getMarkNames() == null ? "" : condition.getMarkNames();
       String text = PieceService.nameWithTag(piece) + ": " + what + (condition.getNote() == null ? "" : (what.isEmpty() ? "" : ". ") + "“" + condition.getNote() + "”")
           + ". Seen by " + me.getFullName() + " during the work.";
       LaundryOrder order = piece.getOrder();
       notificationService.notifyAdmins(MessageKind.stain, order, null, "Found on a piece: " + order.getOrderNumber(), text);
-      if (me.getRole() != UserRole.shift_lead) {
+      if (me.getRole() == UserRole.owner || !principalService.may(Right.LEAD_SHOP)) {
         notificationService.notifyShop(MessageKind.stain, order, null, "Found on a piece: " + order.getOrderNumber(), text);
       }
     }
@@ -122,11 +129,10 @@ public class ConditionService {
   @Transactional(readOnly = true)
   public byte[] photo(UUID id) {
     Photo photo = photoRepository.findById(id).orElseThrow(() -> new NotFoundException("Photo not found"));
-    UserRole role = principalService.currentUser().getRole();
     boolean fromTheShop = photo.getPurpose() != PhotoPurpose.claim;
-    if (!(Right.SHOP_WORK.allows(role) && fromTheShop)) {
+    if (!(principalService.may(Right.SHOP_WORK) && fromTheShop)) {
       orderAccess.load(photo.getOrder().getId());
-      if (photo.getPurpose() == PhotoPurpose.found && !Right.SEE_ALL_ORDERS.allows(role) && !photo.getPiece().isForTheCustomer(photo)) {
+      if (photo.getPurpose() == PhotoPurpose.found && !principalService.may(Right.SEE_ALL_ORDERS) && !photo.getPiece().isForTheCustomer(photo)) {
         throw new NotFoundException("Photo not found");
       }
     }
@@ -286,10 +292,11 @@ public class ConditionService {
   /** Before the work only the people who know about stains. Afterwards everybody who has it in the hands. */
   private User mayLookAt(Piece piece) {
     User me = principalService.currentUser();
-    if (me.getRole() == UserRole.ironer && (piece.ironedBy() == null || !piece.ironedBy().getId().equals(me.getId()))) {
+    boolean onlyIrons = principalService.may(Right.IRON) && OTHER_WORK_WITH_PIECES.stream().noneMatch(principalService::may);
+    if (onlyIrons && (piece.ironedBy() == null || !piece.ironedBy().getId().equals(me.getId()))) {
       throw PieceService.pieceNotFound();
     }
-    if (isBeforeWork(piece) && !Right.CONDITION.allows(me.getRole())) {
+    if (isBeforeWork(piece) && !principalService.may(Right.CONDITION)) {
       throw new BadRequestException("Before the work the stain expert or the shift lead writes this down.");
     }
     return me;

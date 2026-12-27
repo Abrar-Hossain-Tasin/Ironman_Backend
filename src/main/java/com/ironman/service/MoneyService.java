@@ -47,9 +47,9 @@ public class MoneyService {
   }
 
   public List<OrderResponse> shown(List<LaundryOrder> orders) {
-    var role = principalService.currentUser().getRole();
+    var rights = principalService.rights();
     Map<UUID, Money> money = of(orders);
-    return orders.stream().map(order -> OrderResponse.from(order, role, money.get(order.getId()), order.getStopCountedAt() == null ? null : stopCost.of(order))).toList();
+    return orders.stream().map(order -> OrderResponse.from(order, rights, money.get(order.getId()), order.getStopCountedAt() == null ? null : stopCost.of(order))).toList();
   }
 
   /** "BDT 1,350" and "BDT 296.50", as the pages write it. */

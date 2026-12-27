@@ -1,7 +1,6 @@
 package com.ironman.repository;
 
 import com.ironman.model.Expense;
-import com.ironman.model.ExpenseKind;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -24,8 +23,8 @@ public interface ExpenseRepository extends JpaRepository<Expense, UUID> {
 
   /** Every wage whose days touch these days. */
   @EntityGraph(attributePaths = {"takenBy", "paidBy"})
-  List<Expense> findByKindAndStruckAtIsNullAndPeriodFromLessThanEqualAndPeriodToGreaterThanEqualOrderByPaidAtDesc(ExpenseKind kind, LocalDate until, LocalDate from);
+  List<Expense> findByKindAndStruckAtIsNullAndPeriodFromLessThanEqualAndPeriodToGreaterThanEqualOrderByPaidAtDesc(String kind, LocalDate until, LocalDate from);
 
   @EntityGraph(attributePaths = {"takenBy", "paidBy"})
-  List<Expense> findTop12ByTakenByIdAndKindAndStruckAtIsNullOrderByPaidAtDesc(UUID person, ExpenseKind kind);
+  List<Expense> findTop12ByTakenByIdAndKindAndStruckAtIsNullOrderByPaidAtDesc(UUID person, String kind);
 }

@@ -59,7 +59,7 @@ public class OrderService {
     User user = principalService.currentUser();
     Specification<LaundryOrder> wanted = (root, query, cb) -> {
       var rules = new ArrayList<Predicate>();
-      if (!Right.SEE_ALL_ORDERS.allows(user.getRole())) {
+      if (!principalService.may(Right.SEE_ALL_ORDERS)) {
         rules.add(cb.equal(root.get("customer").get("id"), user.getId()));
       }
       if (words != null && !words.isBlank()) {
@@ -108,7 +108,7 @@ public class OrderService {
   @Transactional(readOnly = true)
   public List<TrackingResponse> tracking(UUID id) {
     LaundryOrder order = orderAccess.load(id);
-    boolean withNames = Right.SEE_ALL_ORDERS.allows(principalService.currentUser().getRole());
+    boolean withNames = principalService.may(Right.SEE_ALL_ORDERS);
     return trackingRepository.findByOrderIdOrderByTimestampAscSavedAtAsc(order.getId()).stream()
         .map(line -> TrackingResponse.from(line, withNames))
         .toList();

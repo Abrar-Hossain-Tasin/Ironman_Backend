@@ -1,7 +1,7 @@
 package com.ironman.service;
 
-import com.ironman.config.JwtService;
 import com.ironman.config.BadRequestException;
+import com.ironman.config.JwtService;
 import com.ironman.config.UnauthorizedException;
 import com.ironman.dto.auth.AuthResponse;
 import com.ironman.dto.auth.SignInPlace;
@@ -44,13 +44,15 @@ public class SessionService {
 
   private final UserSessionRepository sessions;
   private final JwtService jwtService;
+  private final RightsService rightsService;
   private final Duration lifetime;
   private final SecureRandom random = new SecureRandom();
 
-  public SessionService(UserSessionRepository sessions, JwtService jwtService,
+  public SessionService(UserSessionRepository sessions, JwtService jwtService, RightsService rightsService,
                         @Value("${app.jwt.refresh-token-days}") long refreshTokenDays) {
     this.sessions = sessions;
     this.jwtService = jwtService;
+    this.rightsService = rightsService;
     this.lifetime = Duration.ofDays(refreshTokenDays);
   }
 
@@ -169,7 +171,7 @@ public class SessionService {
 
   private AuthResponse tokens(UserSession session, String token) {
     return new AuthResponse(jwtService.generateAccessToken(session.getId()), token, "Cookie",
-        UserSummary.ofMyself(session.getUser()), null);
+        UserSummary.ofMyself(rightsService.worker(session.getUser()), rightsService.of(session.getUser())), null);
   }
 
   private static UnauthorizedException signInAgain() {

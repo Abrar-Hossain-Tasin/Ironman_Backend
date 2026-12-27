@@ -13,12 +13,16 @@ import static com.ironman.model.UserRole.washer;
 
 import com.ironman.model.UserRole;
 import java.util.Arrays;
-import java.util.List;
+import java.util.EnumSet;
 import java.util.Set;
 
 /**
- * Who may do what: the table of section 1 of REQUIREMENTS.md. Every address names one of these with
- * {@link Needs}. The website gets the names of a person's rights and shows only what they may open.
+ * What somebody may do. Every address names one of these with {@link Needs}. The website gets the names
+ * of a person's rights and shows only what they may open.
+ *
+ * <p>The roles beside each right are the standard: the table of section 1 of REQUIREMENTS.md. The owner can
+ * tick something else for a role, see {@link WorkList}. So never ask here what a person may do, but
+ * {@link com.ironman.service.PrincipalService#may} or {@link com.ironman.service.RightsService}.
  *
  * <p>This is the first check. Whether a record is the person's own is the second one, where it is
  * loaded, for example in {@link com.ironman.service.OrderAccess}.
@@ -94,19 +98,26 @@ public enum Right {
   PROBLEMS(operations_admin, owner),
   /** Say what the shop pays for a piece, and if something is cut from a pay. */
   DECIDE(owner),
-  /** Never for an admin: that needs {@link #ADMIN_ACCOUNTS} as well. */
+  /** Only roles of the shop and the delivery: everything else needs {@link #ADMIN_ACCOUNTS} as well. */
   STAFF_ACCOUNTS(operations_admin, owner),
+  /** Say what a role may do, and make somebody an admin. Always the owner: it cannot be ticked. */
   ADMIN_ACCOUNTS(owner),
   /** Who changed an account, when and why, and where the person was signed in. */
   ACCOUNT_HISTORY(owner),
   /** Search everything that anybody changed. Accounts and roles only with {@link #ACCOUNT_HISTORY}. */
   HISTORY(accounts_admin, owner),
-  /** Prices, cloth types and the delivery charge. Phone numbers and limits for money only the owner, see SettingsService. */
+  /** Prices, cloth types and the delivery charge. Phone numbers and limits for money need {@link #SHOP_NUMBERS}. */
   PRICES(accounts_admin, owner),
+  /** Whether the delivery is free, the phone and bKash numbers, and the limits for money, see SettingsService. */
+  SHOP_NUMBERS(owner),
+  /** The name and the look of the shop, the texts of the website, the policies, the messages to customers and the lists. */
+  SHOP_FACE(owner),
   CHECK_PAYMENTS(accounts_admin, owner),
   REFUNDS(accounts_admin, owner),
-  /** Something off the next order. The operations admin only up to the limit. */
+  /** Something off the next order, up to the limit for an order. */
   CREDITS(operations_admin, accounts_admin, owner),
+  /** Credits above the limit, and taking back what somebody else has given. */
+  ALL_CREDITS(accounts_admin, owner),
   /** Count envelopes, give change, close a day. */
   CASH(accounts_admin, owner),
   /** Take missing cash off the name of a delivery man. */
@@ -130,11 +141,14 @@ public enum Right {
     this.roles = Set.of(roles);
   }
 
-  public boolean allows(UserRole role) {
+  /** Whether a role has it, as long as the owner has not ticked something else. */
+  public boolean isStandardFor(UserRole role) {
     return this == OPEN || roles.contains(role);
   }
 
-  public static List<Right> of(UserRole role) {
-    return Arrays.stream(values()).filter(right -> right.allows(role)).toList();
+  public static Set<Right> standardOf(UserRole role) {
+    var rights = EnumSet.noneOf(Right.class);
+    Arrays.stream(values()).filter(right -> right != OPEN && right.isStandardFor(role)).forEach(rights::add);
+    return rights;
   }
 }

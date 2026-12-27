@@ -194,6 +194,10 @@ public class BookingService {
     return moneyService.shown(order);
   }
 
+  private static String days(int days) {
+    return days + (days == 1 ? " working day" : " working days");
+  }
+
   private static String visitsOf(LaundryOrder order) {
     String pickup = order.getPickedUpAt() == null ? "Pickup: " + StopService.visitText(order.visit(StopKind.pickup)) + ".\n" : "";
     return pickup + "Return: " + StopService.timeOf(order.visit(StopKind.delivery)) + ".";
@@ -320,8 +324,8 @@ public class BookingService {
     notificationService.notifyUser(order.getCustomer(), own ? MessageKind.own_change : MessageKind.cancelled, order, null,
         "Order " + order.getOrderNumber() + " is cancelled",
         paid.signum() == 0 && unchecked.signum() == 0 ? "Nothing has to be paid."
-            : ((paid.signum() > 0 ? "Your " + MoneyService.text(paid) + " come back within 5 working days. " : "")
-                + (unchecked.signum() > 0 ? "We are still checking your bKash payment of " + MoneyService.text(unchecked) + ". If we find it, you get it back within 5 working days." : "")).trim());
+            : ((paid.signum() > 0 ? "Your " + MoneyService.text(paid) + " come back within " + days(order.getSettings().getRefundDays()) + ". " : "")
+                + (unchecked.signum() > 0 ? "We are still checking your bKash payment of " + MoneyService.text(unchecked) + ". If we find it, you get it back within " + days(order.getSettings().getRefundDays()) + "." : "")).trim());
     return moneyService.shown(order);
   }
 

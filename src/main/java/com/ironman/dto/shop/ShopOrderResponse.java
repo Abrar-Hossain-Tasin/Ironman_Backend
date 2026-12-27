@@ -2,7 +2,6 @@ package com.ironman.dto.shop;
 
 import com.ironman.model.Care;
 import com.ironman.model.CheckResult;
-import com.ironman.model.ConditionMark;
 import com.ironman.model.Finish;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderItem;
@@ -110,7 +109,7 @@ public record ShopOrderResponse(
    * @param ironerId   and ironer: who ironed it, or shall do it. Empty for a piece that is not ironed
    */
   public record Piece(UUID id, Integer tag, PieceMark mark, boolean extra, boolean tooMuch, boolean arrived, boolean packed, boolean later, Care care,
-                      List<ConditionMark> marks, List<String> notes, boolean needsPhoto, List<PhotoResponse> photos, QuestionResponse question,
+                      List<String> marks, List<String> notes, boolean needsPhoto, List<PhotoResponse> photos, QuestionResponse question,
                       SentBack sentBack, UUID ironerId, String ironer, DoneWhenStopped done) {
     public static Piece from(com.ironman.model.Piece piece) {
       var ironer = piece.ironedBy();

@@ -9,7 +9,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/** Two hours in which the delivery men visit customers, the same every day. */
+/** A time in which the delivery men visit customers, the same every day. Its hours never change, because visits are booked for them: other hours are a new row. */
 @Getter
 @Setter
 @NoArgsConstructor

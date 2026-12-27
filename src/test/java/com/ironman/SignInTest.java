@@ -174,7 +174,7 @@ class SignInTest extends ApiTest {
     var person = staff(UserRole.ironer);
     person.api().get("/delivery/stops").refused(403);
     shop().operations().api().put("/auth/admin/staff/" + person.id(), "fullName", person.name(), "phone", person.phone(),
-        "role", "delivery_man", "active", true, "reason", "Changes to delivery").ok();
+        "roles", List.of("delivery_man"), "active", true, "reason", "Changes to delivery").ok();
     person.api().get("/delivery/stops").ok();
   }
 

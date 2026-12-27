@@ -13,13 +13,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** A piece that nobody has found for 48 hours counts as lost. */
+/** A piece that nobody has found for the hours of the settings counts as lost. */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class LostPieces {
-  private static final Duration LOOKING = Duration.ofHours(48);
-
   private final PieceRepository pieceRepository;
   private final LaundryOrderRepository orderRepository;
   private final IssueService issueService;
@@ -27,7 +25,7 @@ public class LostPieces {
 
   @Scheduled(cron = "0 15 * * * *", zone = "${app.timezone}")
   public void run() {
-    for (UUID id : pieceRepository.findMissingSince(Instant.now().minus(LOOKING))) {
+    for (UUID id : pieceRepository.findLost(Instant.now())) {
       try {
         isLost(id);
       } catch (RuntimeException ex) {
@@ -40,6 +38,6 @@ public class LostPieces {
   public void isLost(UUID id) {
     transaction.executeWithoutResult(work -> orderRepository.findIdOfPiece(id).flatMap(orderRepository::findForUpdate)
         .flatMap(order -> order.getPieces().stream().filter(piece -> piece.getId().equals(id) && piece.getMark() == PieceMark.missing).findFirst())
-        .filter((Piece piece) -> !piece.getMissingSince().isAfter(Instant.now().minus(LOOKING))).ifPresent(issueService::countsAsLost));
+        .filter((Piece piece) -> !piece.getMissingSince().isAfter(Instant.now().minus(Duration.ofHours(piece.getOrder().getSettings().getSearchHours())))).ifPresent(issueService::countsAsLost));
   }
 }

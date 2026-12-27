@@ -43,10 +43,13 @@ public class OrderAccess {
     if (user.getRole() == UserRole.customer) {
       return order.getCustomer().getId().equals(user.getId());
     }
-    if (user.getRole() == UserRole.delivery_man) {
+    if (principalService.may(Right.SEE_ALL_ORDERS)) {
+      return true;
+    }
+    if (principalService.may(Right.DELIVER)) {
       // He sees phone number and address until the end of the day on which his visit was over
       return stopRepository.isWith(order.getId(), user.getId(), StopState.NOT_FINISHED, ShopTime.startOf(ShopTime.today()));
     }
-    return Right.SEE_ALL_ORDERS.allows(user.getRole());
+    return false;
   }
 }

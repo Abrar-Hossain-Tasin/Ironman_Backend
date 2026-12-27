@@ -1,7 +1,7 @@
 package com.ironman.dto.money;
 
+import com.ironman.dto.user.RoleName;
 import com.ironman.model.Expense;
-import com.ironman.model.UserRole;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -18,7 +18,7 @@ import java.util.UUID;
  * @param left        ironers only: what is not paid yet, without the cut
  * @param paid        what was paid for days that touch the chosen ones
  */
-public record WageResponse(UUID personId, String name, UserRole role, Long pieces, BigDecimal earned, long withoutRate, BigDecimal cut, BigDecimal left, List<Paid> paid) {
+public record WageResponse(UUID personId, String name, List<RoleName> roles, Long pieces, BigDecimal earned, long withoutRate, BigDecimal cut, BigDecimal left, List<Paid> paid) {
 
   /**
    * @param receivedAt  the person says: I got it

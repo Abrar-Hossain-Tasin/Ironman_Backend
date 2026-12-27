@@ -18,13 +18,13 @@ import com.ironman.model.SameDayResult;
 import com.ironman.model.StopKind;
 import com.ironman.model.StopState;
 import com.ironman.model.User;
-import com.ironman.model.UserRole;
+import com.ironman.service.PriceRule.Bill;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
-import com.ironman.service.PriceRule.Bill;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -137,10 +137,13 @@ public record OrderResponse(
     }
   }
 
-  /** @param costIfStopped only for an order that the customer cancels after the pickup */
-  public static OrderResponse from(LaundryOrder order, UserRole viewer, Money money, Bill costIfStopped) {
-    boolean withPlace = Right.SEE_ADDRESS.allows(viewer);
-    boolean forOffice = Right.SEE_ALL_ORDERS.allows(viewer);
+  /**
+   * @param viewer        what the reader may do
+   * @param costIfStopped only for an order that the customer cancels after the pickup
+   */
+  public static OrderResponse from(LaundryOrder order, Set<Right> viewer, Money money, Bill costIfStopped) {
+    boolean withPlace = viewer.contains(Right.SEE_ADDRESS);
+    boolean forOffice = viewer.contains(Right.SEE_ALL_ORDERS);
     return new OrderResponse(
         order.getId(),
         order.getOrderNumber(),
@@ -177,7 +180,7 @@ public record OrderResponse(
         order.getTotalAmount(),
         money,
         forOffice && order.isPayLater() ? order.getPayLaterReason() : null,
-        viewer == UserRole.customer ? null : PayLaterAsked.from(order),
+        viewer.contains(Right.BOOK) ? null : PayLaterAsked.from(order),
         StoppedResponse.from(order, costIfStopped),
         order.canBeReportedUntil(),
         order.parcelIsWith().map(User::getFullName).orElse(null),

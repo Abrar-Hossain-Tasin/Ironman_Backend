@@ -1,7 +1,7 @@
 package com.ironman.service;
 
-import com.ironman.config.BrandingProperties;
 import com.ironman.config.NotFoundException;
+import com.ironman.config.Right;
 import com.ironman.dto.common.NotificationResponse;
 import com.ironman.model.ContactWay;
 import com.ironman.model.LaundryOrder;
@@ -15,8 +15,10 @@ import com.ironman.model.UserRole;
 import com.ironman.repository.NotificationRepository;
 import com.ironman.repository.OutboxMessageRepository;
 import com.ironman.repository.UserRepository;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -28,11 +30,15 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class NotificationService {
 
+  /** The office and the shop hear of the same thing one after the other. */
+  private static final Duration SAME_MOMENT = Duration.ofSeconds(10);
+
   private final NotificationRepository notificationRepository;
   private final OutboxMessageRepository outbox;
   private final UserRepository userRepository;
   private final PrincipalService principalService;
-  private final BrandingProperties branding;
+  private final RightsService rightsService;
+  private final Brand brand;
   private final ApplicationEventPublisher events;
   private final PushService pushService;
   private final Bangla bangla;
@@ -46,14 +52,23 @@ public class NotificationService {
    */
   @Transactional
   public void notifyUser(User user, MessageKind kind, LaundryOrder order, UUID about, String englishTitle, String englishBody) {
+    notifyUser(user, null, kind, order, about, englishTitle, englishBody);
+  }
+
+  /** @param as "office" or "shop": who has work in both can hear two things about the same, one for each */
+  private void notifyUser(User user, String as, MessageKind kind, LaundryOrder order, UUID about, String englishTitle, String englishBody) {
     boolean written = kind == MessageKind.news; // somebody has written it as it shall be read
     var notification = new Notification();
     notification.setUser(user);
-    notification.setTitle(englishTitle);
-    notification.setBody(englishBody);
+    // Only the messages to customers have words of the office
+    boolean customer = !written && user.getRole() == UserRole.customer;
+    String title = customer ? bangla.forCustomer("en", englishTitle) : englishTitle;
+    String body = customer ? bangla.forCustomer("en", englishBody) : englishBody;
+    notification.setTitle(title);
+    notification.setBody(body);
     if (!written) {
-      notification.setTitleBn(bangla.in("bn", englishTitle));
-      notification.setBodyBn(bangla.in("bn", englishBody));
+      notification.setTitleBn(customer ? bangla.forCustomer("bn", englishTitle) : bangla.in("bn", englishTitle));
+      notification.setBodyBn(customer ? bangla.forCustomer("bn", englishBody) : bangla.in("bn", englishBody));
     }
     notification.setType(kind.getBell());
     notification.setKind(kind);
@@ -61,8 +76,8 @@ public class NotificationService {
     notificationRepository.save(notification);
 
     boolean english = written || "en".equals(user.getLanguage());
-    write(user, kind, order, notification.getId(), kind + ":" + (about == null ? UUID.randomUUID() : about) + ":" + user.getId(),
-        english ? englishTitle : notification.getTitleBn(), english ? englishBody : notification.getBodyBn(),
+    write(user, kind, order, notification.getId(), kind + ":" + (about == null ? UUID.randomUUID() : about) + (as == null ? "" : ":" + as) + ":" + user.getId(),
+        english ? title : notification.getTitleBn(), english ? body : notification.getBodyBn(),
         kind.getUsefulFor() == null ? null : Instant.now().plus(kind.getUsefulFor()));
   }
 
@@ -94,7 +109,7 @@ public class NotificationService {
     message.setTitle(onlyText ? null : title);
     String text = onlyText ? title + (title.endsWith("?") ? " " : "en".equals(user.getLanguage()) ? ". " : "। ") + body : body;
     // One long dash makes an English SMS twice as long, and it is paid by its length
-    message.setBody(way == MessageWay.sms ? branding.getName() + ": " + text.replace('–', '-') : text);
+    message.setBody(way == MessageWay.sms ? brand.name(user.getLanguage()) + ": " + text.replace('–', '-') : text);
     message.setDedupeKey(key + ":" + way);
     message.setDropAfter(dropAfter);
     outbox.save(message);
@@ -133,37 +148,57 @@ public class NotificationService {
 
   @Transactional
   public void notifyAdmins(MessageKind kind, LaundryOrder order, UUID about, String title, String body) {
-    notifyRoles(List.of(UserRole.operations_admin, UserRole.owner), kind, order, about, title, body);
+    notifyWhoDo("office", true, Set.of(kind == MessageKind.complaint ? Right.CLAIMS : Right.PLAN_WORK), kind, order, about, title, body);
   }
 
   /** The people who decide about single pieces in the shop. */
   @Transactional
   public void notifyShop(MessageKind kind, LaundryOrder order, UUID about, String title, String body) {
-    notifyRoles(List.of(UserRole.shift_lead, UserRole.stain_expert), kind, order, about, title, body);
+    notifyWhoDo("shop", false, Set.of(Right.LEAD_SHOP, Right.CONDITION), kind, order, about, title, body);
   }
 
   /** What the work of the day has to be planned for. */
   @Transactional
   public void notifyShiftLeads(MessageKind kind, LaundryOrder order, UUID about, String title, String body) {
-    notifyRoles(List.of(UserRole.shift_lead), kind, order, about, title, body);
+    notifyWhoDo("lead", false, Set.of(Right.LEAD_SHOP), kind, order, about, title, body);
   }
 
-  /** About money that the accounts admin has to do something with. */
+  /** About money that somebody in the office has to do something with. */
   @Transactional
   public void notifyAccounts(MessageKind kind, LaundryOrder order, UUID about, String title, String body) {
-    notifyRoles(List.of(UserRole.accounts_admin, UserRole.owner), kind, order, about, title, body);
+    Right right = switch (kind) {
+      case cash -> Right.CASH;
+      case give_back -> Right.REFUNDS;
+      case staff_pay -> Right.EXPENSES;
+      default -> Right.CHECK_PAYMENTS;
+    };
+    notifyWhoDo("accounts", true, Set.of(right), kind, order, about, title, body);
   }
 
-  /** Something that only the owner decides. */
+  /** Something that the owner decides, or somebody to whom the owner gave this. */
   @Transactional
   public void notifyOwner(MessageKind kind, LaundryOrder order, UUID about, String title, String body) {
-    notifyRoles(List.of(UserRole.owner), kind, order, about, title, body);
+    Set<Right> rights = switch (kind) {
+      case decide -> Set.of(Right.DECIDE);
+      case pay_later -> Set.of(Right.PAY_LATER);
+      default -> Set.of();
+    };
+    notifyWhoDo("owner", true, rights, kind, order, about, title, body);
   }
 
-  private void notifyRoles(List<UserRole> roles, MessageKind kind, LaundryOrder order, UUID about, String title, String body) {
-    userRepository.findByRoleInOrderByFullName(roles).stream()
-        .filter(User::isActive)
-        .forEach(admin -> notifyUser(admin, kind, order, about, title, body));
+  /**
+   * Everybody whose work it is. Who has several roles gets the same words only once. In a small shop nobody may have this work, for example no shift lead: then the owner gets it.
+   *
+   * @param as           the name of this group
+   * @param alsoTheOwner in any case
+   */
+  private void notifyWhoDo(String as, boolean alsoTheOwner, Set<Right> rights, MessageKind kind, LaundryOrder order, UUID about, String title, String body) {
+    var staff = rightsService.staff().stream().filter(worker -> worker.user().isActive()).toList();
+    var their = staff.stream().filter(worker -> rights.stream().anyMatch(worker::does)).map(RightsService.Worker::user).toList();
+    boolean owners = alsoTheOwner || their.isEmpty();
+    Set<UUID> knowIt = order == null ? Set.of() : notificationRepository.findWhoGot(order.getId(), title, body, Instant.now().minus(SAME_MOMENT));
+    staff.stream().map(RightsService.Worker::user).filter(user -> their.contains(user) || owners && user.getRole() == UserRole.owner)
+        .filter(user -> !knowIt.contains(user.getId())).forEach(user -> notifyUser(user, as, kind, order, about, title, body));
   }
 
   void passwordChanged(User user) {
@@ -171,15 +206,15 @@ public class NotificationService {
   }
 
   /**
-   * Send a one-off broadcast to every active user, optionally filtered to a
-   * single role. Used by the admin broadcasts UI for system announcements
+   * Send a one-off broadcast to every active user, or only to the people with one role: "customer", "ironer",
+   * or the id of a role that the owner made. Used by the admin broadcasts UI for system announcements
    * (e.g. service notices, promo launches). Returns the recipient count.
    */
   @Transactional
-  public int broadcast(String title, String body, UserRole role) {
-    var recipients = role == null
-            ? userRepository.findAll()
-            : userRepository.findByRole(role);
+  public int broadcast(String title, String body, String role) {
+    List<User> recipients = role == null ? userRepository.findAll()
+        : UserRole.customer.name().equals(role) ? userRepository.findByRole(UserRole.customer)
+        : rightsService.staff().stream().filter(worker -> worker.roles().stream().anyMatch(one -> one.key().equals(role))).map(RightsService.Worker::user).toList();
     int count = 0;
     for (User user : recipients) {
       if (!user.isActive()) continue;
@@ -195,7 +230,7 @@ public class NotificationService {
    * @return nothing, if the address of the website is not set
    */
   String linkTo(UUID notification) {
-    String website = branding.getWebsite();
+    String website = brand.website();
     return notification == null || website == null || website.isBlank() ? null : website + "/notifications?open=" + notification;
   }
 

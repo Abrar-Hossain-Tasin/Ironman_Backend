@@ -1,0 +1,167 @@
+[
+  {"name": "Welcome, after a new account", "kind": "account", "lines": [
+    {"title": "Welcome to {0}", "places": ["name of the shop"]},
+    {"text": "Your account is ready."},
+    {"text": "You can book a pickup, and see at any time where your clothes are."}]},
+  {"name": "Order booked", "kind": "booked", "lines": [
+    {"title": "Your order {0}", "places": ["order number"]},
+    {"text": "{0} piece, {1}.", "places": ["pieces", "amount"]},
+    {"text": "{0} pieces, {1}.", "places": ["pieces", "amount"]},
+    {"text": "Pickup: {0}.", "places": ["day, time and delivery man"]},
+    {"text": "Return: {0}.", "places": ["day and time"]}]},
+  {"name": "Pickup planned", "kind": "pickup_planned", "lines": [
+    {"title": "We collect your clothes: {0}", "places": ["order number"]}]},
+  {"name": "Delivery man on the way", "kind": "on_the_way", "lines": [
+    {"title": "{0} is on the way to you", "places": ["delivery man"]},
+    {"text": "To collect the clothes of {0}.", "places": ["order number"]},
+    {"text": "To bring back {0}.", "places": ["order number"]}]},
+  {"name": "Delivery man almost at the door", "kind": "near", "lines": [
+    {"title": "{0} is almost at your door", "places": ["delivery man"]},
+    {"text": "Less than 500 metres to go."}]},
+  {"name": "Not on the way yet", "kind": "on_the_way", "lines": [
+    {"title": "Not on the way yet: {0}", "places": ["order number"]},
+    {"text": "{0} tapped by mistake and is not on the way to you yet.", "places": ["delivery man"]},
+    {"text": "Your time stays as it was: {0}.", "places": ["day and time"]}]},
+  {"name": "Nobody was home", "kind": "nobody_home", "lines": [
+    {"title": "Nobody was home"},
+    {"text": "{0} was at your door for {1} and called twice.", "places": ["delivery man", "order number"]},
+    {"text": "Please choose a new time, it is free."},
+    {"text": "Please choose a new time."}]},
+  {"name": "Clothes collected", "kind": "count", "lines": [
+    {"title": "We have your clothes: {0}", "places": ["order number"]},
+    {"text": "Counted by {0}, agreed by {1}.", "places": ["delivery man", "name at the door"]}]},
+  {"name": "New time", "kind": "new_time", "lines": [
+    {"title": "New time for {0}", "places": ["order number"]},
+    {"text": "The extra price for the same day stays, because you wanted a later day."},
+    {"text": "Your clothes do not come back on the day of the pickup, so the extra price of {0} is off.", "places": ["amount"]}]},
+  {"name": "Another count in the shop", "kind": "pieces", "lines": [
+    {"title": "Another count in the shop: {0}", "places": ["order number"]},
+    {"text": "At the door we counted {0}, in the shop {1} pieces.", "places": ["pieces at the door", "pieces in the shop"]},
+    {"text": "We look for what is missing."},
+    {"text": "We ask you about what is too much."},
+    {"text": "You hear from us."}]},
+  {"name": "New count after a call", "kind": "count", "lines": [
+    {"title": "New count for {0}", "places": ["order number"]},
+    {"text": "Agreed by {0} in a call.", "places": ["name on the phone"]}]},
+  {"name": "Photos before the work", "kind": "condition", "lines": [
+    {"title": "Photos of your clothes: {0}", "places": ["order number"]},
+    {"text": "We have photographed them before the work."},
+    {"text": "You find the photos on the page of the order."}]},
+  {"name": "Question about a stain", "kind": "question", "lines": [
+    {"title": "A question about {0}", "places": ["order number"]},
+    {"text": "Please say yes or no on the page of the order, or call us."},
+    {"text": "Without an answer until tomorrow night we clean it gently, and the stain can stay."}]},
+  {"name": "No answer about a stain", "kind": "condition", "lines": [
+    {"title": "We go on with {0}", "places": ["order number"]},
+    {"text": "We had no answer about {0}, so we clean it gently.", "places": ["piece"]},
+    {"text": "The stain can stay."}]},
+  {"name": "Told on the phone", "kind": "condition", "lines": [
+    {"title": "What we told you on the phone: {0}", "places": ["order number"]}]},
+  {"name": "A piece that we cannot do", "kind": "pieces", "lines": [
+    {"title": "We cannot do one piece: {0}", "places": ["order number"]},
+    {"text": "It comes back untouched and costs nothing."}]},
+  {"name": "A piece is missing", "kind": "pieces", "lines": [
+    {"title": "We are looking for a piece: {0}", "places": ["order number"]},
+    {"text": "{0} is not where it should be.", "places": ["piece"]},
+    {"text": "The other pieces go on, and you hear from us."},
+    {"title": "Found: {0}", "places": ["order number"]},
+    {"text": "{0} is here and goes on.", "places": ["piece"]}]},
+  {"name": "A piece is lost", "kind": "answer", "lines": [
+    {"title": "We are sorry: {0}", "places": ["order number"]},
+    {"text": "We could not find {0}.", "places": ["piece"]},
+    {"text": "The work on it costs nothing, and we pay for the piece, up to {0}.", "places": ["amount"]},
+    {"text": "Please write on the page of the order what it cost and how old it is."},
+    {"text": "You get our answer within {0}.", "places": ["hours"]}]},
+  {"name": "Finished pieces first, the rest later", "kind": "own_change", "lines": [
+    {"title": "The finished pieces come first: {0}", "places": ["order number"]},
+    {"text": "{0} piece comes later.", "places": ["pieces"]},
+    {"text": "{0} pieces come later.", "places": ["pieces"]},
+    {"text": "This extra trip is free."},
+    {"title": "The rest of your order is ready: {0}", "places": ["order number"]},
+    {"text": "{0} piece.", "places": ["pieces"]},
+    {"text": "{0} pieces.", "places": ["pieces"]},
+    {"text": "Please choose when we bring it."},
+    {"text": "This trip is free."}]},
+  {"name": "Return planned", "kind": "return_planned", "lines": [
+    {"title": "Your clothes come back: {0}", "places": ["order number"]},
+    {"text": "{0} brings them.", "places": ["delivery man"]},
+    {"text": "{0} are due.", "places": ["amount"]},
+    {"text": "Please have the exact cash ready, or use bKash."},
+    {"text": "Nothing is due."}]},
+  {"name": "Delivered", "kind": "delivered", "lines": [
+    {"title": "Delivered: {0}", "places": ["order number"]},
+    {"text": "{0} gave the parcel to {1}.", "places": ["delivery man", "name at the door"]},
+    {"text": "{0} paid in cash.", "places": ["amount"]},
+    {"text": "{0} with bKash, we look up the number.", "places": ["amount"]},
+    {"text": "{0} are still due.", "places": ["amount"]},
+    {"text": "{0} piece follows, this trip is free.", "places": ["pieces"]},
+    {"text": "{0} pieces follow, this trip is free.", "places": ["pieces"]},
+    {"text": "Your receipt is on the page of the order."}]},
+  {"name": "Not paid at the door", "kind": "not_paid", "lines": [
+    {"title": "Your parcel goes back to the shop: {0}", "places": ["order number"]},
+    {"text": "{0} have to be paid first, in cash or with bKash.", "places": ["amount"]}]},
+  {"name": "Payment received", "kind": "payment", "lines": [
+    {"title": "Payment received: {0}", "places": ["order number"]},
+    {"text": "{0} by bKash.", "places": ["amount"]},
+    {"text": "{0} in cash, from {1}.", "places": ["amount", "name"]},
+    {"text": "Thank you."}]},
+  {"name": "bKash payment not found", "kind": "payment_not_found", "lines": [
+    {"title": "We cannot find your bKash payment"},
+    {"text": "The number {0} for {1} is not in our list.", "places": ["bKash number", "order number"]},
+    {"text": "Please look at the message of bKash again."},
+    {"text": "{0} are due again.", "places": ["amount"]}]},
+  {"name": "Payment corrected", "kind": "payment", "lines": [
+    {"title": "Payment corrected: {0}", "places": ["order number"]},
+    {"text": "{0} by bKash, not {1}.", "places": ["right amount", "wrong amount"]},
+    {"text": "{0} in cash, not {1}.", "places": ["right amount", "wrong amount"]},
+    {"text": "{0} by bKash were written down by mistake and do not count.", "places": ["amount"]},
+    {"text": "{0} in cash were written down by mistake and do not count.", "places": ["amount"]}]},
+  {"name": "Not back on the same day", "kind": "payment", "lines": [
+    {"title": "The extra price is off: {0}", "places": ["order number"]},
+    {"text": "Your clothes did not come back on the day of the pickup."},
+    {"text": "That was our fault, so you do not pay the {0} for it.", "places": ["amount"]},
+    {"text": "The total is now {0}.", "places": ["amount"]},
+    {"text": "You get {0} back.", "places": ["amount"]}]},
+  {"name": "Order cancelled", "kind": "cancelled", "lines": [
+    {"title": "Order {0} is cancelled", "places": ["order number"]},
+    {"text": "Nothing has to be paid."},
+    {"text": "Your {0} come back within {1}.", "places": ["amount", "days"]},
+    {"text": "We are still checking your bKash payment of {0}.", "places": ["amount"]},
+    {"text": "If we find it, you get it back within {0}.", "places": ["days"]}]},
+  {"name": "Cancelled after the pickup", "kind": "stopped", "lines": [
+    {"title": "Your order is stopped: {0}", "places": ["order number"]},
+    {"text": "{0} of {1} pieces are finished.", "places": ["finished pieces", "all pieces"]},
+    {"text": "If the clothes come back now, it costs {0}.", "places": ["amount"]},
+    {"text": "Please say yes on the page of the order, or call us."},
+    {"title": "Cancelled: {0}", "places": ["order number"]},
+    {"text": "It costs {0}.", "places": ["amount"]},
+    {"text": "We bring your clothes back on {0}.", "places": ["day and time"]},
+    {"title": "We go on: {0}", "places": ["order number"]},
+    {"text": "Your order is not cancelled."},
+    {"text": "We finish it."}]},
+  {"name": "Money back", "kind": "refund", "lines": [
+    {"title": "Money back: {0}", "places": ["order number"]},
+    {"title": "For your piece: {0}", "places": ["order number"]},
+    {"text": "{0} sent by bKash, number {1}.", "places": ["amount", "bKash number"]},
+    {"text": "{0} in cash, signed by {1}.", "places": ["amount", "name"]}]},
+  {"name": "Credit for the next order", "kind": "credit", "lines": [
+    {"title": "A credit for you: {0}", "places": ["amount"]},
+    {"text": "It is taken off your next order, until {0}.", "places": ["day"]}]},
+  {"name": "Report written down", "kind": "complaint", "lines": [
+    {"title": "Your report: {0}", "places": ["order number"]},
+    {"text": "We have written it down: {0}", "places": ["what is wrong"]},
+    {"text": "You get our answer in writing within {0}.", "places": ["hours"]}]},
+  {"name": "Answer to a report", "kind": "answer", "lines": [
+    {"title": "Our answer: {0}", "places": ["order number"]},
+    {"text": "You get {0}, and the work on this piece costs nothing.", "places": ["amount"]},
+    {"text": "You get {0}.", "places": ["amount"]},
+    {"title": "News about {0}", "places": ["order number"]},
+    {"text": "Our answer about {0} does not count any more: {1}", "places": ["piece", "reason"]},
+    {"text": "We have found it."},
+    {"text": "It comes back to you, and the work on it costs nothing."},
+    {"text": "We have found it, and it comes back to you."},
+    {"text": "The work on it costs nothing."}]},
+  {"name": "Password changed", "kind": "account", "lines": [
+    {"title": "Your password was changed"},
+    {"text": "If this was not you, please call the shop at once."}]}
+]

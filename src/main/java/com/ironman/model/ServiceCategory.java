@@ -24,7 +24,7 @@ public class ServiceCategory {
   @GeneratedValue(strategy = GenerationType.UUID)
   private UUID id;
 
-  /** wash, dry_clean, iron, wash_iron or steam. */
+  /** wash, dry_clean, iron, wash_iron, steam, or made of the English name of a service that the office has added. */
   @Column(nullable = false, unique = true)
   private String code;
 
@@ -57,6 +57,10 @@ public class ServiceCategory {
   /** So many hours after the pickup it can come back on the same day, for a higher price. Empty: never on the same day. */
   @Column(name = "same_day_hours")
   private Integer sameDayHours;
+
+  /** The drawing beside it on the pages. */
+  @Column(nullable = false)
+  private String icon = "steam";
 
   @Column(name = "icon_url")
   private String iconUrl;

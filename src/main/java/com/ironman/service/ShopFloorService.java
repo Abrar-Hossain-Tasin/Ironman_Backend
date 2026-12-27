@@ -2,6 +2,7 @@ package com.ironman.service;
 
 import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
+import com.ironman.config.Right;
 import com.ironman.dto.shop.BagResponse;
 import com.ironman.dto.shop.BoardResponse;
 import com.ironman.dto.shop.IronerRequest;
@@ -18,7 +19,6 @@ import com.ironman.model.PartStep;
 import com.ironman.model.Stop;
 import com.ironman.model.StopKind;
 import com.ironman.model.User;
-import com.ironman.model.UserRole;
 import com.ironman.repository.HandoverRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.UserRepository;
@@ -43,6 +43,7 @@ public class ShopFloorService {
   private static final Duration WRONG_TAP = Duration.ofMinutes(10);
 
   private final PrincipalService principalService;
+  private final RightsService rightsService;
   private final LaundryOrderRepository orderRepository;
   private final HandoverRepository handoverRepository;
   private final UserRepository userRepository;
@@ -92,7 +93,7 @@ public class ShopFloorService {
   public List<BoardResponse.Ironer> ironers() {
     var inWork = orderRepository.findWithPartAt(PartStep.ironing).stream().flatMap(order -> order.getParts().stream()).filter(part -> part.getStep() == PartStep.ironing)
         .collect(Collectors.groupingBy(part -> part.getIroner().getId(), Collectors.summingInt(part -> part.piecesTogether().size())));
-    return userRepository.findByRoleInOrderByFullName(List.of(UserRole.ironer)).stream().filter(User::isActive)
+    return rightsService.whoDo(Right.IRON).stream()
         .map(ironer -> new BoardResponse.Ironer(ironer.getId(), ironer.getFullName(), inWork.getOrDefault(ironer.getId(), 0))).toList();
   }
 
@@ -271,7 +272,7 @@ public class ShopFloorService {
   }
 
   User ironer(UUID id) {
-    return userRepository.findById(id).filter(user -> user.getRole() == UserRole.ironer && user.isActive())
+    return userRepository.findById(id).filter(user -> rightsService.does(user, Right.IRON))
         .orElseThrow(() -> new BadRequestException("Please choose an ironer whose account is switched on."));
   }
 

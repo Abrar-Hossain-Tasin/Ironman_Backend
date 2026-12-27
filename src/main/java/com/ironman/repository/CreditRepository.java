@@ -1,8 +1,6 @@
 package com.ironman.repository;
 
 import com.ironman.model.Credit;
-import com.ironman.model.UserRole;
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -24,8 +22,4 @@ public interface CreditRepository extends JpaRepository<Credit, UUID> {
 
   @EntityGraph(attributePaths = {"customer", "givenBy", "fromOrder", "usedOn", "struckBy"})
   List<Credit> findByGivenAtGreaterThanEqualOrderByGivenAtDesc(Instant from);
-
-  /** Several small ones for the same order count together, or the limit would mean nothing. */
-  @Query("select coalesce(sum(c.amount), 0) from Credit c where c.fromOrder.id = ?1 and c.struckAt is null and c.givenBy.role = ?2")
-  BigDecimal sumGivenFor(UUID order, UserRole by);
 }

@@ -9,6 +9,8 @@ import com.ironman.dto.pricing.ClothTypeResponse;
 import com.ironman.dto.pricing.PriceHistoryResponse;
 import com.ironman.dto.pricing.PricingResponse;
 import com.ironman.dto.pricing.PricingUpdateRequest;
+import com.ironman.dto.pricing.ServiceRequest;
+import com.ironman.dto.pricing.ServiceResponse;
 import com.ironman.service.PricingService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -47,6 +49,21 @@ public class AdminPricingController {
   @PutMapping("/clothes/{id}")
   public List<ClothTypeResponse> changeClothes(@PathVariable UUID id, @Valid @RequestBody ClothTypeRequest request) {
     return pricingService.saveClothType(id, request);
+  }
+
+  @GetMapping("/services")
+  public List<ServiceResponse> services() {
+    return pricingService.services();
+  }
+
+  @PostMapping("/services")
+  public List<ServiceResponse> addService(@Valid @RequestBody ServiceRequest request) {
+    return pricingService.saveService(null, request);
+  }
+
+  @PutMapping("/services/{id}")
+  public List<ServiceResponse> changeService(@PathVariable UUID id, @Valid @RequestBody ServiceRequest request) {
+    return pricingService.saveService(id, request);
   }
 
   @GetMapping("/history")

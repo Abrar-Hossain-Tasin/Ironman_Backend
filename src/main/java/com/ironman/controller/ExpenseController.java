@@ -2,6 +2,7 @@ package com.ironman.controller;
 
 import com.ironman.config.Needs;
 import com.ironman.config.Right;
+import com.ironman.dto.identity.ListsResponse;
 import com.ironman.dto.money.ExpenseRequest;
 import com.ironman.dto.money.ExpenseResponse;
 import com.ironman.dto.common.ReasonRequest;
@@ -42,6 +43,13 @@ public class ExpenseController {
   @GetMapping("/expenses/people")
   public List<StaffName> people() {
     return expenseService.people();
+  }
+
+  /** What an expense can be for, from the list of the office. */
+  @Needs(Right.EXPENSES)
+  @GetMapping("/expenses/kinds")
+  public List<ListsResponse.Word> kinds() {
+    return expenseService.kinds();
   }
 
   @Needs(Right.EXPENSES)

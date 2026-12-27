@@ -29,7 +29,7 @@ public class RightsCheck implements HandlerInterceptor, WebMvcConfigurer {
     // The answer to an error, and the end of a live stream, belong to a request that was checked already.
     if (request.getDispatcherType() == DispatcherType.REQUEST && handler instanceof HandlerMethod address) {
       Right right = neededFor(address);
-      if (right != Right.OPEN && !right.allows(principalService.currentUser().getRole())) {
+      if (right != Right.OPEN && !principalService.may(right)) {
         throw new AccessDeniedException("Your account may not do this.");
       }
     }
