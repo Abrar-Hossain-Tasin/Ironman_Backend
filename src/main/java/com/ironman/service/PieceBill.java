@@ -32,11 +32,11 @@ public class PieceBill {
   /** The new total. If more was paid, the accounts admin has to give it back. */
   @Transactional(propagation = Propagation.MANDATORY)
   public BigDecimal write(LaundryOrder order, PriceRule.Bill bill, String reason) {
-    couponService.set(order, bill.discount());
     bill.writeInto(order);
+    couponService.set(order, bill.discount());
     BigDecimal tooMuch = moneyService.of(order).due().negate();
     if (tooMuch.signum() > 0) {
-      notificationService.notifyAccounts(MessageKind.payment, order, null, "Money to give back: " + order.getOrderNumber(),
+      notificationService.notifyAccounts(MessageKind.give_back, order, null, "Money to give back: " + order.getOrderNumber(),
           MoneyService.text(tooMuch) + " too much was paid. " + reason + ".");
     }
     return tooMuch.max(BigDecimal.ZERO);

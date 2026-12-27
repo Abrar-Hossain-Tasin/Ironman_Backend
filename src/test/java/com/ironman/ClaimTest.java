@@ -86,6 +86,7 @@ class ClaimTest extends ApiTest {
     assertThat(imran.api().get("/orders/" + order + "/issues").ok().text()).doesNotContain("We are sorry about the burn", shop.packer().name());
 
     var owner = shop.owner().api();
+    assertThat(kindOf(shop.owner(), "To decide: " + before.text("$.orderNumber"))).isEqualTo("decide");
     assertThat(owner.get("/admin/decisions").ok().<List<String>>read("$.claims[*].id")).contains(claim.toString());
     owner.put("/admin/issues/" + claim + "/decision", "solution", "money", "amount", 4001, "answer", "We pay").refused(400);
     owner.put("/admin/issues/" + claim + "/decision", "solution", "money", "amount", 3500, "answer", "We burned it, and we pay for it").ok();
@@ -97,6 +98,7 @@ class ClaimTest extends ApiTest {
     // The work on the suit costs nothing now, and the shirt and the delivery stay
     assertThat(shop.seenByOffice(order).money("$.money.due")).isEqualByComparingTo("-400");
     assertThat(problems(shop, order)).contains("compensation_to_pay", "money_to_give_back").doesNotContain("claim");
+    assertThat(kindOf(shop.accounts(), "To pay: " + before.text("$.orderNumber"))).isEqualTo("give_back");
 
     var accounts = shop.accounts().api();
     List<Number> toPay = accounts.get("/admin/refunds").ok().read("$.toPay[?(@.issueId == '" + claim + "')].amount");
@@ -231,9 +233,11 @@ class ClaimTest extends ApiTest {
     shop.packer().api().put("/users/me/pay-cuts/" + cut, "text", "Not me").refused(404);
     assertThat(shop.ironer().api().get("/users/me/pay-cuts").ok().<List<String>>read("$[*].id")).contains(cut.toString());
     shop.ironer().api().put("/users/me/pay-cuts/" + cut, "text", "The iron was broken since Monday").ok();
+    assertThat(kindOf(shop.owner(), shop.ironer().name() + " has answered")).isEqualTo("decide");
     assertThat(owner.get("/admin/decisions").ok().<List<String>>read("$.cuts[*].id")).contains(cut.toString());
     owner.put("/admin/pay-cuts/" + cut, "amount", 201, "text", "More than the loss").refused(400);
     owner.put("/admin/pay-cuts/" + cut, "amount", 50, "text", "The iron was reported late").ok();
+    assertThat(kindOf(shop.accounts(), "Less pay for " + shop.ironer().name())).isEqualTo("staff_pay");
     owner.put("/admin/pay-cuts/" + cut, "amount", 0, "text", "Changed my mind").refused(400);
     assertThat(shop.accounts().api().get("/admin/pay-cuts").ok().<List<String>>read("$[*].id")).contains(cut.toString());
     assertThat(shop.ironer().api().get("/users/me/pay-cuts").ok().text("$[0].decision")).isEqualTo("The iron was reported late");

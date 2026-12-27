@@ -10,5 +10,5 @@ public record BkashRequest(
     @Size(max = 20) String payerPhone
 ) {
   public static final String NUMBER = "\\s*[A-Za-z0-9]{6,20}\\s*";
-  public static final String WRONG_NUMBER = "is the number in the message of bKash, 6 to 20 letters and digits";
+  public static final String WRONG_NUMBER = "The transaction number stands in the message of bKash. It has 6 to 20 letters and digits.";
 }

@@ -3,6 +3,7 @@ package com.ironman.service;
 import com.ironman.config.BrandingProperties;
 import com.ironman.model.MessageWay;
 import com.ironman.model.OutboxMessage;
+import com.ironman.model.UserRole;
 import com.ironman.repository.OutboxMessageRepository;
 import java.time.Instant;
 import java.util.List;
@@ -31,7 +32,7 @@ public class MessageSender {
   /** A change with at least one message was saved. */
   record NewMessages() {}
 
-  private record Letter(UUID id, UUID person, MessageWay way, String to, String title, String body, UUID order, String link, String language, String key) {}
+  private record Letter(UUID id, UUID person, MessageWay way, String to, PushService.Message message, String link, String language, String key) {}
 
   private final OutboxMessageRepository messages;
   private final TransactionTemplate transaction;
@@ -90,8 +91,12 @@ public class MessageSender {
   private Letter letter(OutboxMessage message) {
     var order = message.getOrder();
     boolean own = order != null && order.getCustomer().getId().equals(message.getUser().getId());
-    return new Letter(message.getId(), message.getUser().getId(), message.getWay(), message.getSendTo(), message.getTitle(), message.getBody(),
-        order == null ? null : order.getId(), own ? branding.getWebsite() + "/track?order=" + order.getOrderNumber() : null, message.getUser().getLanguage(), message.getDedupeKey());
+    boolean customer = message.getUser().getRole() == UserRole.customer;
+    // Customers see their order without signing in
+    String link = own ? branding.getWebsite() + "/track?order=" + order.getOrderNumber() : customer ? null : notificationService.linkTo(message.getNotificationId());
+    return new Letter(message.getId(), message.getUser().getId(), message.getWay(), message.getSendTo(),
+        new PushService.Message(message.getTitle(), message.getBody(), message.getNotificationId(), message.getKind(), order == null ? null : order.getId()),
+        link, message.getUser().getLanguage(), message.getDedupeKey());
   }
 
   private void send(Letter letter) {
@@ -99,9 +104,9 @@ public class MessageSender {
     boolean noPhone = false;
     try {
       switch (letter.way()) {
-        case sms -> smsService.send(letter.to(), letter.body());
-        case email -> emailService.sendMessage(letter.to(), letter.title(), letter.body(), letter.link(), letter.language(), letter.key());
-        case push -> pushService.send(letter.person(), letter.title(), letter.body(), letter.order());
+        case sms -> smsService.send(letter.to(), letter.message().body());
+        case email -> emailService.sendMessage(letter.to(), letter.message().title(), letter.message().body(), letter.link(), letter.language(), letter.key());
+        case push -> pushService.send(letter.person(), letter.message());
         case call -> throw new IllegalStateException("People make the calls");
       }
     } catch (PushService.NoPhoneException ex) {

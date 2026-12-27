@@ -129,6 +129,13 @@ public class ShopController {
     return pieceService.findByTag(number);
   }
 
+  /** Where is order 14? The last digits are enough. */
+  @Needs(Right.SHOP_WORK)
+  @GetMapping("/orders")
+  public List<ShopOrderResponse.Heading> find(@RequestParam String number) {
+    return shopFloorService.find(number);
+  }
+
   /** How far an order is that the customer wants to cancel. */
   @Needs(Right.LEAD_SHOP)
   @PostMapping("/orders/{id}/finished")
@@ -200,6 +207,13 @@ public class ShopController {
     return shopFloorService.washed(id);
   }
 
+  /** For a moment after a wrong tap. */
+  @Needs(Right.WASH)
+  @PostMapping("/parts/{id}/washed/undo")
+  public ShopOrderResponse notWashed(@PathVariable UUID id) {
+    return shopFloorService.notWashed(id);
+  }
+
   // ── The ironer ───────────────────────────────────────────────────────────────
 
   @Needs(Right.IRON)
@@ -212,6 +226,13 @@ public class ShopController {
   @PostMapping("/parts/{id}/ironed")
   public ShopOrderResponse ironed(@PathVariable UUID id) {
     return shopFloorService.ironed(id);
+  }
+
+  /** For a moment after a wrong tap. */
+  @Needs(Right.IRON)
+  @PostMapping("/parts/{id}/ironed/undo")
+  public ShopOrderResponse notIroned(@PathVariable UUID id) {
+    return shopFloorService.notIroned(id);
   }
 
   // ── The packer ───────────────────────────────────────────────────────────────

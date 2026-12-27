@@ -15,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.transaction.TransactionException;
+import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -24,27 +25,26 @@ import org.springframework.web.multipart.MultipartException;
 public class GlobalExceptionHandler {
   /** Two people wanted the same two things in different order. One of them has to try again. */
   private static final String DEADLOCK = "40P01";
-  /** What a rule means for the person. All other rules get the general text. */
-  private static final Map<String, String> RULES = Map.ofEntries(
-      entry("window_is_full", "This time is full. Please choose another one."),
-      entry("day_is_full", "Too many pieces are promised for this return day already. Please choose a later one."),
-      entry("day_is_off", "The shop is closed on this day. Please choose another one."),
-      entry("coupon_is_used_up", "This coupon has been used up."),
-      entry("bag_number_in_use", "Another order still has this bag number. Please look at the number on the bag again."),
-      entry("bkash_number_once", "This bKash number has been used already. Please look at the message of bKash again."),
-      entry("condition_before_work", "The work on this piece had begun already. Please write it down as found during the work."),
-      entry("tag_number_in_use", "This tag is on another piece. Please look at the number again."),
-      entry("slip_number_once", "This slip number has been used already. Please look at the slip again."),
-      entry("envelope_expects_his_cash", "The list has changed a moment ago. Please look again."),
-      entry("refund_not_more_than_paid", "This is more than was paid for the order."),
-      entry("day_is_closed", "The money of this day is closed. Please write it down for today."),
-      entry("day_is_not_over", "Today can be closed from tomorrow on."),
-      entry("closing_needs_envelopes", "A delivery man still has cash or change of this day without an envelope."),
-      entry("closing_needs_counts", "An envelope of this day is not counted yet."),
-      entry("closing_needs_explanations", "A difference of this day has no explanation yet."),
-      entry("customer_has_open_order", "An order is still open. You can delete the account when everything is back and closed. That is two days after the return."),
-      entry("customer_has_open_money", "Money is still due, to you or to us. Please call us, then you can delete the account."),
-      entry("closing_needs_bkash_checks", "A bKash number of this day is not checked yet."));
+  /** How a field is called on the page. */
+  private static final Map<String, String> FIELDS = Map.ofEntries(
+      entry("addressLine1", "House, road, block"),
+      entry("addressLine2", "Floor, flat, gate"),
+      entry("label", "Address name"),
+      entry("people", "Who else may hand over or receive"),
+      entry("areaId", "Area"),
+      entry("fullName", "Name"),
+      entry("phone", "Phone number"),
+      entry("password", "Password"),
+      entry("newPassword", "Password"),
+      entry("reason", "Reason"),
+      entry("amount", "Amount"),
+      entry("quantity", "Number of pieces"),
+      entry("bagNumber", "Bag number"),
+      entry("transactionId", "Transaction number"),
+      entry("receivedBy", "Who has received it?"),
+      entry("text", "Text"),
+      entry("body", "Text"),
+      entry("title", "Title"));
 
   @ExceptionHandler(NotFoundException.class)
   ProblemDetail notFound(NotFoundException ex) {
@@ -61,6 +61,7 @@ public class GlobalExceptionHandler {
   ProblemDetail keptForTheOffice(KeptTapException ex) {
     var problem = problem(HttpStatus.CONFLICT, "Not possible any more", ex.getMessage());
     problem.setProperty("kept", true);
+    problem.setProperty("rule", ex.getRule()); // with some of them he can help himself
     return problem;
   }
 
@@ -91,11 +92,35 @@ public class GlobalExceptionHandler {
 
   @ExceptionHandler(MethodArgumentNotValidException.class)
   ProblemDetail validation(MethodArgumentNotValidException ex) {
-    String detail = ex.getBindingResult().getFieldErrors().stream()
-        .findFirst()
-        .map(error -> error.getField() + " " + error.getDefaultMessage())
-        .orElse("Validation failed");
-    return problem(HttpStatus.BAD_REQUEST, "Validation failed", detail);
+    var wrong = ex.getBindingResult().getFieldErrors().stream().findFirst();
+    var problem = problem(HttpStatus.BAD_REQUEST, "Validation failed", wrong.map(GlobalExceptionHandler::inWords).orElse("Please check what you have entered."));
+    wrong.ifPresent(error -> problem.setProperty("field", error.getField()));
+    return problem;
+  }
+
+  /** The pages check most of it before. What still comes here is read by a person, not by a programmer. */
+  private static String inWords(FieldError error) {
+    String field = FIELDS.get(error.getField().substring(error.getField().lastIndexOf('.') + 1));
+    String at = field == null ? "" : " (" + field + ")";
+    return switch (error.getCode() == null ? "" : error.getCode()) {
+      case "NotNull", "NotBlank", "NotEmpty" -> "Something is missing. Please fill in everything that is needed." + at;
+      case "Size" -> aboutTheLength(error) + at;
+      case "Email" -> "Please enter a complete email address.";
+      case "Pattern" -> error.getDefaultMessage();
+      case "WholeTaka" -> "Please enter a whole number, without a comma or point." + at;
+      case "Digits", "DecimalMin", "DecimalMax", "Min", "Max", "Positive", "PositiveOrZero" -> "This number is not possible. Please check it." + at;
+      default -> "Please check what you have entered." + at;
+    };
+  }
+
+  private static String aboutTheLength(FieldError error) {
+    // The numbers of the rule come behind the name of the field, in the order of the alphabet: max, min
+    Object[] rule = error.getArguments();
+    if (!(error.getRejectedValue() instanceof String text) || rule == null || rule.length < 3) {
+      return "This text is too short or too long.";
+    }
+    return rule[1] instanceof Integer most && text.length() > most ? "This text is too long. At most " + most + " letters fit."
+        : "This text is too short. It needs at least " + rule[2] + " letters.";
   }
 
   @ExceptionHandler(AccessDeniedException.class)
@@ -115,10 +140,9 @@ public class GlobalExceptionHandler {
     for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
       if (cause instanceof PSQLException refused && refused.getServerErrorMessage() != null
           && (refused.getSQLState().startsWith(DatabaseRules.BROKEN_RULE) || refused.getSQLState().equals(DEADLOCK))) {
-        String rule = refused.getServerErrorMessage().getConstraint();
-        var problem = problem(HttpStatus.CONFLICT, "Not possible", RULES.getOrDefault(rule == null ? "" : rule,
-            "This is not possible, or somebody else was faster. Load the page again and check."));
-        problem.setProperty("rule", rule);
+        var problem = problem(HttpStatus.CONFLICT, "Not possible",
+            DatabaseRules.meaning(ex).orElse("This is not possible, or somebody else was faster. Load the page again and check."));
+        problem.setProperty("rule", refused.getServerErrorMessage().getConstraint());
         return problem;
       }
     }

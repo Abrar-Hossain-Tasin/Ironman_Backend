@@ -6,6 +6,7 @@ import com.ironman.dto.delivery.Tap;
 import com.ironman.model.PhoneAction;
 import com.ironman.model.Stop;
 import com.ironman.model.ToCheck;
+import com.ironman.model.User;
 import com.ironman.repository.PhoneActionRepository;
 import java.util.Map;
 import java.util.UUID;
@@ -42,7 +43,7 @@ public class PhoneActionService {
             && saved.getStop() != null && stop.getId().equals(saved.getStop().getId()))
         .orElseThrow(() -> new BadRequestException("This entry belongs to another visit. Please load the page again."));
     if (!before.isWasDone()) {
-      throw new KeptTapException(before.reason());
+      throw new KeptTapException(before.reason(), before.rule());
     }
     return false;
   }
@@ -50,6 +51,13 @@ public class PhoneActionService {
   /** This very tap has done its work at this visit before. */
   boolean hasDone(Tap tap, Stop stop) {
     return actions.findById(tap.id()).filter(saved -> saved.isWasDone() && saved.getStop() != null && stop.getId().equals(saved.getStop().getId())).isPresent();
+  }
+
+  /** What was refused before is done now, for example with another bag number. The office does not have to look at it any more. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void isDoneNow(Stop stop, String action) {
+    User me = principalService.currentUser();
+    actions.findRefused(stop.getId(), me.getId(), action).forEach(tap -> tap.settle(me, "Sent again and saved"));
   }
 
   /** The step is done, but the phone showed something else than we have here. */

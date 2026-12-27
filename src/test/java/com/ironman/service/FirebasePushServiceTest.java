@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.ironman.config.AppConfig;
+import com.ironman.model.MessageKind;
 import com.ironman.repository.UserSessionRepository;
 import com.sun.net.httpserver.HttpServer;
 import io.jsonwebtoken.Jwts;
@@ -36,6 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** Talks to a small server on this computer that answers like Google. */
 class FirebasePushServiceTest {
   private static final UUID PERSON = UUID.randomUUID();
+  private static final PushService.Message MESSAGE = new PushService.Message("Title", "Body", UUID.randomUUID(), MessageKind.news, null);
 
   @TempDir
   Path folder;
@@ -86,12 +88,15 @@ class FirebasePushServiceTest {
     phones("one", "two");
     var push = sender();
     UUID order = UUID.randomUUID();
-    push.send(PERSON, "He is near", "Sohel comes in 15 minutes.", order);
-    push.send(PERSON, "News", "Closed on Friday", null);
+    UUID atTheBell = UUID.randomUUID();
+    push.send(PERSON, new PushService.Message("He is near", "Sohel comes in 15 minutes.", atTheBell, MessageKind.on_the_way, order));
+    push.send(PERSON, new PushService.Message("News", "Closed on Friday", null, MessageKind.news, null));
     assertThat(signIns).hasSize(1);
     assertThat(messages).hasSize(4).allMatch(message -> message.startsWith("/v1/projects/test-shop/messages:send Bearer short-1 "));
-    assertThat(messages.get(0)).contains("\"token\":\"one\"", "\"title\":\"He is near\"", "\"order\":\"" + order + "\"", "\"channel_id\":\"messages\"");
-    assertThat(messages.get(2)).doesNotContain("\"data\"");
+    assertThat(messages.get(0)).contains("\"token\":\"one\"", "\"title\":\"He is near\"", "\"channel_id\":\"messages\"");
+    // With these the app opens the right page, also if it was closed
+    assertThat(messages.get(0)).contains("\"id\":\"" + atTheBell + "\"", "\"kind\":\"on_the_way\"", "\"order\":\"" + order + "\"");
+    assertThat(messages.get(2)).contains("\"kind\":\"news\"").doesNotContain("\"order\"", "\"id\"", "null");
 
     // Google can check who has signed it
     var form = URLDecoder.decode(signIns.get(0), StandardCharsets.UTF_8);
@@ -104,19 +109,19 @@ class FirebasePushServiceTest {
   @Test
   void aPhoneWithoutTheAppIsForgotten() throws Exception {
     phones("gone", "two");
-    sender().send(PERSON, "Title", "Body", null);
+    sender().send(PERSON, MESSAGE);
     verify(sessions).forgetPushToken("gone");
     phones("gone");
-    assertThatThrownBy(() -> sender().send(PERSON, "Title", "Body", null)).isInstanceOf(PushService.NoPhoneException.class);
+    assertThatThrownBy(() -> sender().send(PERSON, MESSAGE)).isInstanceOf(PushService.NoPhoneException.class);
   }
 
   @Test
   void ifGoogleIsBusyItIsTriedAgainLaterButNeverTwiceOnOnePhone() throws Exception {
     phones("busy");
-    assertThatThrownBy(() -> sender().send(PERSON, "Title", "Body", null)).hasMessage("Firebase answered 503");
+    assertThatThrownBy(() -> sender().send(PERSON, MESSAGE)).hasMessage("Firebase answered 503");
     verify(sessions, never()).forgetPushToken(any());
     phones("busy", "two");
-    sender().send(PERSON, "Title", "Body", null); // one of the two has it
+    sender().send(PERSON, MESSAGE); // one of the two has it
   }
 
   @Test

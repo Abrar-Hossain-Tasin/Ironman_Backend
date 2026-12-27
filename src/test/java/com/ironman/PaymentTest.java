@@ -71,6 +71,13 @@ class PaymentTest extends ApiTest {
     assertThat(customer.api().get("/notifications").ok().text()).contains("cannot find your bKash payment");
     assertThat(shop.operations().api().get("/notifications").ok().text()).contains("bKash not found: " + orderNumber);
     assertThat(shop.delivery().api().get("/notifications").ok().text()).contains("Please take money: " + orderNumber);
+    // The same number again: who looks it up knows that it was not there the first time
+    customer.api().post("/orders/" + order + "/payments/bkash", "transactionId", number).ok();
+    var again = accounts.get("/payments").ok();
+    assertThat(again.<List<String>>read("$.refused[?(@.transactionId=='" + number + "')].by")).containsExactly(shop.accounts().name());
+    assertThat(again.<List<String>>read("$.refused[?(@.transactionId=='" + number + "')].orderNumber")).containsExactly(orderNumber);
+    accounts.put("/payments/" + again.<List<String>>read("$.toCheck[?(@.transactionId=='" + number + "')].id").get(0) + "/not-found").ok();
+    assertThat(accounts.get("/payments").ok().<List<String>>read("$.refused[?(@.transactionId=='" + number + "')].by")).isEmpty(); // it does not wait any more
     // The number may be typed once more, where it belongs
     shop.handOver(order, 140, null, 140, number).ok();
   }
@@ -90,6 +97,41 @@ class PaymentTest extends ApiTest {
     assertThat(shop.seenBy(customer, order).money("$.money.due")).isEqualByComparingTo("40");
   }
 
+  /** One wrong key press in the office: 999,999 instead of 280. */
+  @Test
+  void aWrongAmountIsCorrectedAndTheWrongOneStaysReadable() {
+    var shop = shop();
+    var customer = customer();
+    UUID order = shop.book(customer, shop.item(5, "Shirt", "Iron"));
+    String number = number();
+    customer.api().post("/orders/" + order + "/payments/bkash", "transactionId", number).ok();
+    var accounts = shop.accounts().api();
+    var payments = "/orders/" + order + "/payments";
+    var wrong = accounts.put("/payments/" + accounts.get(payments).ok().text("$[0].id") + "/verify", "amount", 999_999).ok();
+    assertThat(shop.seenBy(customer, order).money("$.money.due")).isEqualByComparingTo("-999859");
+
+    var path = "/payments/" + wrong.text("$.id") + "/strike-out";
+    accounts.put(path, "amount", 100).refused(400); // why?
+    accounts.put(path, "reason", "Typed wrong", "amount", 0).refused(400);
+    accounts.put(path, "reason", "Typed wrong", "amount", 999_999).refused(400);
+    customer.api().put(path, "reason", "Typed wrong").refused(403);
+    shop.operations().api().put(path, "reason", "Typed wrong").refused(403);
+    var right = accounts.put(path, "reason", "Typed wrong", "amount", 100).ok();
+    assertThat(right.text("$.state")).isEqualTo("received"); // it was found, only the amount was wrong
+    assertThat(right.text("$.transactionId")).isEqualTo(number);
+    accounts.put(path, "reason", "Typed wrong", "amount", 100).refused(400); // a second tap
+    assertThat(shop.seenBy(customer, order).money("$.money.due")).isEqualByComparingTo("40");
+    assertThat(customer.api().get("/notifications").ok().text()).contains("Payment corrected", "BDT 100 by bKash, not BDT 999,999. BDT 40 are still due.");
+    var history = accounts.get("/admin/orders/" + order + "/history").ok();
+    assertThat(history.<List<String>>read("$[?(@.subject=='payment struck out')].reason")).contains("BDT 100 instead of BDT 999,999: Typed wrong");
+
+    // It never came at all
+    accounts.put("/payments/" + right.text("$.id") + "/strike-out", "reason", "Another shop").ok();
+    assertThat(shop.seenBy(customer, order).money("$.money.due")).isEqualByComparingTo("140");
+    assertThat(accounts.get(payments).ok().<List<String>>read("$[*].state")).containsOnly("struck_out");
+    customer.api().post("/orders/" + order + "/payments/bkash", "transactionId", number).ok(); // the number is free again
+  }
+
   @Test
   void theOfficeWritesDownWhatIsPaidInTheShop() {
     var shop = shop();
@@ -107,10 +149,18 @@ class PaymentTest extends ApiTest {
     assertThat(today.<List<String>>read("$.payments[?(@.orderId=='" + order + "')].method")).containsExactlyInAnyOrder("cash", "bkash");
     assertThat(today.money("$.cash")).isGreaterThanOrEqualTo(new BigDecimal(100));
     assertThat(accounts.get("/payments?from=2020-01-01&to=2020-01-31").ok().<List<Object>>read("$.payments")).isEmpty();
-    // Paid, and then cancelled: the office gives it back
+    // Paid, and then cancelled: the office gives it back. The bKash number was not checked yet
     customer.api().put("/orders/" + order + "/cancel").ok();
-    assertThat(accounts.get("/notifications").ok().text()).contains("Money to give back", "BDT 140");
+    assertThat(accounts.get("/notifications").ok().text()).contains("Money to give back", "BDT 100 were paid", "If the BDT 40 are there");
+    assertThat(customer.api().get("/notifications").ok().text()).contains("Your BDT 100 come back", "still checking your bKash payment of BDT 40");
     assertThat(shop.seenBy(customer, order).money("$.money.due")).isEqualByComparingTo("-140");
+    assertThat(kindOf(shop.accounts(), "Money to give back: " + shop.seenBy(customer, order).text("$.orderNumber"))).isEqualTo("give_back");
+
+    // Only a number that nobody has checked: first somebody has to look it up
+    var second = shop.tryToBook(customer, null, shop.item(5, "Shirt", "Iron")).ok();
+    customer.api().post("/orders/" + second.id() + "/payments/bkash", "transactionId", number()).ok();
+    customer.api().put("/orders/" + second.id() + "/cancel").ok();
+    assertThat(kindOf(shop.accounts(), "Cancelled, bKash not checked: " + second.text("$.orderNumber"))).isEqualTo("to_check");
   }
 
   @Test

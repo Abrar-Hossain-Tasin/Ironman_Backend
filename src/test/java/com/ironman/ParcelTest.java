@@ -100,6 +100,22 @@ class ParcelTest extends ApiTest {
     shop.handOver(order, 60, 60, null, null).ok();
   }
 
+  @Test
+  void aBagThatDoesNotComeBackIsNoticed() {
+    var shop = shop();
+    UUID order = shop.packed(customer(), shop.item(1, "Shirt", "Iron"));
+    var back = "/shop/orders/" + order + "/take-back";
+    shop.packer().api().post("/shop/orders/" + order + "/hand-out", "due", 60, "bagCount", 3).ok();
+    assertThat(shop.packer().api().post(back, "bagCount", 1).refused(400).text("$.detail")).contains("3 bags", shop.delivery().name());
+    shop.packer().api().post(back, "bagCount", 5, "fewer", true).refused(400);
+    assertThat(shop.seenByOffice(order).text("$.status")).isEqualTo("out_for_delivery");
+    shop.packer().api().post(back, "bagCount", 1, "fewer", true).ok();
+    assertThat(shop.operations().api().get("/notifications").ok().text()).contains("A bag is missing: " + shop.seenByOffice(order).text("$.orderNumber"));
+    // The next time what goes out counts again
+    shop.packer().api().post("/shop/orders/" + order + "/hand-out", "due", 60, "bagCount", 1).ok();
+    shop.packer().api().post(back, "bagCount", 1).ok();
+  }
+
   /** "Without the full amount the parcel goes back, and the office and the owner know it." */
   @Test
   void withoutTheWholeAmountTheParcelIsNotGiven() {

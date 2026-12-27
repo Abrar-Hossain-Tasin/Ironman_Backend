@@ -163,6 +163,44 @@ class DoorTest extends ApiTest {
     assertThat(shop.seenBy(customer, small).money("$.discountAmount")).isEqualByComparingTo("0");
   }
 
+  /** At the wrong house, or too early. The customer has read "on the way", so the customer also reads that it is not true. */
+  @Test
+  void aTapByMistakeIsTakenBackOneStepAtATime() {
+    var shop = shop();
+    var customer = customer();
+    UUID order = shop.book(customer, shop.item(5, "Shirt", "Iron"));
+    var sohel = staff(UserRole.delivery_man); // nobody else sends him to another door in the meantime
+    shop.give(pickup(order), sohel).ok();
+    var man = sohel.api();
+    var path = "/delivery/stops/" + pickup(order);
+    man.post(path + "/one-step-back", "tap", Shop.tap(9)).ok(); // nothing to take back
+    man.post(path + "/on-my-way", "tap", Shop.tap(8)).ok();
+    man.post(path + "/arrived", "tap", Shop.tap(6)).ok();
+
+    var back = man.post(path + "/one-step-back", "tap", Shop.tap(5)).ok();
+    assertThat(back.text("$.stop.state")).isEqualTo("on_the_way");
+    assertThat(back.text("$.stop.arrivedAt")).isNull();
+    assertThat(titles(customer)).noneMatch(title -> title.startsWith("Not on the way yet"));
+
+    Map<String, Object> last = Map.of("tap", Shop.tap(4));
+    back = man.send("POST", path + "/one-step-back", last).ok();
+    assertThat(man.send("POST", path + "/one-step-back", last).ok().text("$.stop.state")).isEqualTo("planned"); // the phone sends it again
+    assertThat(back.text("$.stop.onTheWayAt")).isNull();
+    assertThat(shop.seenBy(customer, order).text("$.status")).isEqualTo("pickup_planned");
+    assertThat(titles(customer)).filteredOn(title -> title.startsWith("Not on the way yet")).hasSize(1);
+    assertThat(customer.api().get("/notifications").ok().text()).contains(sohel.name() + " tapped by mistake", "Your time stays as it was: ");
+
+    // He really goes now, and after the count there is no way back
+    man.post(path + "/on-my-way", "tap", Shop.tap(3)).ok();
+    man.post(path + "/count", shop.count(order, 140, 5)).ok();
+    man.post(path + "/one-step-back", "tap", Shop.tap(0)).refused(400);
+    customer.api().post(path + "/one-step-back", "tap", Shop.tap(0)).refused(403);
+  }
+
+  private static List<String> titles(Person person) {
+    return person.api().get("/notifications").ok().read("$[*].title");
+  }
+
   /** "A customer says that nobody came. The office opens the stop and reads the time, the place and two calls." */
   @Test
   void nobodyHomeKeepsTheTimeThePlaceAndBothCalls() {
@@ -177,6 +215,7 @@ class DoorTest extends ApiTest {
     man.post(path + "/on-my-way", "tap", at("10:20")).ok();
     man.post(path + "/arrived", "tap", at("10:30")).ok();
     man.post(path + "/nobody-home", nobodyHome("10:31", null, "10:36")).refused(400);
+    assertThat(man.post(path + "/nobody-home", nobodyHome("10:31", "10:31", "10:36")).refused(400).text("$.detail")).contains("one minute between");
     assertThat(man.post(path + "/nobody-home", nobodyHome("10:31", "10:33", "10:34")).refused(400).text("$.detail")).contains("five minutes");
     assertThat(man.post(path + "/nobody-home", nobodyHome("10:31", "10:33", "10:36")).ok().text("$.stop.state")).isEqualTo("nobody_home");
 
@@ -217,7 +256,7 @@ class DoorTest extends ApiTest {
     goAgain(customer, order, 0).ok();
     miss(order, "10:10");
     assertThat(shop.seenBy(customer, order).money("$.nextPickupCost")).isEqualByComparingTo("40");
-    assertThat(goAgain(customer, order, 0).refused(400).text("$.detail")).contains("40 taka");
+    assertThat(goAgain(customer, order, 0).refused(400).text("$.detail")).contains("BDT 40.");
     goAgain(customer, order, 40).ok();
     var fourth = shop.seenBy(customer, order);
     assertThat(fourth.money("$.extraTripCharge")).isEqualByComparingTo("40");

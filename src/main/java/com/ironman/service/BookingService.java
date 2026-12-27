@@ -33,6 +33,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -54,6 +55,7 @@ public class BookingService {
   private final SettingsService settingsService;
   private final CouponService couponService;
   private final CreditService creditService;
+  private final SameDay sameDay;
   private final MoneyService moneyService;
   private final HistoryService historyService;
   private final NotificationService notificationService;
@@ -64,28 +66,44 @@ public class BookingService {
     var numbers = settingsService.numbers();
     var lines = new ArrayList<QuoteResponse.Line>();
     int days = 0;
+    int hours = 0;
+    var never = new LinkedHashSet<String>();
     for (OrderItemRequest item : request.items()) {
       ServicePricing price = priceOf(item);
       lines.add(new QuoteResponse.Line(price.getClothingType().getId(), price.getClothingType().getName(),
           price.getServiceCategory().getId(), price.getServiceCategory().getName(), item.quantity(), price.getPrice(),
           price.getPrice().multiply(BigDecimal.valueOf(item.quantity()))));
       days = Math.max(days, price.getServiceCategory().getServiceDays());
+      Integer onTheSameDay = price.getServiceCategory().getSameDayHours();
+      hours = Math.max(hours, onTheSameDay == null ? 0 : onTheSameDay);
+      if (onTheSameDay == null) {
+        never.add(price.getServiceCategory().getName());
+      }
     }
     BigDecimal services = PriceRule.services(lines.stream().map(line -> new PriceRule.Line(line.quantity(), line.unitPrice())).toList());
     var coupon = couponService.check(request.couponCode(), services, customer);
     List<Credit> credits = creditService.usable(customer);
-    var bill = PriceRule.bill(services, numbers, BigDecimal.ZERO, coupon == null ? BigDecimal.ZERO : coupon.discount(),
+    boolean offered = numbers.isSameDayOn() && never.isEmpty();
+    var bill = PriceRule.bill(services, numbers, offered && Boolean.TRUE.equals(request.sameDay()), BigDecimal.ZERO, coupon == null ? BigDecimal.ZERO : coupon.discount(),
         Boolean.FALSE.equals(request.useCredit()) ? BigDecimal.ZERO : CreditService.sum(credits));
     BigDecimal lost = CreditService.sum(needed(credits, bill.credit())).subtract(bill.credit());
-    return new QuoteResponse(lines, bill.services(), bill.delivery(), numbers.getFreeDeliveryFrom(), bill.discount(),
+    return new QuoteResponse(lines, bill.services(), bill.delivery(), numbers.getFreeDeliveryFrom(), bill.sameDay(), bill.discount(),
         coupon == null ? null : coupon.coupon().getCode(), bill.credit(), lost, credits.stream().map(credit -> CreditResponse.from(credit, false)).toList(), bill.total(), days,
-        request.pickupDay() == null ? null : request.pickupDay().plusDays(days));
+        request.pickupDay() == null ? null : request.pickupDay().plusDays(days),
+        !numbers.isSameDayOn() ? null : new QuoteResponse.SameDay(offered ? hours : null, PriceRule.sameDay(services, numbers), List.copyOf(never)));
   }
 
   @Transactional
   public OrderResponse book(PlaceOrderRequest request, User customer) {
     User who = principalService.currentUser();
+    if (request.key() != null) {
+      var before = orderRepository.findByCustomerIdAndBookingKey(customer.getId(), request.key());
+      if (before.isPresent()) {
+        return moneyService.shown(before.get());
+      }
+    }
     var order = new LaundryOrder();
+    order.setBookingKey(request.key());
     order.setCustomer(customer);
     order.setBookedBy(who);
     order.setSettings(settingsService.numbers());
@@ -95,18 +113,18 @@ public class BookingService {
 
     Stop pickup = addVisit(order, StopKind.pickup, addressOf(customer, request.pickupAddressId()), request.pickupDay(), request.pickupWindowId());
     addVisit(order, StopKind.delivery, addressOf(customer, request.deliveryAddressId()), request.returnDay(), request.returnWindowId());
-    checkReturnDay(order);
+    order.setSameDay(sameDay.fits(order, order.getSettings().isSameDayOn()));
     order.setPromisedDay(request.returnDay());
 
     BigDecimal services = PriceRule.services(order.getItems().stream()
         .map(item -> new PriceRule.Line(item.getQuantity(), item.getUnitPrice())).toList());
     var coupon = couponService.take(request.couponCode(), services, customer);
     List<Credit> credits = Boolean.FALSE.equals(request.useCredit()) ? List.of() : creditService.usable(customer);
-    PriceRule.bill(services, order.getSettings(), BigDecimal.ZERO, coupon == null ? BigDecimal.ZERO : coupon.discount(), CreditService.sum(credits)).writeInto(order);
+    PriceRule.bill(services, order.getSettings(), order.isSameDay(), BigDecimal.ZERO, coupon == null ? BigDecimal.ZERO : coupon.discount(), CreditService.sum(credits)).writeInto(order);
     order.setCouponCode(coupon == null ? null : coupon.coupon().getCode());
     if (order.getTotalAmount().compareTo(request.total()) != 0) {
-      throw new BadRequestException("The price has changed. The total is now " + order.getTotalAmount().stripTrailingZeros().toPlainString()
-          + " taka. Please check it and book again.");
+      throw new BadRequestException("The price has changed. The total is now " + MoneyService.text(order.getTotalAmount())
+          + ". Please check it and book again.");
     }
 
     // The number comes last, because all bookings of this day wait for each other from here on
@@ -120,7 +138,12 @@ public class BookingService {
     stopService.tellAboutNewVisits(order);
     int pieces = order.getItems().stream().mapToInt(OrderItem::getQuantity).sum();
     notificationService.notifyAdmins(MessageKind.booked, order, order.getId(), "New order " + order.getOrderNumber(),
-        customer.getFullName() + (who.equals(customer) ? " booked for " : " booked by phone with " + who.getFullName() + " for ") + MoneyService.text(order.getTotalAmount()) + ". Pickup " + StopService.timeOf(pickup) + ".");
+        customer.getFullName() + (who.equals(customer) ? " booked for " : " booked by phone with " + who.getFullName() + " for ") + MoneyService.text(order.getTotalAmount()) + ". Pickup " + StopService.timeOf(pickup) + "."
+            + (order.isSameDay() ? " It comes back on the same day." : ""));
+    if (order.isSameDay()) {
+      notificationService.notifyShiftLeads(MessageKind.booked, order, order.getId(), "For the same day: " + order.getOrderNumber(),
+          pieces + (pieces == 1 ? " piece." : " pieces.") + "\nPickup: " + StopService.timeOf(pickup) + ".\nReturn: " + StopService.timeOf(order.visit(StopKind.delivery)) + ".");
+    }
     notificationService.notifyUser(customer, MessageKind.booked, order, order.getId(), "Your order " + order.getOrderNumber(),
         pieces + (pieces == 1 ? " piece, " : " pieces, ") + MoneyService.text(order.getTotalAmount()) + ".\n" + visitsOf(order));
     return moneyService.shown(order);
@@ -148,6 +171,8 @@ public class BookingService {
     if (request.pickup() == null && request.delivery() == null) {
       throw new BadRequestException("Please choose a new time or another address.");
     }
+    SameDay.Plan before = SameDay.Plan.of(order.visit(StopKind.delivery));
+    String times = exactTimesOf(order);
     if (request.pickup() != null) {
       moveVisit(order, StopKind.pickup, request.pickup(), who, request.reason());
     }
@@ -157,12 +182,15 @@ public class BookingService {
         order.setPromisedDay(order.visit(StopKind.delivery).getDay());
       }
     }
-    if (request.pickup() != null) {
-      checkReturnDay(order);
-    }
     boolean own = who.getId().equals(order.getCustomer().getId());
+    String price = "";
+    if (order.getPickedUpAt() != null) {
+      price = sameDay.movedAfterThePickup(order, before, own || Boolean.TRUE.equals(request.customersWish()));
+    } else if (!times.equals(exactTimesOf(order)) && (request.pickup() != null || order.isSameDay())) {
+      price = sameDay.movedBeforeThePickup(order, before);
+    }
     notificationService.notifyUser(order.getCustomer(), own ? MessageKind.own_change : MessageKind.new_time, order, null,
-        "New time for " + order.getOrderNumber(), visitsOf(order));
+        "New time for " + order.getOrderNumber(), visitsOf(order) + price);
     return moneyService.shown(order);
   }
 
@@ -228,7 +256,7 @@ public class BookingService {
     }
     BigDecimal cost = order.nextTripCost(before.getKind());
     if (cost.compareTo(wish.cost() == null ? BigDecimal.ZERO : wish.cost()) != 0) {
-      throw new BadRequestException("One more trip costs " + cost.stripTrailingZeros().toPlainString() + " taka. Please check it and choose again.");
+      throw new BadRequestException("One more trip costs " + MoneyService.text(cost) + ". Please check it and choose again.");
     }
     var visit = new Stop();
     visit.setOrder(order);
@@ -245,7 +273,7 @@ public class BookingService {
     stopService.offerToUsualMan(visit);
     order.getStops().add(visit);
     if (cost.signum() > 0) {
-      PriceRule.bill(order.getServicesTotal(), order.getSettings(), order.getExtraTripCharge().add(cost), order.getDiscountAmount(),
+      PriceRule.bill(order.getServicesTotal(), order.getSettings(), order.paysForSameDay(), order.getExtraTripCharge().add(cost), order.getDiscountAmount(),
           order.creditsTogether()).writeInto(order);
     }
     orderRepository.flush();
@@ -275,10 +303,14 @@ public class BookingService {
     orderSteps.to(order, OrderStatus.cancelled, who, Instant.now(), reason);
     couponService.giveBack(order);
     creditService.giveBack(order);
-    BigDecimal paid = moneyService.of(order).paid();
-    if (paid.signum() > 0) {
-      notificationService.notifyAccounts(MessageKind.payment, order, order.getId(), "Money to give back: " + order.getOrderNumber(),
-          MoneyService.text(paid) + " were paid with bKash before the order was cancelled.");
+    var money = moneyService.of(order);
+    BigDecimal unchecked = money.notChecked();
+    BigDecimal paid = money.paid().subtract(unchecked);
+    String paidBefore = paid.signum() > 0 ? MoneyService.text(paid) + " were paid before the order was cancelled. " : "";
+    String toCheck = unchecked.signum() > 0 ? "Please check bKash. If the " + MoneyService.text(unchecked) + " are there, they have to go back to the customer." : "";
+    if (!paidBefore.isEmpty() || !toCheck.isEmpty()) {
+      notificationService.notifyAccounts(paidBefore.isEmpty() ? MessageKind.to_check : MessageKind.give_back, order, order.getId(),
+          (paidBefore.isEmpty() ? "Cancelled, bKash not checked: " : "Money to give back: ") + order.getOrderNumber(), (paidBefore + toCheck).trim());
     }
     boolean own = who.getId().equals(order.getCustomer().getId());
     if (own) {
@@ -287,7 +319,9 @@ public class BookingService {
     }
     notificationService.notifyUser(order.getCustomer(), own ? MessageKind.own_change : MessageKind.cancelled, order, null,
         "Order " + order.getOrderNumber() + " is cancelled",
-        paid.signum() > 0 ? "Your " + MoneyService.text(paid) + " come back within 5 working days." : "Nothing has to be paid.");
+        paid.signum() == 0 && unchecked.signum() == 0 ? "Nothing has to be paid."
+            : ((paid.signum() > 0 ? "Your " + MoneyService.text(paid) + " come back within 5 working days. " : "")
+                + (unchecked.signum() > 0 ? "We are still checking your bKash payment of " + MoneyService.text(unchecked) + ". If we find it, you get it back within 5 working days." : "")).trim());
     return moneyService.shown(order);
   }
 
@@ -297,11 +331,7 @@ public class BookingService {
   OrderItem addLineAtTheDoor(LaundryOrder order, OrderItemRequest request) {
     OrderItem line = addLine(order, request);
     line.setQuantity(0);
-    int days = line.getServiceCategory().getServiceDays();
-    if (order.visit(StopKind.delivery).getDay().isBefore(ShopTime.today().plusDays(days))) {
-      throw new BadRequestException(line.getServiceCategory().getName() + " needs " + days
-          + " days, and the return is planned earlier. Please call the shop.");
-    }
+    sameDay.canBeAdded(order, line.getServiceCategory());
     return line;
   }
 
@@ -360,13 +390,8 @@ public class BookingService {
     return address;
   }
 
-  private static void checkReturnDay(LaundryOrder order) {
-    int days = order.serviceDays();
-    LocalDate earliest = order.visit(StopKind.pickup).getDay().plusDays(days);
-    if (order.visit(StopKind.delivery).getDay().isBefore(earliest)) {
-      throw new BadRequestException("The work needs " + days + (days == 1 ? " day" : " days")
-          + ". Please choose a return day from " + earliest + " on.");
-    }
+  private static String exactTimesOf(LaundryOrder order) {
+    return exactTimeOf(order.visit(StopKind.pickup)) + " " + exactTimeOf(order.visit(StopKind.delivery));
   }
 
   private static String exactTimeOf(Stop visit) {

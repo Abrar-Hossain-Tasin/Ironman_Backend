@@ -32,7 +32,7 @@ public record CountRequest(
     @NotBlank @Size(max = 120) String agreedName,
     @NotNull AgreedHow agreedHow,
     @Size(max = 20) String slipNumber,
-    @NotBlank @Pattern(regexp = "[A-Za-z0-9-]{1,12}", message = "can only have letters and digits") String bagNumber,
+    @NotBlank @Pattern(regexp = "[A-Za-z0-9-]{1,12}", message = "A bag number has only English letters and digits.") String bagNumber,
     @Min(1) @Max(20) int bagCount,
     @DecimalMin("-90") @DecimalMax("90") BigDecimal latitude,
     @DecimalMin("-180") @DecimalMax("180") BigDecimal longitude

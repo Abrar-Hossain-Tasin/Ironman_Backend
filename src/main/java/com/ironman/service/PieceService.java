@@ -5,6 +5,7 @@ import com.ironman.config.NotFoundException;
 import com.ironman.config.Right;
 import com.ironman.dto.order.ExtraPiecesRequest;
 import com.ironman.dto.order.ExtraPiecesResponse;
+import com.ironman.dto.order.NeverCameRequest;
 import com.ironman.dto.order.OrderResponse;
 import com.ironman.dto.shop.CheckRequest;
 import com.ironman.dto.shop.OpenBagRequest;
@@ -54,6 +55,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class PieceService {
+  /** It was in the count at the door, and not in the bag. */
+  private static final String WITH_THE_BAG = "with_delivery_man_to_shop";
+
   private final PrincipalService principalService;
   private final LaundryOrderRepository orderRepository;
   private final PieceRepository pieceRepository;
@@ -92,7 +96,7 @@ public class PieceService {
     countedLines(order, request).forEach((item, there) -> {
       count.getLines().add(new PieceCount.Line(item, there));
       List<Piece> fromTheDoor = order.getPieces().stream().filter(piece -> piece.isOf(item)).toList();
-      fromTheDoor.stream().skip(there).forEach(piece -> piece.isMissing("with_delivery_man_to_shop", order.visit(StopKind.pickup).getDeliveryMan()));
+      fromTheDoor.stream().skip(there).forEach(piece -> piece.isMissing(WITH_THE_BAG, order.visit(StopKind.pickup).getDeliveryMan()));
       for (int extra = fromTheDoor.size(); extra < there; extra++) {
         order.getPieces().add(pieceRepository.save(Piece.foundInTheBag(item)));
       }
@@ -389,7 +393,9 @@ public class PieceService {
   /** A loose piece lies on the table: which order is it, and where should it be? */
   @Transactional(readOnly = true)
   public TaggedPieceResponse findByTag(int number) {
-    UUID id = pieceRepository.findIdByTag(number).orElseThrow(() -> new NotFoundException("No piece in work has the tag " + number + "."));
+    UUID id = pieceRepository.findIdByTag(number).orElseThrow(() -> new NotFoundException(pieceRepository.findLastWithTag(number).flatMap(pieceRepository::findById)
+        .map(last -> "No piece in work has the tag " + number + ". The last one was: " + nameOf(last.getItem()) + ", " + last.getOrder().getOrderNumber() + ". It is packed.")
+        .orElse("No piece in work has the tag " + number + ".")));
     var place = pieceRepository.findPlace(id);
     return new TaggedPieceResponse(ShopOrderResponse.from(pieceRepository.findById(id).orElseThrow().getOrder()), id, place.getPlace(),
         place.getPerson() == null ? null : userRepository.findById(place.getPerson()).map(User::getFullName).orElse(null));
@@ -478,11 +484,10 @@ public class PieceService {
     if (extras.isEmpty()) {
       throw new BadRequestException("Nothing waits for an answer any more.");
     }
-    User me = principalService.currentUser();
     if (request.doThem()) {
       PriceRule.Bill bill = billWithExtras(order);
       if (bill.total().compareTo(request.total()) != 0) {
-        throw new BadRequestException("The total is " + bill.total().stripTrailingZeros().toPlainString() + " taka. Please tell the customer again.");
+        throw new BadRequestException("The total is " + MoneyService.text(bill.total()) + ". Please tell the customer again.");
       }
       extras.forEach(piece -> {
         piece.goesOnFrom(PartStep.sorted);
@@ -491,18 +496,8 @@ public class PieceService {
       });
       couponService.recount(order, bill.services());
       bill.writeInto(order);
-      var count = new PieceCount();
-      count.setOrder(order);
-      count.setKind(CountKind.office);
-      count.setCountedBy(me);
-      count.setAgreedName(request.agreedName().trim());
-      count.setAgreedHow(AgreedHow.call);
-      count.setAgreedTotal(bill.total());
-      count.setReason(extras.size() + (extras.size() == 1 ? " piece" : " pieces") + " more in the bag than at the door");
-      count.setCountedAt(Instant.now());
-      order.getItems().forEach(item -> count.getLines().add(new PieceCount.Line(item, (int) order.getPieces().stream()
-          .filter(piece -> piece.isOf(item) && !PieceMark.NEVER_HERE.contains(piece.getMark())).count())));
-      order.getCounts().add(countRepository.save(count));
+      PieceCount count = officeCount(order, request.agreedName().trim(), bill.total(),
+          extras.size() + (extras.size() == 1 ? " piece" : " pieces") + " more in the bag than at the door");
       notificationService.notifyUser(order.getCustomer(), MessageKind.count, order, count.getId(), "New count for " + order.getOrderNumber(),
           total(count) + " pieces, " + MoneyService.text(bill.total()) + ". Agreed by " + count.getAgreedName() + " in a call.");
     } else {
@@ -516,9 +511,74 @@ public class PieceService {
     return moneyService.shown(order);
   }
 
+  // ── The count at the door was wrong ──────────────────────────────────────────
+
+  /** What the shop did not find in the bag, and the bill without it. */
+  @Transactional(readOnly = true)
+  public ExtraPiecesResponse notInTheBag(UUID id) {
+    LaundryOrder order = orderRepository.findById(id).orElseThrow(PieceService::notFound);
+    boolean canChange = order.getStoppedAt() == null && OrderStatus.IN_THE_SHOP.contains(order.getStatus());
+    List<Piece> gone = canChange ? notInTheBag(order) : List.of();
+    var lines = order.getItems().stream().map(item -> new ExtraPiecesResponse.Line(item.getClothingType().getName(), item.getServiceCategory().getName(),
+        (int) gone.stream().filter(piece -> piece.isOf(item)).count(), item.getUnitPrice())).filter(line -> line.quantity() > 0).toList();
+    return new ExtraPiecesResponse(lines, billWithout(order, gone).total());
+  }
+
+  /** Nobody looks for these pieces any more, and nobody pays for them. Only with the customer's yes: it is their piece. */
+  @Transactional
+  public OrderResponse neverCame(UUID id, NeverCameRequest request) {
+    LaundryOrder order = lock(id);
+    order.mustNotBeStopped();
+    List<Piece> gone = notInTheBag(order);
+    if (gone.isEmpty() || !OrderStatus.IN_THE_SHOP.contains(order.getStatus())) {
+      throw new BadRequestException("The count cannot be changed any more.");
+    }
+    PriceRule.Bill bill = billWithout(order, gone);
+    if (bill.total().compareTo(request.total()) != 0) {
+      throw new BadRequestException("The total is " + MoneyService.text(bill.total()) + ". Please tell the customer again.");
+    }
+    String who = request.agreedName().trim();
+    gone.forEach(piece -> {
+      historyService.orderChanged(order.getId(), "piece", piece.getId(), "mark", PieceMark.missing, PieceMark.not_handed_over, who + " agreed in a call");
+      piece.neverCame();
+    });
+    couponService.recount(order, bill.services());
+    bill.writeInto(order);
+    PieceCount count = officeCount(order, who, bill.total(), gone.size() + (gone.size() == 1 ? " piece" : " pieces") + " fewer than at the door");
+    notificationService.notifyUser(order.getCustomer(), MessageKind.count, order, count.getId(), "New count for " + order.getOrderNumber(),
+        total(count) + " pieces, " + MoneyService.text(bill.total()) + ". Agreed by " + count.getAgreedName() + " in a call.");
+    return moneyService.shown(order);
+  }
+
+  private static List<Piece> notInTheBag(LaundryOrder order) {
+    return order.getPieces().stream().filter(piece -> piece.getMark() == PieceMark.missing && WITH_THE_BAG.equals(piece.getLastPlace())).toList();
+  }
+
+  private PriceRule.Bill billWithout(LaundryOrder order, List<Piece> gone) {
+    BigDecimal services = gone.stream().map(Piece::getPrice).reduce(order.getServicesTotal(), BigDecimal::subtract);
+    return PriceRule.bill(order, services, couponService.discountFor(order, services));
+  }
+
+  /** What the customer and the office have agreed on in a call counts from now on. */
+  private PieceCount officeCount(LaundryOrder order, String agreedName, BigDecimal total, String reason) {
+    var count = new PieceCount();
+    count.setOrder(order);
+    count.setKind(CountKind.office);
+    count.setCountedBy(principalService.currentUser());
+    count.setAgreedName(agreedName);
+    count.setAgreedHow(AgreedHow.call);
+    count.setAgreedTotal(total);
+    count.setReason(reason);
+    count.setCountedAt(Instant.now());
+    order.getItems().forEach(item -> count.getLines().add(new PieceCount.Line(item, (int) order.getPieces().stream()
+        .filter(piece -> piece.isOf(item) && !PieceMark.NEVER_HERE.contains(piece.getMark())).count())));
+    order.getCounts().add(countRepository.save(count));
+    return count;
+  }
+
   private PriceRule.Bill billWithExtras(LaundryOrder order) {
     BigDecimal services = waiting(order).stream().map(piece -> piece.getItem().getUnitPrice()).reduce(order.getServicesTotal(), BigDecimal::add);
-    return PriceRule.bill(services, order.getSettings(), order.getExtraTripCharge(), couponService.discountFor(order, services), order.creditsTogether());
+    return PriceRule.bill(order, services, couponService.discountFor(order, services));
   }
 
   private static List<Piece> waiting(LaundryOrder order) {

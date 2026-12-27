@@ -7,6 +7,7 @@ import com.ironman.model.PieceMark;
 import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -27,6 +28,11 @@ public interface LaundryOrderRepository
   List<LaundryOrder> findByCustomerIdOrderByCreatedAtDesc(UUID customerId);
 
   Optional<LaundryOrder> findByOrderNumber(String orderNumber);
+
+  List<LaundryOrder> findTop5ByOrderNumberEndingWithOrderByCreatedAtDesc(String end);
+
+  /** The same booking once more, because its answer got lost on the way. */
+  Optional<LaundryOrder> findByCustomerIdAndBookingKey(UUID customerId, UUID bookingKey);
 
   List<LaundryOrder> findByStatusOrderByPickedUpAt(OrderStatus status);
 
@@ -60,6 +66,12 @@ public interface LaundryOrderRepository
       select o.orderNumber from LaundryOrder o where o.status in ?2 and exists (select 1 from OrderItem i where i.order = o and i.serviceCategory.id = ?1)
       order by o.promisedDay, o.orderNumber""")
   List<String> findNotReadyWith(UUID service, Collection<OrderStatus> statuses);
+
+  /** Promised for the day of the pickup. That day is over, and nobody has looked yet whether everything came back. */
+  @Query("""
+      select s.order.id from Stop s where s.kind = com.ironman.model.StopKind.delivery and s.tripNumber = 1 and s.day < ?1
+      and s.order.sameDay = true and s.order.sameDayResult is null and s.order.pickedUpAt is not null and s.order.status <> com.ironman.model.OrderStatus.cancelled""")
+  List<UUID> findSameDayPromisesBefore(LocalDate day);
 
   @Query("select p.order.id from OrderPart p where p.id = ?1")
   Optional<UUID> findIdOfPart(UUID part);

@@ -52,6 +52,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class DoorService {
   /** So long he waits, and he calls twice. */
   private static final Duration WAIT = Duration.ofMinutes(5);
+  /** Two taps in one second are one call. */
+  private static final Duration BETWEEN_CALLS = Duration.ofMinutes(1);
 
   private final PrincipalService principalService;
   private final StopRepository stopRepository;
@@ -133,6 +135,37 @@ public class DoorService {
     return shown(stop);
   }
 
+  /** Tapped at the wrong visit, or too early. First he is not at the door any more, and then not on the way. */
+  @Transactional
+  public DoorStopResponse oneStepBack(UUID id, TapRequest request) {
+    Stop stop = lockMine(id, request.tap());
+    if (!phoneActions.isNew(request.tap(), "one_step_back", stop) || isOpen(stop).getState() == StopState.planned) {
+      return shown(stop);
+    }
+    User me = stop.getDeliveryMan();
+    LaundryOrder order = stop.getOrder();
+    Instant leftAt = stop.getOnTheWayAt();
+    Instant when = notBefore(stop.getArrivedAt() == null ? leftAt : stop.getArrivedAt(), request.tap().when());
+    boolean stillOnTheWay = stop.getState() == StopState.arrived && leftAt != null
+        && stopRepository.findIdsByDeliveryManIdAndState(me.getId(), StopState.on_the_way).isEmpty();
+    stop.setArrivedAt(null);
+    if (stillOnTheWay) {
+      stop.setState(StopState.on_the_way);
+      return shown(stop);
+    }
+    stop.setState(StopState.planned);
+    stop.setOnTheWayAt(null);
+    if (stop.getKind() == StopKind.pickup) {
+      orderSteps.to(order, OrderStatus.pickup_planned, me, when, "Tapped by mistake. Nobody was on the way yet");
+    }
+    if (leftAt != null && notificationService.wasTold(order, MessageKind.on_the_way, leftAt)) {
+      notificationService.notifyUser(order.getCustomer(), MessageKind.on_the_way, order, null, "Not on the way yet: " + order.getOrderNumber(),
+          me.getFullName() + " tapped by mistake and is not on the way to you yet."
+              + (stop.getDay().isBefore(ShopTime.today()) ? "" : " Your time stays as it was: " + StopService.timeOf(stop) + "."));
+    }
+    return shown(stop);
+  }
+
   /** The time, the place and both calls stay with the visit. The customer chooses a new time. */
   @Transactional
   public DoorStopResponse nobodyHome(UUID id, NobodyHomeRequest request) {
@@ -146,6 +179,9 @@ public class DoorService {
     Instant when = notBefore(stop.getArrivedAt(), request.tap().when());
     if (request.firstCallAt() == null || request.secondCallAt() == null) {
       throw new BadRequestException("Please call twice first.");
+    }
+    if (request.secondCallAt().isBefore(request.firstCallAt().plus(BETWEEN_CALLS))) {
+      throw new BadRequestException("Please wait one minute between the two calls.");
     }
     if (when.isBefore(stop.getArrivedAt().plus(WAIT))) {
       throw new BadRequestException("Please wait five minutes. Maybe somebody still comes to the door.");
@@ -191,16 +227,15 @@ public class DoorService {
 
     var services = PriceRule.services(counted.entrySet().stream()
         .map(line -> new PriceRule.Line(line.getValue(), line.getKey().getUnitPrice())).toList());
-    var bill = PriceRule.bill(services, order.getSettings(), order.getExtraTripCharge(), couponService.recount(order, services),
-        order.creditsTogether());
+    var bill = PriceRule.bill(order, services, couponService.recount(order, services));
     if (bill.total().compareTo(request.total()) != 0) {
       if (request.tap().cameLate()) {
         // The clothes are with him, and the customer has said yes to the other amount. The office calls
         phoneActions.lookAtIt(request.tap(), request, "The customer said yes to " + MoneyService.text(request.total())
             + ", but it is " + MoneyService.text(bill.total()) + ".");
       } else {
-        throw new BadRequestException("The total is " + bill.total().stripTrailingZeros().toPlainString()
-            + " taka. Please load the page again and show it to the customer.");
+        throw new BadRequestException("The total is " + MoneyService.text(bill.total())
+            + ". Please load the page again and show it to the customer.");
       }
     }
     Instant when = notBefore(stop.getArrivedAt() == null ? stop.getOnTheWayAt() : stop.getArrivedAt(), request.tap().when());
@@ -229,8 +264,9 @@ public class DoorService {
     stop.setState(StopState.done);
     finish(stop, when, request.latitude(), request.longitude());
     orderSteps.to(order, OrderStatus.picked_up, me, when, null);
+    phoneActions.isDoneNow(stop, "door_count");
 
-    String total = "BDT " + bill.total().stripTrailingZeros().toPlainString();
+    String total = MoneyService.text(bill.total());
     notificationService.notifyUser(order.getCustomer(), MessageKind.count, order, stop.getId(), "We have your clothes: " + order.getOrderNumber(),
         pieces + (pieces == 1 ? " piece, " : " pieces, ") + total + ". Counted by " + me.getFullName() + ", agreed by "
             + count.getAgreedName() + ".");
@@ -301,6 +337,12 @@ public class DoorService {
     notificationService.notifyUser(order.getCustomer(), paid.isEmpty() ? MessageKind.delivered : MessageKind.payment, order, stop.getId(),
         "Delivered: " + order.getOrderNumber(), me.getFullName() + " gave the parcel to " + receiver + "." + paid
             + (later > 0 ? " " + later + (later == 1 ? " piece follows, " : " pieces follow, ") + "this trip is free." : "") + " Your receipt is on the page of the order.");
+    if (rest.signum() > 0 && !order.isPayLater()) {
+      notificationService.notifyUser(me, MessageKind.payment_not_found, order, stop.getId(), "Not paid in full: " + order.getOrderNumber(),
+          (usedBefore ? "The bKash number " + request.transactionId().trim() + " was used before. "
+              : "Your phone showed " + MoneyService.text(request.due()) + ", but " + MoneyService.text(due) + " were due. ")
+              + MoneyService.text(rest) + " are still due. The office has it on its list and calls the customer.");
+    }
     parcelService.offerRest(order, me);
     return shown(stop);
   }
@@ -368,6 +410,9 @@ public class DoorService {
   }
 
   private Stop checked(Stop stop) {
+    if (stop.getState() == StopState.cancelled && isWith(principalService.currentUser(), stop)) {
+      throw new NotFoundException("This order was cancelled in the meantime. If you have clothes or money of it, please call the office.");
+    }
     boolean over = stop.getState() == StopState.cancelled
         || stop.getFinishedAt() != null && stop.getFinishedAt().isBefore(ShopTime.startOf(ShopTime.today()));
     if (!isWith(principalService.currentUser(), stop) || over) {

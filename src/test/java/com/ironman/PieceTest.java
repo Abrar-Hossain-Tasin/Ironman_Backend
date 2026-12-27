@@ -164,6 +164,9 @@ class PieceTest extends ApiTest {
     String suit = piece(shop, order, "Suit");
     assertThat(shop.stainExpert().api().get("/shop/stains").ok().<List<String>>read("$[*].orderId")).contains(order.toString());
     shop.packer().api().post("/shop/pieces/" + suit + "/question", "text", "May we?").refused(403);
+    // The customer has to see what the question is about
+    assertThat(shop.stainExpert().api().post("/shop/pieces/" + suit + "/question", "text", "May we?").refused(400).text("$.detail")).contains("take a photo");
+    photographed(shop, suit);
     shop.stainExpert().api().post("/shop/pieces/" + suit + "/question", "text", "The stain is old. Shall we try a stronger cleaner?").ok();
     shop.stainExpert().api().post("/shop/pieces/" + suit + "/question", "text", "And the other stain?").refused(400);
     shop.next(part, "sorted").refused(400);
@@ -187,11 +190,12 @@ class PieceTest extends ApiTest {
     shop.open(order, 4).ok();
     UUID part = shop.part(order, "laundry");
     String shirt = piece(shop, order, "Shirt");
+    photographed(shop, shirt);
     shop.shiftLead().api().post("/shop/pieces/" + shirt + "/question", "text", "Shall we try?").ok();
     shop.next(part, "sorted").ok();
     shop.next(part, "cleaning").ok();
     shop.stainExpert().api().upload("/shop/pieces/" + shirt + "/photos", photo("jpg"), Instant.now()).ok(); // it still lies there untouched
-    assertThat(shop.seenBy(customer, order).<List<Object>>read("$.pieceNotes[0].photos")).hasSize(1);
+    assertThat(shop.seenBy(customer, order).<List<Object>>read("$.pieceNotes[0].photos")).hasSize(2);
     shop.next(part, "ironing").ok();
     assertThat(shop.check(shop.packer(), part, true, 0).refused(400).text()).contains("load the page again");
     answer(shop.operations(), shop, order, true);
@@ -219,7 +223,7 @@ class PieceTest extends ApiTest {
     var customer = customer();
     UUID order = shop.inTheShop(customer, shop.item(1, "Shirt", "Wash"));
     shop.open(order, 1).ok();
-    shop.stainExpert().api().post("/shop/pieces/" + piece(shop, order, "Shirt") + "/question", "text", "Shall we try?").ok();
+    shop.stainExpert().api().post("/shop/pieces/" + photographed(shop, piece(shop, order, "Shirt")) + "/question", "text", "Shall we try?").ok();
     String question = shop.seenBy(customer, order).text("$.pieceNotes[0].question.id");
     assertThat(db.queryForObject("select answer_due_at = ((now() at time zone 'Asia/Dhaka')::date + 2)::timestamp at time zone 'Asia/Dhaka' from piece_questions where id = ?::uuid",
         Boolean.class, question)).isTrue(); // the end of the next day
@@ -241,6 +245,8 @@ class PieceTest extends ApiTest {
     shop.open(order, 1, 4).ok();
     String saree = piece(shop, order, "Saree");
     shop.stainExpert().api().post("/shop/pieces/" + saree + "/refuse", "text", "").refused(400);
+    assertThat(shop.stainExpert().api().post("/shop/pieces/" + saree + "/refuse", "text", "The silk is too old").refused(400).text("$.detail")).contains("take a photo");
+    photographed(shop, saree);
     shop.stainExpert().api().post("/shop/pieces/" + saree + "/refuse", "text", "The silk is too old").ok();
     shop.stainExpert().api().post("/shop/pieces/" + saree + "/refuse", "text", "The silk is too old").refused(400);
     var seen = shop.seenBy(customer, order);
@@ -251,10 +257,28 @@ class PieceTest extends ApiTest {
 
     UUID only = shop.inTheShop(customer(), shop.item(1, "Saree", "Dry Clean"));
     shop.open(only, 1).ok();
-    shop.shiftLead().api().post("/shop/pieces/" + piece(shop, only, "Saree") + "/refuse", "text", "Too old").ok();
+    shop.shiftLead().api().post("/shop/pieces/" + photographed(shop, piece(shop, only, "Saree")) + "/refuse", "text", "Too old").ok();
     assertThat(shop.seenByOffice(only).money("$.totalAmount")).isEqualByComparingTo("0"); // nothing was done at all
     shop.next(shop.part(only, "dry_cleaning"), "sorted").ok(); // straight to the packer
     shop.ready(shop.part(only, "dry_cleaning")).ok();
+  }
+
+  /** The jacket goes back untouched, and the saree still waits for the customer's answer. So nothing goes to the packer yet. */
+  @Test
+  void anOrderWaitsForTheAnswerEvenIfTheOtherPieceIsRefused() {
+    var shop = shop();
+    UUID order = shop.inTheShop(customer(), shop.item(1, "Saree", "Dry Clean"), shop.item(1, "Suit", "Dry Clean"));
+    shop.open(order, 1, 1).ok();
+    UUID part = shop.part(order, "dry_cleaning");
+    var expert = shop.stainExpert().api();
+    expert.post("/shop/pieces/" + photographed(shop, piece(shop, order, "Saree")) + "/question", "text", "The stain is old. Shall we try?").ok();
+    expert.post("/shop/pieces/" + photographed(shop, piece(shop, order, "Suit")) + "/refuse", "text", "We do not clean this material").ok();
+    assertThat(shop.next(part, "sorted").refused(400).text("$.detail")).contains("waits for the customer's answer");
+    assertThat(shop.seenByOffice(order).text("$.status")).isEqualTo("sorted");
+
+    answer(shop.operations(), shop, order, true);
+    shop.next(part, "sorted").ok();
+    assertThat(shop.seenByOffice(order).text("$.status")).isEqualTo("cleaning"); // the saree has not missed its work
   }
 
   // ── The final check and the pay count ────────────────────────────────────────
@@ -351,7 +375,7 @@ class PieceTest extends ApiTest {
     UUID part = shop.part(order, "laundry");
     String shirt = piece(shop, order, "Shirt");
     shop.operations().api().post("/orders/" + order + "/rest-later").refused(400); // nothing holds it up
-    shop.stainExpert().api().post("/shop/pieces/" + shirt + "/question", "text", "Shall we try?").ok();
+    shop.stainExpert().api().post("/shop/pieces/" + photographed(shop, shirt) + "/question", "text", "Shall we try?").ok();
     shop.next(part, "sorted").ok();
     shop.next(part, "cleaning").ok();
     customer.api().post("/orders/" + order + "/rest-later").refused(400); // there is still time until the return day
@@ -492,6 +516,12 @@ class PieceTest extends ApiTest {
 
   private List<String> places(UUID order) {
     return db.queryForList("select count(*) || ' ' || place from piece_places where order_id = ? group by place", String.class, order);
+  }
+
+  /** @return the same piece */
+  private static String photographed(Shop shop, String piece) {
+    shop.stainExpert().api().upload("/shop/pieces/" + piece + "/photos", photo("jpg"), Instant.now()).ok();
+    return piece;
   }
 
   private static byte[] photo(String type) {

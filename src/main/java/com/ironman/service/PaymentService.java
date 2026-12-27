@@ -17,6 +17,7 @@ import com.ironman.model.PaidWith;
 import com.ironman.model.Payment;
 import com.ironman.model.Stop;
 import com.ironman.model.User;
+import com.ironman.model.UserRole;
 import com.ironman.repository.CashEnvelopeRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.PaymentRepository;
@@ -26,6 +27,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +44,7 @@ public class PaymentService {
   private final PaymentRepository paymentRepository;
   private final CashEnvelopeRepository envelopeRepository;
   private final MoneyService moneyService;
+  private final CashService cashService;
   private final HistoryService historyService;
   private final NotificationService notificationService;
 
@@ -73,7 +76,9 @@ public class PaymentService {
   public PaymentsResponse between(LocalDate from, LocalDate to) {
     LocalDate last = to == null ? ShopTime.today() : to;
     List<PaymentResponse> payments = paymentRepository.findBetween(from == null ? last : from, last).stream().map(PaymentResponse::from).toList();
-    return new PaymentsResponse(paymentRepository.findToCheck().stream().map(PaymentResponse::from).toList(), payments,
+    List<PaymentResponse> toCheck = paymentRepository.findToCheck().stream().map(PaymentResponse::from).toList();
+    List<String> numbers = toCheck.stream().map(PaymentResponse::transactionId).filter(Objects::nonNull).toList();
+    return new PaymentsResponse(toCheck, paymentRepository.findRefused(numbers).stream().map(PaymentsResponse.Refused::from).toList(), payments,
         received(payments, PaidWith.cash), received(payments, PaidWith.bkash));
   }
 
@@ -94,7 +99,7 @@ public class PaymentService {
       return PaymentResponse.from(payment);
     }
     if (amount != null && amount.compareTo(payment.getAmount()) != 0) {
-      payment = replace(payment, amount, me);
+      payment = replace(payment, amount, "bKash shows " + instead(payment, amount), me);
     }
     payment.lookedUp(true, me);
     LaundryOrder order = payment.getOrder();
@@ -113,7 +118,9 @@ public class PaymentService {
     }
     checkOpen(payment);
     if (payment.getMethod() == PaidWith.cash) {
-      payment.strikeOut(principalService.currentUser(), "This cash was not there: " + payment.getToCheck());
+      User me = principalService.currentUser();
+      payment.strikeOut(me, "This cash was not there: " + payment.getToCheck(), dayToCorrect(payment));
+      tellTheOwner(payment, MoneyService.text(payment.getAmount()) + " in cash were written down by mistake and do not count.", me, "This cash was not there");
       return PaymentResponse.from(payment);
     }
     payment.lookedUp(false, principalService.currentUser());
@@ -127,6 +134,66 @@ public class PaymentService {
     order.parcelIsWith().ifPresent(man -> notificationService.notifyUser(man, MessageKind.payment_not_found, order, payment.getId(),
         "Please take money: " + order.getOrderNumber(), "The bKash payment was not found. " + amount + " more are due."));
     return PaymentResponse.from(payment);
+  }
+
+  /**
+   * A payment that was written down wrong. It stays in the list, struck out, and does not count any more.
+   *
+   * @param amount the right one: it takes the place of the wrong one, with the same person, number and envelope. Null: this payment never came
+   */
+  @Transactional
+  public PaymentResponse strikeOut(UUID id, String reason, BigDecimal amount) {
+    Payment wrong = lockAny(id);
+    if (wrong.getStruckAt() != null || Boolean.FALSE.equals(wrong.getBkashFound())) {
+      throw new BadRequestException("This payment does not count any more already.");
+    }
+    if (amount != null && amount.compareTo(wrong.getAmount()) == 0) {
+      throw new BadRequestException("This is the amount that is written down already.");
+    }
+    User me = principalService.currentUser();
+    Payment result = wrong;
+    if (amount == null) {
+      wrong.strikeOut(me, reason.trim(), dayToCorrect(wrong));
+      paymentRepository.flush();
+    } else {
+      result = replace(wrong, amount, instead(wrong, amount) + ": " + reason.trim(), me);
+      if (wrong.getBkashFound() != null) {
+        result.lookedUp(true, me);
+      }
+    }
+    tellAboutTheCorrection(wrong, amount, me, reason.trim());
+    return PaymentResponse.from(result);
+  }
+
+  /** Everybody who was told the wrong amount, or who carries this cash or the parcel. */
+  private void tellAboutTheCorrection(Payment wrong, BigDecimal amount, User me, String reason) {
+    LaundryOrder order = wrong.getOrder();
+    BigDecimal due = moneyService.of(order).dueNow();
+    String how = wrong.getMethod() == PaidWith.cash ? " in cash" : " by bKash";
+    String what = amount == null ? MoneyService.text(wrong.getAmount()) + how + " were written down by mistake and do not count."
+        : MoneyService.text(amount) + how + ", not " + MoneyService.text(wrong.getAmount()) + ".";
+    notificationService.notifyUser(order.getCustomer(), MessageKind.payment, order, null, "Payment corrected: " + order.getOrderNumber(),
+        what + (due.signum() > 0 ? " " + MoneyService.text(due) + " are still due." : ""));
+    if (amount == null || amount.compareTo(wrong.getAmount()) < 0) {
+      tellTheOwner(wrong, what, me, reason);
+    }
+    if (wrong.getCashHolder() != null) {
+      notificationService.notifyUser(wrong.getCashHolder(), MessageKind.cash, order, null, "Cash on your name corrected: " + order.getOrderNumber(),
+          what + " Corrected by " + me.getFullName() + ": " + reason);
+    }
+    if (due.signum() > 0) {
+      order.parcelIsWith().ifPresent(man -> notificationService.notifyUser(man, MessageKind.payment, order, null, "Please take money: " + order.getOrderNumber(),
+          "A payment was corrected. " + MoneyService.text(due) + " are due now."));
+    }
+  }
+
+  /** Who counts the cash can also make it smaller in the books. So a second person hears it. */
+  private void tellTheOwner(Payment wrong, String what, User me, String reason) {
+    if (me.getRole() != UserRole.owner) {
+      LaundryOrder order = wrong.getOrder();
+      notificationService.notifyOwner(MessageKind.payment, order, null, "Payment made smaller: " + order.getOrderNumber(),
+          what + " Corrected by " + me.getFullName() + ": " + reason);
+    }
   }
 
   /** Paid in the shop, or a number that the customer said in a call. A number is looked up like every other one. */
@@ -254,23 +321,50 @@ public class PaymentService {
     return payment;
   }
 
-  private Payment replace(Payment wrong, BigDecimal amount, User me) {
-    wrong.strikeOut(me, "bKash shows " + MoneyService.text(amount) + " instead of " + MoneyService.text(wrong.getAmount()));
+  private static String instead(Payment wrong, BigDecimal amount) {
+    return MoneyService.text(amount) + " instead of " + MoneyService.text(wrong.getAmount());
+  }
+
+  private Payment replace(Payment wrong, BigDecimal amount, String why, User me) {
+    LocalDate day = dayToCorrect(wrong);
+    wrong.strikeOut(me, why, day);
     paymentRepository.saveAndFlush(wrong); // first, because the number may be there only once
-    var right = payment(wrong.getOrder(), PaidWith.bkash, amount, wrong.getPaidByName());
+    var right = payment(wrong.getOrder(), wrong.getMethod(), amount, wrong.getPaidByName());
     right.setStop(wrong.getStop());
     right.setCollectedBy(wrong.getCollectedBy());
     right.setCollectedAt(wrong.getCollectedAt());
+    right.setBusinessDay(day);
+    right.setCashHolder(wrong.getCashHolder());
+    right.setEnvelope(wrong.getEnvelope());
     right.setPaymentReference(wrong.getPaymentReference());
     right.setPayerPhone(wrong.getPayerPhone());
-    return paymentRepository.save(right);
+    right.setNotes(wrong.getNotes());
+    return paymentRepository.saveAndFlush(right);
+  }
+
+  /** While the books of its day are open, that day itself is put right. After that a correction is a new entry of today. */
+  private LocalDate dayToCorrect(Payment wrong) {
+    LocalDate today = ShopTime.today();
+    boolean open = cashService.lock(wrong.getBusinessDay()).getBooksClosedAt() == null;
+    if (wrong.getBusinessDay().isBefore(today)) {
+      cashService.lock(today);
+    }
+    return open ? wrong.getBusinessDay() : today;
+  }
+
+  /** What the office looks up: a bKash number, or cash that did not fit. */
+  private Payment lock(UUID id) {
+    Payment payment = lockAny(id);
+    if (payment.getMethod() != PaidWith.bkash && payment.getToCheck() == null) {
+      throw new NotFoundException("Payment not found");
+    }
+    return payment;
   }
 
   /** First the order, so that nobody hands over a parcel while its payment is looked up. */
-  private Payment lock(UUID id) {
+  private Payment lockAny(UUID id) {
     paymentRepository.findOrderOf(id).ifPresent(orderRepository::findForUpdate);
-    return paymentRepository.findById(id).filter(payment -> payment.getMethod() == PaidWith.bkash || payment.getToCheck() != null)
-        .orElseThrow(() -> new NotFoundException("Payment not found"));
+    return paymentRepository.findById(id).orElseThrow(() -> new NotFoundException("Payment not found"));
   }
 
   private static void checkOpen(Payment payment) {

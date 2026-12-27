@@ -11,6 +11,7 @@ import com.ironman.dto.pricing.NumbersRequest;
 import com.ironman.dto.pricing.NumbersResponse;
 import com.ironman.dto.pricing.WindowRequest;
 import com.ironman.model.Area;
+import com.ironman.model.DiscountType;
 import com.ironman.model.ShopSettings;
 import com.ironman.model.TimeWindow;
 import com.ironman.model.User;
@@ -38,13 +39,19 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class SettingsService {
+  /** For the same day. More is a typing mistake. */
+  private static final BigDecimal MOST_PERCENT = BigDecimal.valueOf(300);
+
   /** What stands in the history, and where to read it. */
   private static final Map<String, Function<ShopSettings, Object>> NUMBERS = new LinkedHashMap<>();
 
   static {
+    NUMBERS.put("delivery_charge_on", numbers -> numbers.isDeliveryChargeOn() ? "on" : "off");
     NUMBERS.put("delivery_charge", numbers -> plain(numbers.getDeliveryCharge()));
     NUMBERS.put("free_delivery_from", numbers -> plain(numbers.getFreeDeliveryFrom()));
     NUMBERS.put("extra_trip_charge", numbers -> plain(numbers.getExtraTripCharge()));
+    NUMBERS.put("same_day", numbers -> numbers.isSameDayOn() ? "on" : "off");
+    NUMBERS.put("same_day_price", numbers -> numbers.getSameDayType() == DiscountType.percent ? plain(numbers.getSameDayValue()) + "%" : MoneyService.text(numbers.getSameDayValue()));
     NUMBERS.put("change_amount", numbers -> plain(numbers.getChangeAmount()));
     NUMBERS.put("credit_limit", numbers -> plain(numbers.getCreditLimit()));
     NUMBERS.put("credit_days", ShopSettings::getCreditDays);
@@ -56,10 +63,11 @@ public class SettingsService {
     NUMBERS.put("pay_cuts", numbers -> numbers.isPayCutsAllowed() ? "on" : "off");
     NUMBERS.put("piece_limit", ShopSettings::getDefaultPieceLimit);
     NUMBERS.put("weekly_day_off", ShopSettings::getWeeklyDayOff);
+    NUMBERS.put("same_day_pieces", ShopSettings::getSameDayPieces);
   }
 
-  /** Whoever counts the money must not say where customers send it, or how much may be given away. */
-  private static final Set<String> ONLY_THE_OWNER = Set.of("credit_limit", "credit_days", "loss_factor", "bkash_number", "bkash_kind", "shop_phone", "shop_email", "pay_cuts");
+  /** Whoever counts the money must not say where customers send it, or how much may be given away. A free pickup is what the owner promises. */
+  private static final Set<String> ONLY_THE_OWNER = Set.of("delivery_charge_on", "credit_limit", "credit_days", "loss_factor", "bkash_number", "bkash_kind", "shop_phone", "shop_email", "pay_cuts");
 
   private final AreaRepository areaRepository;
   private final TimeWindowRepository windowRepository;
@@ -148,11 +156,18 @@ public class SettingsService {
 
   @Transactional
   public NumbersResponse changeNumbers(NumbersRequest request) {
+    if (request.sameDayType() == DiscountType.percent && request.sameDayValue().compareTo(MOST_PERCENT) > 0) {
+      throw new BadRequestException("The extra price for the same day is at most " + MOST_PERCENT + " percent.");
+    }
     ShopSettings before = numbers();
     ShopSettings after = change(request.reason(), next -> {
+      next.setDeliveryChargeOn(request.deliveryChargeOn());
       next.setDeliveryCharge(request.deliveryCharge());
       next.setFreeDeliveryFrom(request.freeDeliveryFrom());
       next.setExtraTripCharge(request.extraTripCharge());
+      next.setSameDayOn(request.sameDayOn());
+      next.setSameDayType(request.sameDayType());
+      next.setSameDayValue(request.sameDayValue());
       next.setChangeAmount(request.changeAmount());
       next.setCreditLimit(request.creditLimit());
       next.setCreditDays(request.creditDays());
@@ -164,7 +179,7 @@ public class SettingsService {
       next.setPayCutsAllowed(request.payCutsAllowed());
     });
     if (principalService.currentUser().getRole() != UserRole.owner && ONLY_THE_OWNER.stream().anyMatch(what -> isOther(before, after, what))) {
-      throw new BadRequestException("Only the owner changes the phone numbers, the e-mail address, the credits, the limit for lost pieces and the cuts from a pay.");
+      throw new BadRequestException("Only the owner changes whether the delivery is free, the phone numbers, the e-mail address, the credits, the limit for lost pieces and the cuts from a pay.");
     }
     return numbersForTheOffice();
   }

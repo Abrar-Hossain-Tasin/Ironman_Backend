@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -21,9 +22,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class NotificationController {
   private final NotificationService notificationService;
 
+  /** @param language what the page shows now. Nothing: the language of the account */
   @GetMapping
-  public List<NotificationResponse> mine() {
-    return notificationService.mine();
+  public List<NotificationResponse> mine(@RequestParam(required = false) String language) {
+    return notificationService.mine(language);
   }
 
   @PutMapping("/{id}/read")

@@ -1,18 +1,24 @@
 package com.ironman.service;
 
 import com.ironman.config.BadRequestException;
+import com.ironman.config.WholeTaka;
 import com.ironman.config.NotFoundException;
+import com.ironman.config.ShopTime;
 import com.ironman.dto.order.CouponRequest;
 import com.ironman.dto.order.CouponResponse;
 import com.ironman.model.Coupon;
 import com.ironman.model.CouponRedemption;
+import com.ironman.model.DiscountType;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.User;
 import com.ironman.repository.CouponRedemptionRepository;
 import com.ironman.repository.CouponRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -23,9 +29,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class CouponService {
+  private static final String HISTORY = "coupon";
+  private static final String NO_LIMIT = "no limit";
 
   private final CouponRepository couponRepository;
   private final CouponRedemptionRepository redemptionRepository;
+  private final PrincipalService principalService;
+  private final HistoryService historyService;
 
   /** A coupon that may be used, and what it takes off. */
   public record Applied(Coupon coupon, BigDecimal discount) {}
@@ -116,7 +126,7 @@ public class CouponService {
       throw new BadRequestException("Coupon usage limit reached");
     }
     if (services.compareTo(coupon.getMinOrderAmount()) < 0) {
-      throw new BadRequestException("Minimum order amount for this coupon is BDT " + coupon.getMinOrderAmount());
+      throw new BadRequestException("Minimum order amount for this coupon is " + MoneyService.text(coupon.getMinOrderAmount()));
     }
     if (redemptionRepository.countUses(coupon.getId(), customer.getId()) >= coupon.getMaxUsesPerUser()) {
       throw new BadRequestException("You have already used this coupon");
@@ -135,15 +145,28 @@ public class CouponService {
     }
     Coupon coupon = new Coupon();
     apply(coupon, request);
-    return CouponResponse.from(couponRepository.save(coupon));
+    coupon.setCreatedBy(principalService.currentUser().getId());
+    couponRepository.save(coupon);
+    historyService.changed(HISTORY, coupon.getId(), "coupon_created", null, summary(coupon), isEmpty(request.reason()) ? "New coupon" : request.reason().trim());
+    return CouponResponse.from(coupon);
   }
 
   @Transactional
   public CouponResponse update(UUID id, CouponRequest request) {
     Coupon coupon = couponRepository.findById(id)
         .orElseThrow(() -> new NotFoundException("Coupon not found"));
+    if (isEmpty(request.reason())) {
+      throw new BadRequestException("Please write down why this coupon is changed.");
+    }
+    var before = whatCanChange(coupon);
+    String description = coupon.getDescription();
     apply(coupon, request);
     coupon.setUpdatedAt(Instant.now());
+    whatCanChange(coupon).forEach((what, value) -> historyService.changedIfOther(HISTORY, id, what, before.get(what), value, request.reason()));
+    if (!Objects.equals(description, coupon.getDescription())) {
+      // Somebody's name can stand in it, and the history keeps everything. So it says only that it changed
+      historyService.changed(HISTORY, id, "description", null, null, request.reason().trim());
+    }
     return CouponResponse.from(couponRepository.save(coupon));
   }
 
@@ -151,6 +174,7 @@ public class CouponService {
   public void delete(UUID id) {
     Coupon coupon = couponRepository.findById(id)
         .orElseThrow(() -> new NotFoundException("Coupon not found"));
+    historyService.changedIfOther(HISTORY, id, "active", coupon.isActive(), false, "Switched off");
     coupon.setActive(false);
     coupon.setUpdatedAt(Instant.now());
     couponRepository.save(coupon);
@@ -198,7 +222,44 @@ public class CouponService {
         .toList();
   }
 
+  /** "10% off, up to BDT 50, any number of uses": what a new coupon can cost. */
+  private static String summary(Coupon coupon) {
+    return discount(coupon) + (coupon.getMaxDiscountAmount() == null ? "" : ", up to " + MoneyService.text(coupon.getMaxDiscountAmount()))
+        + (coupon.getMinOrderAmount().signum() == 0 ? "" : ", from " + MoneyService.text(coupon.getMinOrderAmount()) + " on")
+        + (coupon.getMaxUses() == null ? ", any number of uses" : ", at most " + coupon.getMaxUses() + " uses");
+  }
+
+  private static String discount(Coupon coupon) {
+    return coupon.getDiscountType() == DiscountType.percent ? number(coupon.getDiscountValue()) + "% off" : MoneyService.text(coupon.getDiscountValue()) + " off";
+  }
+
+  /** As the history shows it. */
+  private static Map<String, Object> whatCanChange(Coupon coupon) {
+    var values = new LinkedHashMap<String, Object>();
+    values.put("code", coupon.getCode());
+    values.put("discount", discount(coupon));
+    values.put("min_order", number(coupon.getMinOrderAmount()));
+    values.put("max_discount", coupon.getMaxDiscountAmount() == null ? NO_LIMIT : number(coupon.getMaxDiscountAmount()));
+    values.put("valid_from", coupon.getValidFrom() == null ? NO_LIMIT : ShopTime.textWithTime(coupon.getValidFrom()));
+    values.put("valid_to", coupon.getValidTo() == null ? NO_LIMIT : ShopTime.textWithTime(coupon.getValidTo()));
+    values.put("max_uses", coupon.getMaxUses() == null ? NO_LIMIT : coupon.getMaxUses());
+    values.put("uses_per_customer", coupon.getMaxUsesPerUser());
+    values.put("active", coupon.isActive());
+    return values;
+  }
+
+  /** 10 and 10.00 are the same. */
+  private static String number(BigDecimal value) {
+    return value.stripTrailingZeros().toPlainString();
+  }
+
   private void apply(Coupon coupon, CouponRequest request) {
+    if (request.discountType() == DiscountType.fixed && !WholeTaka.Check.isWhole(request.discountValue()) || !WholeTaka.Check.isWhole(request.maxDiscountAmount())) {
+      throw new BadRequestException("Please enter a whole number, without a comma or point.");
+    }
+    if (request.validFrom() != null && request.validTo() != null && !request.validTo().isAfter(request.validFrom())) {
+      throw new BadRequestException("The coupon has to end after it begins.");
+    }
     coupon.setCode(request.code().trim().toUpperCase());
     coupon.setDescription(request.description());
     coupon.setDiscountType(request.discountType());

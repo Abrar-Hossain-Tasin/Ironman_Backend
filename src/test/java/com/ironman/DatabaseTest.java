@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataAccessException;
 
@@ -52,6 +53,21 @@ class DatabaseTest extends ApiTest {
     var twoTaps = IntStream.range(0, 8).parallel().mapToObj(i -> visitor().post("/auth/register", "fullName", "Two taps",
         "phone", phone, "code", code, "password", PASSWORD).status()).toList();
     assertThat(twoTaps).allMatch(state -> List.of(200, 400).contains(state)).containsOnlyOnce(200);
+  }
+
+  /** The way back is planned from 16 to 20 o'clock. From when on is the order in the list of problems? */
+  @ParameterizedTest
+  @CsvSource({
+      "delivery, ironing, false, 12:00", // four hours before, there is still time to find out why
+      "delivery, ironing, true, 15:00",  // four hours before, work for the same day has only just begun
+      "delivery, ready, true, 20:00",    // it is finished, so only the delivery man can be late
+      "delivery, out_for_delivery, true, 20:00",
+      "delivery, picked_up, true, 15:00",
+      "pickup, booked, true, 20:00"})
+  void workForTheSameDayIsLateOneHourBeforeTheReturn(String kind, String status, boolean sameDay, String since) {
+    assertThat(db.queryForObject("""
+        select to_char(late_since(?, ?, date '2026-12-28', time '16:00', time '20:00', ?) at time zone 'Asia/Dhaka', 'YYYY-MM-DD HH24:MI')""",
+        String.class, kind, status, sameDay)).isEqualTo("2026-12-28 " + since);
   }
 
   private static String everything(Throwable refused) {

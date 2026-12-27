@@ -33,7 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @RequiredArgsConstructor
 public class LateTapService {
   /** Nothing has happened at the door yet. If it comes too late, nobody has to do anything about it. */
-  private static final Set<String> ON_THE_WAY = Set.of("on_my_way", "arrived");
+  private static final Set<String> ON_THE_WAY = Set.of("on_my_way", "arrived", "one_step_back");
 
   private final PhoneActionRepository actions;
   private final PhoneActionService phoneActions;
@@ -59,53 +59,55 @@ public class LateTapService {
       });
     } catch (RuntimeException refused) {
       String reason = refused instanceof BadRequestException || refused instanceof NotFoundException ? refused.getMessage()
-          : DatabaseRules.isRefusal(refused) ? "This does not fit to what is saved for the order." : null;
+          : DatabaseRules.isRefusal(refused) ? DatabaseRules.meaning(refused).orElse("This does not fit to what is saved for the order.") : null;
       if (reason == null) {
         throw refused; // for example no database: the phone tries again
       }
-      throw new KeptTapException(transaction.execute(status -> keep(action, stopId, tap, request, reason)));
+      throw transaction.execute(status -> keep(action, stopId, tap, request, reason, DatabaseRules.broken(refused).orElse(null)));
     }
   }
 
   /** @return what the delivery man reads */
-  private String keep(String action, UUID stopId, Tap tap, Object request, String refusal) {
+  private KeptTapException keep(String action, UUID stopId, Tap tap, Object request, String refusal, String brokenRule) {
     User me = principalService.currentUser();
     stopRepository.findOrdersOf(List.of(stopId)).forEach(orderRepository::findForUpdate);
     Stop stop = stopRepository.findById(stopId).orElse(null);
     var before = actions.findById(tap.id());
     if (before.isPresent()) {
-      return before.get().reason(); // the same tap, sent twice at the same moment
+      return new KeptTapException(before.get().reason(), before.get().rule()); // the same tap, sent twice at the same moment
     }
     boolean mine = stop != null && stop.getDeliveryMan() != null && stop.getDeliveryMan().getId().equals(me.getId());
     boolean moved = stop != null && !mine && stopService.lostAt(stop, me).isPresent();
     String reason = moved ? "This visit was given to somebody else before." : refusal;
+    String rule = moved ? null : brokenRule;
     if (stop != null && !mine && !moved) {
       stop = null; // never his: the order of a stranger gets no entry from him
     }
     PhoneAction refused = PhoneAction.refused(tap.id(), me, action, stop, tap.when(), moved ? ToCheck.stop_was_moved : ToCheck.not_possible,
-        phoneActions.fields(request), reason);
+        phoneActions.fields(request), reason, rule);
     boolean onlyOnTheWay = ON_THE_WAY.contains(action);
     if (onlyOnTheWay) {
       refused.settle(me, "Nothing to do: no clothes and no money changed hands");
     }
     actions.save(refused);
     if (stop == null || onlyOnTheWay) {
-      return reason;
+      return new KeptTapException(reason, rule);
     }
     String cash = "";
     if (request instanceof HandoverRequest handover && handover.cash() != null && handover.cash().signum() > 0) {
       paymentService.cashToCheck(stop, handover.cash(), handover.receivedBy(), tap.when(), reason);
       cash = " He has " + MoneyService.text(handover.cash()) + " in cash.";
     }
-    notificationService.notifyAdmins(MessageKind.visits, stop.getOrder(), tap.id(), "Please look: " + stop.getOrder().getOrderNumber(),
+    notificationService.notifyAdmins(MessageKind.late_tap, stop.getOrder(), tap.id(), "Please look: " + stop.getOrder().getOrderNumber(),
         me.getFullName() + " did something without internet that did not fit any more: " + words(action) + "." + cash);
-    return reason;
+    return new KeptTapException(reason, rule);
   }
 
   static String words(String action) {
     return switch (action) {
       case "on_my_way" -> "on the way";
       case "arrived" -> "at the door";
+      case "one_step_back" -> "one step back";
       case "nobody_home" -> "nobody home";
       case "door_count" -> "clothes collected";
       case "handover" -> "parcel handed over";

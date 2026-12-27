@@ -1,5 +1,6 @@
 package com.ironman.dto.pricing;
 
+import com.ironman.config.WholeTaka;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -11,6 +12,6 @@ import java.util.UUID;
 public record PricingUpdateRequest(
     @NotNull UUID serviceCategoryId,
     @NotNull UUID clothingTypeId,
-    @NotNull @Positive @Digits(integer = 6, fraction = 2) BigDecimal price,
+    @NotNull @Positive @WholeTaka @Digits(integer = 6, fraction = 2) BigDecimal price,
     @NotBlank String reason
 ) {}

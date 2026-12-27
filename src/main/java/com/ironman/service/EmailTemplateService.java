@@ -157,10 +157,10 @@ public class EmailTemplateService {
     return "<p style=\"margin:14px 0 0 0;font:400 13px/1.6 'Helvetica Neue',Arial,sans-serif;color:#6b7280;\">" + escape(line) + "</p>";
   }
 
-  /** A plain text in the shell of the shop, with a button to the order if there is a link. */
+  /** A plain text in the shell of the shop, with a button if there is a link. */
   public String message(String heading, String body, String link, String language) {
     String inner = "<p style=\"margin:0;font:400 15px/1.6 'Helvetica Neue',Arial,sans-serif;color:#374151;white-space:pre-line;\">"
-        + escape(body == null ? "" : body) + "</p>" + (link == null ? "" : button(bangla.in(language, "See the order"), link));
+        + escape(body == null ? "" : body) + "</p>" + (link == null ? "" : button(bangla.in(language, "View details"), link));
     return wrap(heading, "", inner, language);
   }
 
@@ -184,8 +184,8 @@ public class EmailTemplateService {
   }
 
   private static String safeColor(String hex) {
-    if (hex == null) return "#F5A623";
+    if (hex == null) return "#D81B2A";
     String trimmed = hex.trim();
-    return trimmed.matches("^#[0-9A-Fa-f]{3,8}$") ? trimmed : "#F5A623";
+    return trimmed.matches("^#[0-9A-Fa-f]{3,8}$") ? trimmed : "#D81B2A";
   }
 }

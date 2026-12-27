@@ -2,6 +2,7 @@ package com.ironman.dto.delivery;
 
 import com.ironman.dto.order.StopResponse;
 import com.ironman.dto.payment.Money;
+import com.ironman.dto.pricing.SameDayPrice;
 import com.ironman.model.DiscountType;
 import com.ironman.model.Finish;
 import com.ironman.model.LaundryOrder;
@@ -21,6 +22,7 @@ import java.util.UUID;
  * @param numbers  for the new total while he counts
  * @param due      what he has to take for the parcel
  * @param payLater the owner lets the customer pay later
+ * @param sameDay  the clothes shall come back on the day of the pickup
  */
 public record DoorStopResponse(
     StopResponse stop,
@@ -38,14 +40,15 @@ public record DoorStopResponse(
     Numbers numbers,
     BigDecimal paid,
     BigDecimal due,
-    boolean payLater
+    boolean payLater,
+    boolean sameDay
 ) {
   /** @param counted empty before the pickup */
   public record Line(UUID itemId, String clothing, String service, int quantity, Integer counted, BigDecimal unitPrice, Finish finish,
                      String notes) {}
 
-  /** What PriceRule works with. Without another count, the work and the discount are the ones of the booking. */
-  public record Numbers(BigDecimal deliveryCharge, BigDecimal freeDeliveryFrom, BigDecimal extraTrips, BigDecimal credit,
+  /** What PriceRule works with. Without another count, the work and the discount are the ones of the booking. @param sameDay empty: this order pays nothing extra for it */
+  public record Numbers(BigDecimal deliveryCharge, BigDecimal freeDeliveryFrom, SameDayPrice sameDay, BigDecimal extraTrips, BigDecimal credit,
                         BigDecimal services, BigDecimal discount, Coupon coupon) {}
 
   public record Coupon(DiscountType discountType, BigDecimal discountValue, BigDecimal minOrderAmount, BigDecimal maxDiscountAmount) {
@@ -72,11 +75,13 @@ public record DoorStopResponse(
         notes,
         order.getPaymentMethod(),
         order.getTotalAmount(),
-        new Numbers(order.getSettings().getDeliveryCharge(), order.getSettings().getFreeDeliveryFrom(), order.getExtraTripCharge(),
+        new Numbers(order.getSettings().deliveryChargeNow(), order.getSettings().getFreeDeliveryFrom(),
+            order.paysForSameDay() ? SameDayPrice.from(order.getSettings()) : null, order.getExtraTripCharge(),
             order.creditsTogether(), order.getServicesTotal(), order.getDiscountAmount(), coupon),
         money.paid(),
         money.dueNow().max(BigDecimal.ZERO),
-        order.isPayLater()
+        order.isPayLater(),
+        order.sameDayIsOpen()
     );
   }
 }

@@ -182,6 +182,37 @@ class LateTapTest extends ApiTest {
     assertThat(db.queryForObject("select less_paid_reason from stops where order_id = ? and kind = 'delivery'", String.class, second)).contains("bKash");
     assertThat(count("select count(*) from order_problems where order_id = ? and kind = 'delivered_not_paid'", second)).isEqualTo(1);
     assertThat(waiting(shop, second)).hasSize(1);
+    // The delivery man thinks that he was paid, so he hears it too
+    String number = db.queryForObject("select order_number from orders where id = ?", String.class, second);
+    assertThat(shop.delivery().api().get("/notifications").ok().<List<String>>read("$..[?(@.title=='Not paid in full: " + number + "')].body"))
+        .singleElement().asString().contains("The bKash number " + used + " was used before. BDT 60 are still due.");
+  }
+
+  /** The bag number was in use. He reads why, writes another number on the bag, and the office has nothing left to do. */
+  @Test
+  void aCountWithABagNumberInUseCanBeSentAgainWithAnotherOne() {
+    var shop = shop();
+    UUID first = shop.book(customer(), shop.item(1, "Shirt", "Iron"));
+    var taken = shop.count(first, 60, 1);
+    shop.delivery().api().post("/delivery/stops/" + shop.pickup(first) + "/count", taken).ok();
+
+    UUID order = shop.book(customer(), shop.item(2, "Shirt", "Iron"));
+    var path = "/delivery/stops/" + shop.pickup(order) + "/count";
+    var body = late(shop.count(order, 80, 2), 30);
+    Object free = body.put("bagNumber", taken.get("bagNumber"));
+    var refused = shop.delivery().api().post(path, body).refused(409);
+    assertThat(refused.<Boolean>read("$.kept")).isTrue();
+    assertThat(refused.text("$.detail")).contains("Another order still has this bag number");
+    assertThat(refused.text("$.rule")).isEqualTo("bag_number_in_use");
+    assertThat(shop.delivery().api().post(path, body).refused(409).text("$.rule")).isEqualTo("bag_number_in_use"); // the same tap again
+    assertThat(waiting(shop, order)).hasSize(1);
+
+    var again = late(body, 30);
+    again.put("bagNumber", free);
+    shop.delivery().api().post(path, again).ok();
+    assertThat(shop.seenByOffice(order).text("$.status")).isEqualTo("picked_up");
+    assertThat(shop.seenByOffice(order).text("$.bagNumber")).isEqualTo(free);
+    assertThat(waiting(shop, order)).isEmpty();
   }
 
   /** The clothes are with him and the customer has said yes, so the count stands. The bill is still ours. */

@@ -72,7 +72,13 @@ public class SessionService {
   /** Whose request this is. Empty, if the sign-in has ended or the account is switched off. */
   @Transactional
   public Optional<UserSession> signedIn(String accessToken) {
-    return jwtService.sessionId(accessToken).flatMap(sessions::findWithUser)
+    return jwtService.sessionId(accessToken).flatMap(this::stillSignedIn);
+  }
+
+  /** The same for a request that brings something else than the short token. */
+  @Transactional
+  public Optional<UserSession> stillSignedIn(UUID id) {
+    return sessions.findWithUser(id)
         .filter(session -> session.isOpen() && session.getUser().isActive())
         .map(session -> {
           Instant now = Instant.now();

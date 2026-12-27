@@ -2,6 +2,8 @@ package com.ironman.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -35,8 +37,19 @@ public class Notification {
   @Column(nullable = false)
   private String body;
 
+  /** Nothing: somebody has typed it, or it is from before V21. Then there is only the one text. */
+  @Column(name = "title_bn")
+  private String titleBn;
+
+  @Column(name = "body_bn")
+  private String bodyBn;
+
   @Column(nullable = false)
   private String type;
+
+  /** What it is about. A tap opens the page that fits. Nothing: from before V23. */
+  @Enumerated(EnumType.STRING)
+  private MessageKind kind;
 
   @Column(name = "reference_id")
   private UUID referenceId;

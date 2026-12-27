@@ -172,10 +172,10 @@ class SignInTest extends ApiTest {
   @Test
   void aNewRoleCountsAtOnce() {
     var person = staff(UserRole.ironer);
-    person.api().post("/delivery/location", "latitude", 23.7, "longitude", 90.4).refused(403);
+    person.api().get("/delivery/stops").refused(403);
     shop().operations().api().put("/auth/admin/staff/" + person.id(), "fullName", person.name(), "phone", person.phone(),
         "role", "delivery_man", "active", true, "reason", "Changes to delivery").ok();
-    person.api().post("/delivery/location", "latitude", 23.7, "longitude", 90.4).ok();
+    person.api().get("/delivery/stops").ok();
   }
 
   // ── A sign-in and its end ────────────────────────────────────────────────

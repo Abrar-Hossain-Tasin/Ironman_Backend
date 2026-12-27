@@ -31,6 +31,15 @@ public final class ShopTime {
     return TEXT_WITH_TIME.format(moment.atZone(ZONE));
   }
 
+  /** "10 am – 12 pm", as the pages write it. */
+  public static String hours(LocalTime from, LocalTime to) {
+    return hour(from) + " – " + hour(to);
+  }
+
+  private static String hour(LocalTime time) {
+    return (time.getHour() + 11) % 12 + 1 + (time.getMinute() == 0 ? "" : ":%02d".formatted(time.getMinute())) + (time.getHour() < 12 ? " am" : " pm");
+  }
+
   public static LocalDate dayOf(Instant moment) {
     return LocalDate.ofInstant(moment, ZONE);
   }

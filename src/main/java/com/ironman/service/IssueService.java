@@ -186,7 +186,7 @@ public class IssueService {
     issue.setResolutionNotes(request.answer().trim());
     issue.setStatus(IssueStatus.in_review);
     issueRepository.flush();
-    notificationService.notifyOwner(MessageKind.complaint, issue.getOrder(), null, "To decide: " + issue.getOrder().getOrderNumber(),
+    notificationService.notifyOwner(MessageKind.decide, issue.getOrder(), null, "To decide: " + issue.getOrder().getOrderNumber(),
         nameOf(issue) + ": " + issue.getProposedBy().getFullName() + " proposes " + text(request.solution(), request.amount()) + ".");
     return shown(issue);
   }
@@ -214,7 +214,7 @@ public class IssueService {
         issue.getResolutionNotes().replaceFirst("(?<![.!?।])$", ".") + (issue.isToPay() ? " You get " + MoneyService.text(issue.getDecidedAmount())
             + (freeOfCharge ? ", and the work on this piece costs nothing." : ".") : ""));
     if (issue.isToPay()) {
-      notificationService.notifyAccounts(MessageKind.payment, order, issue.getId(), "To pay: " + order.getOrderNumber(),
+      notificationService.notifyAccounts(MessageKind.give_back, order, issue.getId(), "To pay: " + order.getOrderNumber(),
           MoneyService.text(issue.getDecidedAmount()) + " for " + nameOf(issue) + ", decided by " + issue.getResolvedBy().getFullName() + ".");
     }
     return shown(issue);

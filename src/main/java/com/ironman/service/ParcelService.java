@@ -87,6 +87,14 @@ public class ParcelService {
     }
     Stop visit = order.parcelVisit().orElseThrow();
     User me = principalService.currentUser();
+    List<Handover> out = handoverRepository.findOut(List.of(id));
+    int wentOut = out.get(out.size() - 1).getBagCount();
+    if (request.bagCount() > wentOut) {
+      throw new BadRequestException((wentOut == 1 ? "Only 1 bag" : "Only " + wentOut + " bags") + " went out with this parcel. Please count again.");
+    }
+    if (request.bagCount() < wentOut && !Boolean.TRUE.equals(request.fewer())) {
+      throw new BadRequestException(wentOut + " bags went out with this parcel. Please ask " + visit.getDeliveryMan().getFullName() + " where the rest is.");
+    }
     order.piecesOf(visit).forEach(piece -> piece.setDeliveryStop(null));
     if (StopState.NOT_FINISHED.contains(visit.getState())) {
       visit.setState(StopState.planned);
@@ -98,6 +106,10 @@ public class ParcelService {
     stopService.showInOrder(order.visit(StopKind.delivery), me);
     notificationService.notifyUser(visit.getDeliveryMan(), MessageKind.bag, order, null, "Parcel " + order.getOrderNumber() + " is back in the shop",
         me.getFullName() + " has it now.");
+    if (request.bagCount() < wentOut) {
+      notificationService.notifyAdmins(MessageKind.bag, order, null, "A bag is missing: " + order.getOrderNumber(),
+          wentOut + " bags went out with " + visit.getDeliveryMan().getFullName() + ", and " + request.bagCount() + " came back. " + me.getFullName() + " has counted.");
+    }
     return shown(order, moneyService.of(order), null);
   }
 
@@ -131,7 +143,7 @@ public class ParcelService {
     return new ParcelResponse(order.getId(), order.getOrderNumber(), out, StopState.MISSED.contains(visit.getState()) || order.restNeedsTime(),
         order.restNeedsTime() ? (int) order.getPieces().stream().filter(Piece::isInTheShop).count() : order.piecesOf(visit).size(), visit.getDay(), visit.getWindow().getStartsAt().toString(),
         visit.getWindow().getEndsAt().toString(), man == null ? null : man.getFullName(), money.dueNow().max(BigDecimal.ZERO), order.isPayLater(),
-        out ? bagCount : null);
+        out ? bagCount : null, order.sameDayIsOpen());
   }
 
   private LaundryOrder lock(UUID id) {

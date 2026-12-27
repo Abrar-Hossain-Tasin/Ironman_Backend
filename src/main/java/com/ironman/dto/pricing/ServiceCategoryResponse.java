@@ -4,6 +4,7 @@ import com.ironman.model.PartKind;
 import com.ironman.model.ServiceCategory;
 import java.util.UUID;
 
+/** @param sameDayHours so many hours after the pickup it can come back on the same day. Empty: never */
 public record ServiceCategoryResponse(
     UUID id,
     String code,
@@ -13,6 +14,7 @@ public record ServiceCategoryResponse(
     PartKind part,
     boolean needsIroning,
     int serviceDays,
+    Integer sameDayHours,
     String iconUrl,
     int displayOrder
 ) {
@@ -26,6 +28,7 @@ public record ServiceCategoryResponse(
         category.getPart(),
         category.isNeedsIroning(),
         category.getServiceDays(),
+        category.getSameDayHours(),
         category.getIconUrl(),
         category.getDisplayOrder()
     );

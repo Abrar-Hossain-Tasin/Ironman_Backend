@@ -54,6 +54,7 @@ class RightsTest extends ApiTest {
         POST /auth/app/register
         POST /auth/app/refresh
         POST /auth/app/logout
+        POST /location/by-key
         GET /services/categories
         GET /services/clothing-types
         GET /services/areas
@@ -126,9 +127,11 @@ class RightsTest extends ApiTest {
         """);
     TABLE.put(Set.of(delivery_man, owner), """
         POST /delivery/location
+        POST /delivery/location/key
         GET /delivery/stops
         GET /delivery/stops/{id}
         POST /delivery/stops/{id}/on-my-way
+        POST /delivery/stops/{id}/one-step-back
         POST /delivery/stops/{id}/arrived
         POST /delivery/stops/{id}/nobody-home
         POST /delivery/stops/{id}/count
@@ -158,10 +161,12 @@ class RightsTest extends ApiTest {
         GET /shop/washing
         POST /shop/parts/{id}/wash
         POST /shop/parts/{id}/washed
+        POST /shop/parts/{id}/washed/undo
         """);
     TABLE.put(Set.of(ironer, owner), """
         GET /shop/my-work
         POST /shop/parts/{id}/ironed
+        POST /shop/parts/{id}/ironed/undo
         GET /shop/my-count
         GET /shop/my-count/day
         """);
@@ -175,6 +180,7 @@ class RightsTest extends ApiTest {
         GET /shop/single-pieces
         GET /shop/ironers
         GET /shop/tags/{number}
+        GET /shop/orders
         POST /shop/pieces/{id}/condition
         POST /shop/pieces/{id}/photos
         """);
@@ -228,6 +234,8 @@ class RightsTest extends ApiTest {
         POST /admin/orders/{id}/notes
         GET /admin/orders/{id}/extra-pieces
         POST /admin/orders/{id}/extra-pieces
+        GET /admin/orders/{id}/never-came
+        POST /admin/orders/{id}/never-came
         GET /admin/areas
         POST /admin/areas
         PUT /admin/areas/{id}
@@ -273,6 +281,7 @@ class RightsTest extends ApiTest {
         GET /payments
         PUT /payments/{id}/verify
         PUT /payments/{id}/not-found
+        PUT /payments/{id}/strike-out
         POST /payments/orders/{orderId}
         GET /admin/ironing-rates
         GET /admin/cash

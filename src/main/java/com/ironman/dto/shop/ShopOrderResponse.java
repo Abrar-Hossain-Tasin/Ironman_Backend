@@ -28,6 +28,7 @@ import java.util.UUID;
  *
  * @param dueDay the parcel leaves on this day, not before {@code dueTime}
  * @param late   it should have been packed by now
+ * @param sameDay it was collected today and shall go back today
  */
 public record ShopOrderResponse(
     UUID orderId,
@@ -38,6 +39,7 @@ public record ShopOrderResponse(
     LocalDate dueDay,
     LocalTime dueTime,
     boolean late,
+    boolean sameDay,
     String specialInstructions,
     Stopped stopped,
     List<Part> parts
@@ -51,11 +53,12 @@ public record ShopOrderResponse(
     }
   }
 
-  /** What stands over a single piece. */
-  public record Heading(UUID orderId, String orderNumber, OrderStatus status, LocalDate dueDay, LocalTime dueTime, boolean late) {
-    static Heading from(LaundryOrder order) {
+  /** What stands over a single piece. @param goesBack the customer has cancelled and said yes to the cost, so it only has to go home */
+  public record Heading(UUID orderId, String orderNumber, OrderStatus status, LocalDate dueDay, LocalTime dueTime, boolean late, boolean goesBack) {
+    public static Heading from(LaundryOrder order) {
       Stop back = order.visit(StopKind.delivery);
-      return new Heading(order.getId(), order.getOrderNumber(), order.getStatus(), back.getDay(), back.getWindow().getStartsAt(), isLate(order));
+      return new Heading(order.getId(), order.getOrderNumber(), order.getStatus(), back.getDay(), back.getWindow().getStartsAt(), isLate(order),
+          order.getStopAgreedAt() != null && order.getStatus().compareTo(OrderStatus.delivered) < 0);
     }
   }
 
@@ -129,7 +132,7 @@ public record ShopOrderResponse(
   public static ShopOrderResponse from(LaundryOrder order) {
     Stop back = order.visit(StopKind.delivery);
     return new ShopOrderResponse(order.getId(), order.getOrderNumber(), order.getStatus(), order.getBagNumber(), order.getBagCount(),
-        back.getDay(), back.getWindow().getStartsAt(), isLate(order),
+        back.getDay(), back.getWindow().getStartsAt(), isLate(order), order.sameDayIsOpen(),
         order.getSpecialInstructions(), Stopped.of(order), order.getParts().stream().map(Part::from).filter(part -> !part.lines().isEmpty()).toList());
   }
 }

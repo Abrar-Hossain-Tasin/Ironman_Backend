@@ -43,6 +43,6 @@ public class LimitsController {
 
   @PutMapping("/services/{id}")
   public LimitsResponse changeService(@PathVariable UUID id, @Valid @RequestBody ServiceDaysRequest request) {
-    return limitsService.changeService(id, request.days(), request.reason());
+    return limitsService.changeService(id, request);
   }
 }

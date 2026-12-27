@@ -8,7 +8,10 @@ import com.ironman.model.PieceMark;
 import java.math.BigDecimal;
 import java.util.UUID;
 
-/** @param counted at the door. Empty before the pickup */
+/**
+ * @param counted at the door. Empty before the pickup
+ * @param inShop  so many of them are here. Empty before the bag is opened
+ */
 public record OrderItemResponse(
     UUID id,
     int lineNumber,
@@ -38,7 +41,7 @@ public record OrderItemResponse(
         item.getServiceCategory().getName(),
         item.getQuantity(),
         item.getOrder().countedAtTheDoor(item),
-        item.getOrder().shopCount() == null ? null : item.getOrder().shopCount().of(item),
+        item.getOrder().shopCount() == null ? null : (int) item.getOrder().getPieces().stream().filter(piece -> piece.isOf(item) && piece.isHere()).count(),
         isBooked ? null : (int) item.getOrder().getPieces().stream()
             .filter(piece -> piece.isOf(item) && !PieceMark.NEVER_HERE.contains(piece.getMark())).count(),
         item.getUnitPrice(),

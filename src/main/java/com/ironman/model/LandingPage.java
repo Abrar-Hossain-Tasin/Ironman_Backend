@@ -21,6 +21,10 @@ public class LandingPage {
   @Id
   private int id = ONLY;
 
+  /** False: the page begins without its top. The slides wait until it is switched on again. */
+  @Column(name = "hero_shown", nullable = false)
+  private boolean heroShown = true;
+
   /** False: only the first slide is shown, and it stands still. */
   @Column(name = "hero_moves", nullable = false)
   private boolean heroMoves;

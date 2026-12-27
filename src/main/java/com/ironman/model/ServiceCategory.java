@@ -54,6 +54,10 @@ public class ServiceCategory {
   @Column(name = "service_days", nullable = false)
   private int serviceDays;
 
+  /** So many hours after the pickup it can come back on the same day, for a higher price. Empty: never on the same day. */
+  @Column(name = "same_day_hours")
+  private Integer sameDayHours;
+
   @Column(name = "icon_url")
   private String iconUrl;
 

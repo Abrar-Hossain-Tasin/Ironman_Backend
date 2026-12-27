@@ -1,6 +1,7 @@
 package com.ironman.support;
 
 import com.ironman.config.BrandingProperties;
+import com.ironman.model.MessageKind;
 import com.ironman.service.Bangla;
 import com.ironman.service.EmailService;
 import com.ironman.service.EmailTemplateService;
@@ -33,11 +34,12 @@ public class Outbox {
   private final Set<UUID> haveTheApp = ConcurrentHashMap.newKeySet();
   private final Set<UUID> gone = ConcurrentHashMap.newKeySet();
 
-  public record Mail(String to, String subject, String body, byte[] attachment) {}
+  /** @param link what its button opens, or nothing */
+  public record Mail(String to, String subject, String body, String link, byte[] attachment) {}
 
   public record Sms(String to, String text) {}
 
-  public record AppMessage(UUID person, String title, String body, UUID order) {}
+  public record AppMessage(UUID person, UUID id, MessageKind kind, String title, String body, UUID order) {}
 
   @Bean
   @Primary
@@ -80,12 +82,12 @@ public class Outbox {
       }
 
       @Override
-      public void send(UUID person, String title, String body, UUID order) {
-        if (order != null && gone.remove(person)) { // news to everybody from another test must not use it up
+      public void send(UUID person, Message message) {
+        if (message.order() != null && gone.remove(person)) { // news to everybody from another test must not use it up
           haveTheApp.remove(person);
           throw new NoPhoneException();
         }
-        inTheApp.add(new AppMessage(person, title, body, order));
+        inTheApp.add(new AppMessage(person, message.id(), message.kind(), message.title(), message.body(), message.order()));
       }
     };
   }
@@ -116,17 +118,17 @@ public class Outbox {
 
       @Override
       public void sendMessage(String to, String title, String body, String link, String language, String key) {
-        keep(new Mail(to, title, body, null));
+        keep(new Mail(to, title, body, link, null));
       }
 
       @Override
       public void sendHtml(String to, String subject, String html) {
-        keep(new Mail(to, subject, html, null));
+        keep(new Mail(to, subject, html, null, null));
       }
 
       @Override
       public void sendWithAttachment(String to, String subject, String body, String language, String filename, byte[] attachment) {
-        keep(new Mail(to, subject, body, attachment));
+        keep(new Mail(to, subject, body, null, attachment));
       }
     };
   }

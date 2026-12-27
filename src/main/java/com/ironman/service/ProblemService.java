@@ -30,7 +30,8 @@ public class ProblemService {
   public DecisionsResponse forTheOwner() {
     List<LaundryOrder> asked = orderRepository.findAskingToPayLater();
     var money = moneyService.of(asked);
-    return new DecisionsResponse(asked.stream().map(order -> new DecisionsResponse.PayLater(order.getId(), order.getOrderNumber(), order.getCustomer().getFullName(),
+    // Paid in the meantime: there is nothing to decide any more
+    return new DecisionsResponse(asked.stream().filter(order -> money.get(order.getId()).due().signum() > 0).map(order -> new DecisionsResponse.PayLater(order.getId(), order.getOrderNumber(), order.getCustomer().getFullName(),
         order.getCustomer().getPhone(), money.get(order.getId()).due().max(BigDecimal.ZERO), order.getPayLaterQuestion(), order.getPayLaterAskedBy().getFullName(),
         order.getPayLaterAskedAt())).toList(), issueService.open(), payCutService.all().stream().filter(cut -> cut.cut() == null).toList());
   }

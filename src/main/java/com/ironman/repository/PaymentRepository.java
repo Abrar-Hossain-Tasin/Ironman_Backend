@@ -4,12 +4,14 @@ import com.ironman.model.PaidWith;
 import com.ironman.model.Payment;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.NativeQuery;
 import org.springframework.data.jpa.repository.Query;
 
 public interface PaymentRepository extends JpaRepository<Payment, UUID> {
@@ -20,10 +22,10 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
   @Query("select p.order.id from Payment p where p.id = ?1")
   Optional<UUID> findOrderOf(UUID payment);
 
-  /** The same number for a second order is refused: the rule bkash_number_once. */
-  @Query("""
-      select count(p) > 0 from Payment p where upper(p.paymentReference) = upper(?1)
-      and (p.bkashFound is null or p.bkashFound = true) and p.struckAt is null""")
+  /** The same number for a second order is refused, also if it is the number of a refund: the rule bkash_number_once. */
+  @NativeQuery("""
+      select exists (select 1 from payments where upper(payment_reference) = upper(?1) and bkash_found is not false and struck_at is null)
+        or exists (select 1 from refunds where upper(transaction_reference) = upper(?1) and status = 'processed')""")
   boolean isKnown(String transactionId);
 
   /** bKash numbers that nobody has looked up yet, and cash that a phone reported for a step that did not fit. The oldest first. */
@@ -32,6 +34,11 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
       select p from Payment p where p.verifiedAt is null and p.struckAt is null
       and (p.method = com.ironman.model.PaidWith.bkash or p.toCheck is not null) order by p.collectedAt""")
   List<Payment> findToCheck();
+
+  /** These numbers were not in the list of bKash before. The newest first. */
+  @EntityGraph(attributePaths = {"order", "verifiedBy"})
+  @Query("select p from Payment p where p.bkashFound = false and p.paymentReference in ?1 order by p.verifiedAt desc")
+  List<Payment> findRefused(Collection<String> transactionIds);
 
   @EntityGraph(attributePaths = {"order", "order.customer", "collectedBy", "verifiedBy"})
   @Query("select p from Payment p where p.businessDay between ?1 and ?2 order by p.collectedAt desc")
@@ -59,9 +66,11 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     BigDecimal getTotal();
   }
 
+  /** Like the view day_money: what is struck out goes off on the day of the correction, because a closed day stays as it is. */
   @Query("""
-      select p.method as method, p.bkashFound as found, sum(p.amount) as total from Payment p
-      where p.businessDay = ?1 and p.struckAt is null and (p.bkashFound is null or p.bkashFound = true) group by p.method, p.bkashFound""")
+      select p.method as method, p.bkashFound as found, sum(case when p.businessDay = ?1 then p.amount else 0 end)
+        - sum(case when p.struckDay = ?1 then p.amount else 0 end) as total from Payment p
+      where (p.businessDay = ?1 or p.struckDay = ?1) and (p.bkashFound is null or p.bkashFound = true) group by p.method, p.bkashFound""")
   List<TakenIn> sumsOf(LocalDate day);
 
   // ── Sums for the report ──────────────────────────────────────────────────────
@@ -72,10 +81,13 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     BigDecimal getTotal();
   }
 
-  /** Cash, and bKash that was found. A number that nobody has looked up is not income yet. */
-  @Query("""
-      select p.businessDay as day, sum(p.amount) as total from Payment p where p.businessDay >= ?1 and p.struckAt is null
-      and (p.method = com.ironman.model.PaidWith.cash or p.bkashFound = true) group by p.businessDay""")
+  /** Cash, and bKash that was found. A number that nobody has looked up is not income yet. What is struck out goes off on the day of the correction. */
+  @NativeQuery("""
+      select m.day, sum(m.amount) as total from (
+        select business_day as day, amount from payments where method = 'cash' or bkash_found
+        union all
+        select struck_day, -amount from payments where struck_at is not null and (method = 'cash' or bkash_found)) m
+      where m.day >= ?1 group by m.day""")
   List<MoneyOfADay> sumByDaySince(LocalDate from);
 
   @Query("""

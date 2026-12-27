@@ -59,7 +59,7 @@ public record Shop(Person owner, Person operations, Person accounts, Person deli
   /** Asks for the price and books for it. Gives the answer, whatever it is. */
   @SafeVarargs
   public final Answer tryToBook(Person customer, String coupon, Visits visits, Map<String, Object>... items) {
-    var quote = customer.api().post("/orders/quote", "items", Arrays.asList(items), "couponCode", coupon);
+    var quote = customer.api().post("/orders/quote", "items", Arrays.asList(items), "couponCode", coupon, "sameDay", visits.pickupDay().equals(visits.returnDay()));
     if (quote.status() != 200) {
       return quote;
     }

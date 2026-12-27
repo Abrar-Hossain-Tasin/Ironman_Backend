@@ -1,5 +1,6 @@
 package com.ironman.config;
 
+import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -22,6 +23,9 @@ import org.springframework.stereotype.Service;
 /** The short token. It only says which sign-in it belongs to; everything else is asked from the database. */
 @Service
 public class JwtService {
+  private static final String FOR_EVERYTHING = "access";
+  private static final String FOR_THE_PLACE = "place";
+
   private final String jwtSecret;
   private final long accessTokenMinutes;
 
@@ -40,7 +44,7 @@ public class JwtService {
   public String generateAccessToken(UUID sessionId) {
     return Jwts.builder()
         .subject(sessionId.toString())
-        .claim("token_use", "access")
+        .claim("token_use", FOR_EVERYTHING)
         .issuedAt(Date.from(Instant.now()))
         .expiration(Date.from(Instant.now().plus(accessTokenMinutes, ChronoUnit.MINUTES)))
         .signWith(signingKey())
@@ -49,11 +53,36 @@ public class JwtService {
 
   /** The sign-in of a token that we made and that is not too old. */
   public Optional<UUID> sessionId(String accessToken) {
+    return claims(accessToken, FOR_EVERYTHING).map(claims -> UUID.fromString(claims.getSubject()));
+  }
+
+  /** The sign-in on this phone, and the visit that he is on the way to. */
+  public record PlaceKey(UUID sessionId, UUID stopId) {}
+
+  /**
+   * The app of a delivery man goes on while his phone is in the pocket, and there it only has this. Whoever finds it can say
+   * where he is, on the way to this one visit, and nothing else.
+   */
+  public String generatePlaceKey(PlaceKey key, Instant until) {
+    return Jwts.builder()
+        .subject(key.sessionId().toString())
+        .claim("token_use", FOR_THE_PLACE)
+        .claim("stop", key.stopId().toString())
+        .issuedAt(Date.from(Instant.now()))
+        .expiration(Date.from(until))
+        .signWith(signingKey())
+        .compact();
+  }
+
+  public Optional<PlaceKey> placeKey(String key) {
+    return claims(key, FOR_THE_PLACE)
+        .map(claims -> new PlaceKey(UUID.fromString(claims.getSubject()), UUID.fromString(claims.get("stop", String.class))));
+  }
+
+  private Optional<Claims> claims(String token, String use) {
     try {
-      var claims = Jwts.parser().verifyWith(signingKey()).build().parseSignedClaims(accessToken).getPayload();
-      return "access".equals(claims.get("token_use", String.class))
-          ? Optional.of(UUID.fromString(claims.getSubject()))
-          : Optional.empty();
+      var claims = Jwts.parser().verifyWith(signingKey()).build().parseSignedClaims(token).getPayload();
+      return use.equals(claims.get("token_use", String.class)) ? Optional.of(claims) : Optional.empty();
     } catch (JwtException | IllegalArgumentException notOurs) {
       return Optional.empty();
     }

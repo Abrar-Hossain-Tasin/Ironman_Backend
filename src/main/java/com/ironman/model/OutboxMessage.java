@@ -44,6 +44,10 @@ public class OutboxMessage {
   @JoinColumn(name = "order_id")
   private LaundryOrder order;
 
+  /** Only the id of the same message at the bell. */
+  @Column(name = "notification_id")
+  private UUID notificationId;
+
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
   private MessageKind kind;

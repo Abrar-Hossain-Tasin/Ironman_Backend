@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
-import org.springframework.test.util.ReflectionTestUtils;
 
 /** The website tests its own copy of the rule with the same examples. tools/check.mjs compares the two files. */
 class PriceRuleTest {
@@ -24,21 +23,32 @@ class PriceRuleTest {
   Stream<DynamicTest> theExamples() throws IOException {
     List<Map<String, Object>> examples = JsonPath.read(Files.readString(Path.of("src/test/resources/price-examples.json")), "$");
     assertThat(examples).hasSizeGreaterThan(10);
-    var numbers = new ShopSettings();
-    ReflectionTestUtils.setField(numbers, "deliveryCharge", new BigDecimal("40"));
-    ReflectionTestUtils.setField(numbers, "freeDeliveryFrom", new BigDecimal("300"));
     return examples.stream().map(example -> DynamicTest.dynamicTest((String) example.get("name"), () -> {
       List<List<Number>> lines = JsonPath.read(example, "$.lines");
       BigDecimal services = PriceRule.services(lines.stream()
           .map(line -> new PriceRule.Line(line.get(0).intValue(), new BigDecimal(line.get(1).toString()))).toList());
       BigDecimal discount = example.containsKey("coupon") ? PriceRule.discount(services, coupon(JsonPath.read(example, "$.coupon"))) : BigDecimal.ZERO;
-      var bill = PriceRule.bill(services, numbers, money(example, "extraTrips"), discount, money(example, "credit"));
+      var bill = PriceRule.bill(services, numbers(example), example.containsKey("sameDay"), money(example, "extraTrips"), discount, money(example, "credit"));
       assertThat(bill.services()).isEqualByComparingTo(money(example, "services"));
       assertThat(bill.delivery()).isEqualByComparingTo(money(example, "delivery"));
+      assertThat(bill.sameDay()).isEqualByComparingTo(money(example, "extra"));
       assertThat(bill.discount()).isEqualByComparingTo(money(example, "discount"));
       assertThat(bill.credit()).isEqualByComparingTo(money(example, "credited"));
       assertThat(bill.total()).isEqualByComparingTo(money(example, "total"));
     }));
+  }
+
+  private static ShopSettings numbers(Map<String, Object> example) {
+    var numbers = new ShopSettings();
+    numbers.setDeliveryChargeOn(!example.containsKey("freePickup"));
+    numbers.setDeliveryCharge(new BigDecimal("40"));
+    numbers.setFreeDeliveryFrom(new BigDecimal("300"));
+    if (example.containsKey("sameDay")) {
+      Map<String, Object> sameDay = JsonPath.read(example, "$.sameDay");
+      numbers.setSameDayType(DiscountType.valueOf((String) sameDay.get("type")));
+      numbers.setSameDayValue(money(sameDay, "value"));
+    }
+    return numbers;
   }
 
   private static Coupon coupon(Map<String, Object> example) {

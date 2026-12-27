@@ -4,12 +4,15 @@ import com.ironman.config.Needs;
 import com.ironman.config.Right;
 import com.ironman.dto.location.LocationResponse;
 import com.ironman.dto.location.LocationUpdateRequest;
+import com.ironman.dto.location.PlaceRequest;
 import com.ironman.service.LocationService;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -28,6 +31,14 @@ public class LocationController {
     public LocationResponse updateMyLocation(
             @Valid @RequestBody LocationUpdateRequest request) {
         return locationService.updateMyLocation(request);
+    }
+
+    // The app of a delivery man, while the phone is in his pocket. Who he is stands in the key, see LocationService
+    @PostMapping("/by-key")
+    @Needs(Right.OPEN)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void updateWithKey(@RequestHeader(HttpHeaders.AUTHORIZATION) String key, @Valid @RequestBody PlaceRequest place) {
+        locationService.updateWithKey(key.replaceFirst("^Bearer ", ""), place);
     }
 
     // Admin sees all delivery agents on a map

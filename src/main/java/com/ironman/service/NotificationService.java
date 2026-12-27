@@ -38,7 +38,8 @@ public class NotificationService {
   private final Bangla bangla;
 
   /**
-   * Saved together with the change that it tells about, in the language of the person. {@link MessageSender} sends it afterwards.
+   * Saved together with the change that it tells about, for the bell in both languages. {@link MessageSender} sends it afterwards
+   * in the language of the person.
    *
    * @param order what it is about, or nothing
    * @param about the visit, payment or count that can be told only once. Nothing: this can happen again
@@ -46,27 +47,38 @@ public class NotificationService {
   @Transactional
   public void notifyUser(User user, MessageKind kind, LaundryOrder order, UUID about, String englishTitle, String englishBody) {
     boolean written = kind == MessageKind.news; // somebody has written it as it shall be read
-    String title = written ? englishTitle : bangla.in(user.getLanguage(), englishTitle);
-    String body = written ? englishBody : bangla.in(user.getLanguage(), englishBody);
     var notification = new Notification();
     notification.setUser(user);
-    notification.setTitle(title);
-    notification.setBody(body);
+    notification.setTitle(englishTitle);
+    notification.setBody(englishBody);
+    if (!written) {
+      notification.setTitleBn(bangla.in("bn", englishTitle));
+      notification.setBodyBn(bangla.in("bn", englishBody));
+    }
     notification.setType(kind.getBell());
+    notification.setKind(kind);
     notification.setReferenceId(order == null ? null : order.getId());
     notificationRepository.save(notification);
 
-    write(user, kind, order, kind + ":" + (about == null ? UUID.randomUUID() : about) + ":" + user.getId(), title, body,
+    boolean english = written || "en".equals(user.getLanguage());
+    write(user, kind, order, notification.getId(), kind + ":" + (about == null ? UUID.randomUUID() : about) + ":" + user.getId(),
+        english ? englishTitle : notification.getTitleBn(), english ? englishBody : notification.getBodyBn(),
         kind.getUsefulFor() == null ? null : Instant.now().plus(kind.getUsefulFor()));
+  }
+
+  /** The customer of this order has read something of this kind since then. */
+  @Transactional(readOnly = true)
+  public boolean wasTold(LaundryOrder order, MessageKind kind, Instant since) {
+    return notificationRepository.existsByReferenceIdAndUserIdAndKindAndCreatedAtGreaterThanEqual(order.getId(), order.getCustomer().getId(), kind, since);
   }
 
   /** The app is not on any phone of this person any more, so the same message goes like to everybody without the app. */
   void sendAnotherWay(OutboxMessage old) {
     String key = old.getDedupeKey();
-    write(old.getUser(), old.getKind(), old.getOrder(), key.substring(0, key.lastIndexOf(':')), old.getTitle(), old.getBody(), old.getDropAfter());
+    write(old.getUser(), old.getKind(), old.getOrder(), old.getNotificationId(), key.substring(0, key.lastIndexOf(':')), old.getTitle(), old.getBody(), old.getDropAfter());
   }
 
-  private void write(User user, MessageKind kind, LaundryOrder order, String key, String title, String body, Instant dropAfter) {
+  private void write(User user, MessageKind kind, LaundryOrder order, UUID notification, String key, String title, String body, Instant dropAfter) {
     MessageWay way = wayTo(user, kind, order);
     if (way == null) {
       return;
@@ -75,11 +87,14 @@ public class NotificationService {
     var message = new OutboxMessage();
     message.setUser(user);
     message.setOrder(order);
+    message.setNotificationId(notification);
     message.setKind(kind);
     message.setWay(way);
     message.setSendTo(way == MessageWay.push ? null : way == MessageWay.email ? user.getEmail() : user.getPhone());
     message.setTitle(onlyText ? null : title);
-    message.setBody(onlyText ? (way == MessageWay.sms ? branding.getName() + ": " : "") + title + (title.endsWith("?") ? " " : "en".equals(user.getLanguage()) ? ". " : "। ") + body : body);
+    String text = onlyText ? title + (title.endsWith("?") ? " " : "en".equals(user.getLanguage()) ? ". " : "। ") + body : body;
+    // One long dash makes an English SMS twice as long, and it is paid by its length
+    message.setBody(way == MessageWay.sms ? branding.getName() + ": " + text.replace('–', '-') : text);
     message.setDedupeKey(key + ":" + way);
     message.setDropAfter(dropAfter);
     outbox.save(message);
@@ -105,7 +120,7 @@ public class NotificationService {
     if (byPhone) {
       return MessageWay.sms;
     }
-    if (mail) {
+    if (mail && kind != MessageKind.near) {
       return MessageWay.email;
     }
     // Without Firebase the test sender takes it, so that the office can read what would go out
@@ -125,6 +140,12 @@ public class NotificationService {
   @Transactional
   public void notifyShop(MessageKind kind, LaundryOrder order, UUID about, String title, String body) {
     notifyRoles(List.of(UserRole.shift_lead, UserRole.stain_expert), kind, order, about, title, body);
+  }
+
+  /** What the work of the day has to be planned for. */
+  @Transactional
+  public void notifyShiftLeads(MessageKind kind, LaundryOrder order, UUID about, String title, String body) {
+    notifyRoles(List.of(UserRole.shift_lead), kind, order, about, title, body);
   }
 
   /** About money that the accounts admin has to do something with. */
@@ -168,10 +189,21 @@ public class NotificationService {
     return count;
   }
 
-  public List<NotificationResponse> mine() {
-    return notificationRepository
-            .findByUserIdOrderByCreatedAtDesc(principalService.currentUser().getId())
-            .stream().map(NotificationResponse::from).toList();
+  /**
+   * This message on the website, which then opens the page that fits. The website knows its own pages, so nothing about them stands here.
+   *
+   * @return nothing, if the address of the website is not set
+   */
+  String linkTo(UUID notification) {
+    String website = branding.getWebsite();
+    return notification == null || website == null || website.isBlank() ? null : website + "/notifications?open=" + notification;
+  }
+
+  public List<NotificationResponse> mine(String language) {
+    User user = principalService.currentUser();
+    String wanted = language == null ? user.getLanguage() : language;
+    return notificationRepository.findByUserIdOrderByCreatedAtDesc(user.getId()).stream()
+        .map(notification -> NotificationResponse.from(notification, linkTo(notification.getId()), wanted)).toList();
   }
 
   @Transactional
@@ -181,7 +213,7 @@ public class NotificationService {
             .filter(item -> item.getUser().getId().equals(user.getId()))
             .orElseThrow(() -> new NotFoundException("Notification not found"));
     n.setRead(true);
-    return NotificationResponse.from(notificationRepository.save(n));
+    return NotificationResponse.from(notificationRepository.save(n), linkTo(id), user.getLanguage());
   }
 
   @Transactional

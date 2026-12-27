@@ -8,6 +8,7 @@ import com.ironman.support.Api;
 import com.ironman.support.Api.Answer;
 import com.ironman.support.Shop;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -66,6 +67,9 @@ class OfficeTest extends ApiTest {
       customer.api().post("/users/me/addresses", "label", "Home", "addressLine1", "House 7", "areaId", wrong, "city", "Dhaka",
           "defaultAddress", true).refused(400);
     }
+    // What is wrong, and in which field
+    assertThat(customer.api().post("/users/me/addresses", "label", "x".repeat(41), "addressLine1", "House 7", "areaId", shop().area(), "city", "Dhaka", "defaultAddress", true).refused(400).text("$.detail"))
+        .isEqualTo("This text is too long. At most 40 letters fit. (Address name)");
     var address = customer.api().post("/users/me/addresses", "label", "Home", "addressLine1", "House 7", "areaId", shop().area(),
         "city", "Dhaka", "defaultAddress", true).ok();
     assertThat(address.text("$.area")).startsWith("Area ");
@@ -85,11 +89,43 @@ class OfficeTest extends ApiTest {
     assertThat(order.money("$.totalAmount")).isEqualByComparingTo("130"); // 100 of work, 10 off, 40 for the delivery
     shop.tryToBook(customer, "TENOFF", shop.item(5, "Shirt", "Iron")).refused(400); // once for each person
     admin.put("/admin/coupons/" + coupon, "code", "TENOFF", "discountType", "fixed", "discountValue", 30, "minOrderAmount", 0,
-        "maxUsesPerUser", 1, "active", true).ok();
+        "maxUsesPerUser", 1, "active", true, "reason", "The first week is over").ok();
     assertThat(shop.tryToBook(customer(), "TENOFF", shop.item(5, "Shirt", "Iron")).ok().money("$.totalAmount")).isEqualByComparingTo("110");
+    admin.put("/admin/coupons/" + coupon, "code", "TENOFF", "discountType", "fixed", "discountValue", 30.5, "reason", "Half a taka").refused(400);
+    admin.put("/admin/coupons/" + coupon, "code", "TENOFF", "discountType", "percent", "discountValue", 10, "maxDiscountAmount", 25.5, "reason", "Half a taka").refused(400);
+    for (String end : List.of("2027-02-28T18:00:00Z", "2027-03-01T18:00:00Z")) {
+      assertThat(admin.put("/admin/coupons/" + coupon, "code", "TENOFF", "discountType", "percent", "discountValue", 10, "validFrom", "2027-03-01T18:00:00Z",
+          "validTo", end, "reason", "It ends before it begins").refused(400).text("$.detail")).contains("end after it begins");
+    }
     admin.delete("/admin/coupons/" + coupon).ok();
     shop.tryToBook(customer(), "TENOFF", shop.item(5, "Shirt", "Iron")).refused(400);
     assertThat(admin.get("/admin/coupons").ok().text()).contains("TENOFF");
+  }
+
+  /** Who has made a coupon for free laundry, and who has changed it. */
+  @Test
+  void everyChangeOfACouponStaysInTheHistory() {
+    var owner = shop().owner().api();
+    var coupon = Api.fields("code", "ALLFREE", "description", "For the cousin", "discountType", "percent", "discountValue", 100, "active", true);
+    UUID id = owner.post("/admin/coupons", coupon).ok().id();
+    coupon.putAll(Map.of("description", "For everybody", "discountValue", 50.00, "maxUses", 20, "validTo", "2027-03-01T12:00:00Z"));
+    owner.put("/admin/coupons/" + id, coupon).refused(400); // why?
+    coupon.put("reason", "Too much");
+    owner.put("/admin/coupons/" + id, coupon).ok();
+    coupon.put("discountValue", 50);
+    owner.put("/admin/coupons/" + id, coupon).ok(); // 50 and 50.00 are the same
+    owner.delete("/admin/coupons/" + id).ok();
+    owner.delete("/admin/coupons/" + id).ok();
+
+    var found = shop().accounts().api().get("/admin/history?from=" + Shop.day(0) + "&to=" + Shop.day(0) + "&subject=coupon&q=allfree").ok();
+    assertThat(found.<List<String>>read("$.entries[*].what")).containsExactlyInAnyOrder("coupon_created", "discount", "max_uses", "valid_to", "description", "active");
+    assertThat(found.<List<String>>read("$.entries[*].by")).containsOnly(shop().owner().name());
+    assertThat(found.<List<String>>read("$.entries[?(@.what=='coupon_created')].newValue")).containsExactly("100% off, any number of uses");
+    assertThat(found.<List<String>>read("$.entries[?(@.what=='discount')].oldValue")).containsExactly("100% off");
+    assertThat(found.<List<String>>read("$.entries[?(@.what=='max_uses')].oldValue")).containsExactly("no limit");
+    assertThat(found.<List<String>>read("$.entries[?(@.what=='valid_to')].newValue")).containsExactly("1 Mar 2027, 18:00");
+    assertThat(found.<List<String>>read("$.entries[?(@.what=='discount')].reason")).containsExactly("Too much");
+    assertThat(found.text()).doesNotContain("cousin"); // a name does not belong into the history
   }
 
   @Test
@@ -168,6 +204,35 @@ class OfficeTest extends ApiTest {
     owner.api().put("/auth/admin/staff/" + other.id() + "/deactivate", "reason", "Left").ok(); // stopping somebody is quick
     owner.api().put("/auth/admin/staff/" + other.id() + "/activate", "reason", "Came back").refused(400);
     owner.api().put("/auth/admin/staff/" + other.id() + "/activate", "reason", "Came back", "ownPassword", PASSWORD).ok();
+  }
+
+  /** No customer waits for a man who does not come any more. */
+  @Test
+  void theVisitsOfADeliveryManWhoLeavesGoBackToTheOffice() {
+    var shop = shop();
+    var operations = shop.operations();
+    var leaves = staff(UserRole.delivery_man);
+    var customer = customer();
+    UUID waits = shop.book(customer, shop.item(1, "Shirt", "Iron"));
+    UUID onTheWay = shop.packed(customer(), shop.item(1, "Shirt", "Iron"));
+    shop.give(shop.pickup(waits), leaves).ok();
+    shop.give(shop.wayBack(onTheWay), leaves).ok();
+    shop.handOut(onTheWay, 60).ok();
+    operations.api().put("/auth/admin/staff/" + leaves.id() + "/deactivate", "reason", "Left the shop").ok();
+
+    var seen = shop.seenBy(customer, waits);
+    assertThat(seen.text("$.pickup.deliveryMan")).isNull();
+    assertThat(seen.text("$.pickup.state")).isEqualTo("open");
+    assertThat(seen.text("$.status")).isEqualTo("booked");
+    // He has this parcel in his hands, so it stays his until it is back
+    assertThat(shop.seenByOffice(onTheWay).text("$.delivery.deliveryMan")).isEqualTo(leaves.name());
+    assertThat(operations.api().get("/notifications").ok().text()).contains(leaves.name() + " does not come any more: 2 visits need somebody else",
+        "The parcel of " + shop.seenByOffice(onTheWay).text("$.orderNumber") + " is still with him");
+    assertThat(db.queryForObject("select reason from change_log where subject = 'stop' and subject_id = ? and what = 'delivery_man' order by id desc limit 1", String.class,
+        shop.pickup(waits).toString())).isEqualTo("Left the shop");
+    shop.give(shop.pickup(waits), shop.otherDelivery()).ok();
+    shop.packer().api().post("/shop/orders/" + onTheWay + "/take-back", "bagCount", 1).ok();
+    shop.give(shop.wayBack(onTheWay), shop.otherDelivery()).ok();
   }
 
   @Test
@@ -273,6 +338,22 @@ class OfficeTest extends ApiTest {
     assertThat(report.<Integer>read("$.daily.length()")).isEqualTo(7);
     assertThat(report.<Integer>read("$.daily[6].orders")).isPositive();
     assertThat(admin.get("/admin/audit/order-tracking").ok().<Integer>read("$.length()")).isPositive();
+  }
+
+  /** The bell speaks the language of the page. The account can still have the other one. */
+  @Test
+  void aMessageIsThereInBothLanguages() {
+    var shop = shop();
+    var customer = customer();
+    shop.accounts().api().post("/admin/notifications/broadcast", "title", "Closed on Friday", "body", "Eid holiday", "role", "customer").ok();
+    String number = shop.seenByOffice(shop.book(customer, shop.item(2, "Shirt", "Iron"))).text("$.orderNumber");
+    var english = customer.api().get("/notifications").ok().text();
+    var bangla = customer.api().get("/notifications?language=bn").ok().text();
+    assertThat(english).contains(number, " am – ", "BDT ", "Closed on Friday").doesNotContain("টাকা");
+    assertThat(bangla).contains(number, "টা – ", " টাকা", "Closed on Friday").doesNotContain("BDT ", " am – ");
+    customer.api().put("/users/me/language", "language", "bn").ok();
+    assertThat(customer.api().get("/notifications").ok().text()).isEqualTo(bangla);
+    assertThat(customer.api().get("/notifications?language=en").ok().text()).isEqualTo(english);
   }
 
   @Test

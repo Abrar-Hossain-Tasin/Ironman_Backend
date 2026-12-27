@@ -49,7 +49,7 @@ public class EmailService {
   /**
    * A message from the list. Ends with an exception if it was not taken.
    *
-   * @param link the page of the order, or nothing
+   * @param link the page that it is about, or nothing
    * @param key  the same for every try, so that Resend sends it only once
    */
   public void sendMessage(String to, String title, String body, String link, String language, String key) {

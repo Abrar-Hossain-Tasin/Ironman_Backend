@@ -49,6 +49,8 @@ public class SlotService {
         .collect(Collectors.toMap(ShopDay::getDay, Function.identity()));
     Map<LocalDate, Long> pieces = shopDayRepository.findBookedPieces(first, last).stream()
         .collect(Collectors.toMap(PiecesOfADay::getDay, PiecesOfADay::getPieces));
+    Map<LocalDate, Long> sameDay = !numbers.isSameDayOn() ? Map.of() : shopDayRepository.findSameDayPieces(first, last).stream()
+        .collect(Collectors.toMap(PiecesOfADay::getDay, PiecesOfADay::getPieces));
     Map<String, Long> taken = new HashMap<>();
     stopRepository.findTakenPlaces(first, last).forEach(row -> taken.put(row.getDay() + "/" + row.getWindow(), row.getTaken()));
 
@@ -56,8 +58,9 @@ public class SlotService {
       ShopDay saved = known.get(day);
       boolean open = saved != null ? saved.isOpen() : numbers.isUsuallyOpen(day);
       int limit = saved != null ? saved.getPieceLimit() : numbers.getDefaultPieceLimit();
-      return new DayResponse(day, open, saved == null ? null : saved.getClosedNote(),
-          Math.max(0, limit - pieces.getOrDefault(day, 0L)),
+      long left = Math.max(0, limit - pieces.getOrDefault(day, 0L));
+      long sameDayLeft = numbers.isSameDayOn() ? Math.min(left, Math.max(0, numbers.getSameDayPieces() - sameDay.getOrDefault(day, 0L))) : 0;
+      return new DayResponse(day, open, saved == null ? null : saved.getClosedNote(), left, sameDayLeft,
           !open ? List.of() : windows.stream().filter(window -> !hasBegun(day, window))
               .map(window -> new DayResponse.Window(window.getId(), window.getStartsAt().toString(), window.getEndsAt().toString(),
                   Math.max(0, window.getMaxStops() - taken.getOrDefault(day + "/" + window.getId(), 0L))))

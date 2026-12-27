@@ -1,5 +1,6 @@
 package com.ironman.service;
 
+import com.ironman.model.MessageKind;
 import java.util.UUID;
 
 /** Sends a message to the app: {@link FirebasePushService}, or {@link NoOpPushService} as long as there is no account for it. */
@@ -11,6 +12,14 @@ public interface PushService {
     }
   }
 
+  /**
+   * The last three tell the app which page a tap opens.
+   *
+   * @param id    the same message at the bell, or nothing
+   * @param order what it is about, or nothing
+   */
+  record Message(String title, String body, UUID id, MessageKind kind, UUID order) {}
+
   /** Whether a message would arrive. */
   boolean works();
 
@@ -20,8 +29,7 @@ public interface PushService {
   /**
    * Goes to every phone of this person.
    *
-   * @param order what it is about, or nothing
    * @throws NoPhoneException if none of them has the app any more
    */
-  void send(UUID person, String title, String body, UUID order);
+  void send(UUID person, Message message);
 }

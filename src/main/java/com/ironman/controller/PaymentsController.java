@@ -7,6 +7,7 @@ import com.ironman.dto.payment.FoundRequest;
 import com.ironman.dto.payment.OfficePaymentRequest;
 import com.ironman.dto.payment.PaymentResponse;
 import com.ironman.dto.payment.PaymentsResponse;
+import com.ironman.dto.payment.StrikePaymentRequest;
 import com.ironman.service.PaymentService;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
@@ -45,6 +46,12 @@ public class PaymentsController {
   @PutMapping("/{id}/not-found")
   public PaymentResponse notFound(@PathVariable UUID id) {
     return paymentService.notFound(id);
+  }
+
+  /** Written down wrong. With an amount the right one takes its place. */
+  @PutMapping("/{id}/strike-out")
+  public PaymentResponse strikeOut(@PathVariable UUID id, @Valid @RequestBody StrikePaymentRequest request) {
+    return paymentService.strikeOut(id, request.reason(), request.amount());
   }
 
   @PostMapping("/orders/{orderId}")

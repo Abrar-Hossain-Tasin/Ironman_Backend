@@ -76,7 +76,7 @@ public interface MoneyPlaceRepository extends Repository<LaundryOrder, UUID> {
   List<WithoutEnvelope> withoutEnvelope(LocalDate today);
 
   interface Due {
-    /** "brought": the customer has the clothes. "later": the owner allowed it. "in_work": the clothes are with us. */
+    /** "brought": the customer has the clothes, also in a closed order whose payment was corrected later. "later": the owner allowed it. "in_work": the clothes are with us. */
     String getState();
 
     long getOrders();
@@ -85,8 +85,8 @@ public interface MoneyPlaceRepository extends Repository<LaundryOrder, UUID> {
   }
 
   @NativeQuery("""
-      select case when o.pay_later_allowed then 'later' when o.status = 'delivered' then 'brought' else 'in_work' end as state, count(*) as orders, sum(m.due) as amount
-      from orders o join order_money m on m.order_id = o.id where o.picked_up_at is not null and o.status not in ('cancelled', 'closed') and m.due > 0 group by 1""")
+      select case when o.pay_later_allowed then 'later' when o.status in ('delivered', 'closed') then 'brought' else 'in_work' end as state, count(*) as orders, sum(m.due) as amount
+      from orders o join order_money m on m.order_id = o.id where o.picked_up_at is not null and o.status <> 'cancelled' and m.due > 0 group by 1""")
   List<Due> due();
 
   /** Orders for which more was paid than they cost. */

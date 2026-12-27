@@ -6,11 +6,17 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 
-/** What is empty stays as it is. */
+/**
+ * What is empty stays as it is.
+ *
+ * @param customersWish the office moves a return that was promised for the day of the pickup, and the customer wants it later.
+ *                      Empty: it is because of the shop, and the extra price goes off
+ */
 public record RescheduleRequest(
     @Valid Visit pickup,
     @Valid Visit delivery,
-    @Size(max = 300) String reason
+    @Size(max = 300) String reason,
+    Boolean customersWish
 ) {
   /**
    * @param addressId another address of the customer

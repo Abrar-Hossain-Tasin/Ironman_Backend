@@ -12,7 +12,7 @@ import org.springframework.context.annotation.Configuration;
 public class BrandingProperties {
   private String name = "Ironman Laundry";
   private String tagline = "Premium laundry, delivered.";
-  private String themeColor = "#F5A623";
+  private String themeColor = "#D81B2A";
   private String logoUrl;
   private String companyAddress;
   private String contactPhone;

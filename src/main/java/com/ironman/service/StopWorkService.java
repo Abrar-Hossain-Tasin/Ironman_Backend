@@ -41,6 +41,7 @@ public class StopWorkService {
   private final StopCost stopCost;
   private final CouponService couponService;
   private final PieceBill pieceBill;
+  private final SameDay sameDay;
   private final MoneyService moneyService;
   private final HistoryService historyService;
   private final NotificationService notificationService;
@@ -167,6 +168,7 @@ public class StopWorkService {
     order.getPieces().stream().filter(piece -> !PieceMark.NEVER_HERE.contains(piece.getMark()) && piece.getMark() != PieceMark.lost).forEach(piece -> settle(order, piece));
     historyService.orderChanged(order.getId(), "order", order.getId(), "stopped", "asked", MoneyService.text(bill.total()), by);
     order.setStopAgreedAt(Instant.now());
+    sameDay.cancelledAfterThePickup(order);
     pieceBill.write(order, bill, "The order was cancelled after the pickup");
     if (order.getStatus().compareTo(OrderStatus.sorted) >= 0) {
       orderSteps.onlyPacking(order, me);

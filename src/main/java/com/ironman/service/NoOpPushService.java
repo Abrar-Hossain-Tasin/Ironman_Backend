@@ -23,7 +23,7 @@ public class NoOpPushService implements PushService {
   }
 
   @Override
-  public void send(UUID person, String title, String body, UUID order) {
-    log.info("App message not sent, Firebase is not switched on ({} characters)", body.length());
+  public void send(UUID person, Message message) {
+    log.info("App message not sent, Firebase is not switched on ({} characters)", message.body().length());
   }
 }

@@ -77,7 +77,7 @@ public class PhoneAction {
 
   /** A step that was not possible any more. */
   public static PhoneAction refused(UUID id, User user, String action, Stop stop, Instant doneAt, ToCheck why,
-                                    Map<String, Object> input, String reason) {
+                                    Map<String, Object> input, String reason, String brokenRule) {
     var tap = new PhoneAction();
     tap.id = id;
     tap.user = user;
@@ -88,7 +88,7 @@ public class PhoneAction {
     tap.wasDone = false;
     tap.toCheck = why;
     tap.input = input;
-    tap.answer = Map.of("detail", reason);
+    tap.answer = brokenRule == null ? Map.of("detail", reason) : Map.of("detail", reason, "rule", brokenRule);
     return tap;
   }
 
@@ -101,6 +101,10 @@ public class PhoneAction {
 
   public String reason() {
     return answer == null ? null : (String) answer.get("detail");
+  }
+
+  public String rule() {
+    return answer == null ? null : (String) answer.get("rule");
   }
 
   public void settle(User who, String note) {

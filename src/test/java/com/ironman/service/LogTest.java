@@ -2,6 +2,7 @@ package com.ironman.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ironman.model.MessageKind;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,7 +16,7 @@ class LogTest {
   @Test
   void messagesThatAreNotSentLeaveNoNumbersOrTextsInTheLog(CapturedOutput log) {
     new NoOpSmsService().send("01712345678", "Your code is 482913");
-    new NoOpPushService().send(UUID.randomUUID(), "Your order", "House 7, Road 3", UUID.randomUUID());
+    new NoOpPushService().send(UUID.randomUUID(), new PushService.Message("Your order", "House 7, Road 3", UUID.randomUUID(), MessageKind.count, UUID.randomUUID()));
     assertThat(log.toString()).doesNotContain("01712345678", "482913", "House 7");
   }
 

@@ -115,6 +115,12 @@ public class ReceiptPdfService {
     row(table, say.apply("Order"), receipt.orderNumber());
     row(table, say.apply("Booked"), say.apply(moment(receipt.bookedAt())));
     row(table, say.apply("Address"), receipt.address());
+    if (receipt.pickedUpAt() != null) {
+      row(table, say.apply("Collected"), say.apply(moment(receipt.pickedUpAt())
+          + (receipt.countedBy() == null ? "" : ", counted by " + receipt.countedBy() + ", agreed by " + receipt.agreedBy())));
+      row(table, say.apply("Pieces"), receipt.bagNumber() == null ? String.valueOf(receipt.pieces())
+          : say.apply(receipt.pieces() + (receipt.pieces() == 1 ? " piece" : " pieces") + " in bag " + receipt.bagNumber()));
+    }
     if (receipt.deliveredAt() != null) {
       row(table, say.apply("Delivered"), say.apply(moment(receipt.deliveredAt()) + ", by " + receipt.broughtBy() + " to " + receipt.receivedBy()));
     }
@@ -141,6 +147,7 @@ public class ReceiptPdfService {
     summaryRow(table, say.apply("Work"), format(receipt.services()), cellFont);
     summaryRow(table, say.apply("Pickup and return"), format(receipt.deliveryCharge()), cellFont);
     optionalRow(table, say.apply("Extra trips"), receipt.extraTrips(), "", cellFont);
+    optionalRow(table, say.apply("Back on the same day"), receipt.sameDay(), "", cellFont);
     optionalRow(table, say.apply("Discount"), receipt.discount(), "-", cellFont);
     optionalRow(table, say.apply("Credit"), receipt.credit(), "-", cellFont);
     totalRow(table, say.apply("TOTAL (BDT)"), format(receipt.total()), accent);

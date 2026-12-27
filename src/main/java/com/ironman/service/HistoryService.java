@@ -49,10 +49,19 @@ public class HistoryService {
   /** The same for something that belongs to an order, so that the page of the order can show it. */
   @Transactional(propagation = Propagation.MANDATORY)
   public void orderChanged(UUID order, String subject, Object id, String what, Object oldValue, Object newValue, String reason) {
-    User actor = principalService.currentUser();
+    write(principalService.currentUser(), order, subject, id, what, oldValue, newValue, reason);
+  }
+
+  /** Nobody did it: a timer, or a rule of the shop. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void changedByItself(UUID order, String subject, Object id, String what, Object oldValue, Object newValue, String reason) {
+    write(null, order, subject, id, what, oldValue, newValue, reason);
+  }
+
+  private void write(User actor, UUID order, String subject, Object id, String what, Object oldValue, Object newValue, String reason) {
     var entry = new ChangeLogEntry();
-    entry.setChangedBy(actor.getId());
-    entry.setActorRole(actor.getRole());
+    entry.setChangedBy(actor == null ? null : actor.getId());
+    entry.setActorRole(actor == null ? null : actor.getRole());
     entry.setSubject(subject);
     entry.setSubjectId(id.toString());
     entry.setOrderId(order);

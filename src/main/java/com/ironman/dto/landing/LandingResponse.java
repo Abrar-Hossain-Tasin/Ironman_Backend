@@ -10,18 +10,28 @@ import java.util.UUID;
 /**
  * What everybody sees now. A missing English text means that the Bangla one is shown.
  *
- * @param slides only one, if the top of the page stands still
+ * @param heroShown false: the page begins without its top, and there are no slides
+ * @param slides    only one, if the top of the page stands still
  */
-public record LandingResponse(List<Slide> slides, List<News> announcements) {
-
-  /** @param titleEnd the last words of the title, in red */
-  public record Slide(UUID id, String title, String titleBn, String titleEnd, String titleEndBn, String text, String textBn, HeroDrawing drawing, UUID pictureId) {}
+public record LandingResponse(boolean heroShown, List<Slide> slides, List<News> announcements) {
 
   /**
-   * @param couponCode only for as long as the coupon can be used
-   * @param opens      by itself, as soon as somebody comes in
-   * @param changedAt  whoever closed it before sees it again
+   * @param titleBn      empty: the picture says everything
+   * @param titleEnd     the last words of the title, in red
+   * @param wholePicture nothing of the picture is cut off
    */
-  public record News(UUID id, AnnouncementKind kind, String title, String titleBn, String text, String textBn, UUID pictureId, String couponCode, LocalDate lastDay,
-                     boolean opens, Instant changedAt) {}
+  public record Slide(UUID id, String title, String titleBn, String titleEnd, String titleEndBn, String text, String textBn, HeroDrawing drawing, UUID pictureId,
+                      boolean wholePicture) {}
+
+  /**
+   * @param titleBn      empty: the picture says everything
+   * @param pictureWidth in points, like its height. Empty: not known
+   * @param wholePicture the picture is the announcement
+   * @param couponCode   only for as long as the coupon can be used
+   * @param opens        by itself, as soon as somebody comes in
+   * @param onPage       its picture stands on the landing page too
+   * @param changedAt    whoever closed it before sees it again
+   */
+  public record News(UUID id, AnnouncementKind kind, String title, String titleBn, String text, String textBn, UUID pictureId, Integer pictureWidth,
+                     Integer pictureHeight, boolean wholePicture, String couponCode, LocalDate lastDay, boolean opens, boolean onPage, Instant changedAt) {}
 }

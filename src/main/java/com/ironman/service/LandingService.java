@@ -19,12 +19,15 @@ import com.ironman.repository.AnnouncementRepository;
 import com.ironman.repository.HeroSlideRepository;
 import com.ironman.repository.LandingPageRepository;
 import com.ironman.repository.LandingPictureRepository;
+import com.ironman.repository.LandingPictureRepository.Size;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
@@ -51,15 +54,22 @@ public class LandingService {
 
   @Transactional(readOnly = true)
   public LandingResponse landing() {
-    var slides = slideRepository.findByActiveTrueOrderByDisplayOrderAscCreatedAtAsc();
+    LandingPage page = page();
+    var slides = page.isHeroShown() ? slideRepository.findByActiveTrueOrderByDisplayOrderAscCreatedAtAsc() : List.<HeroSlide>of();
     var running = announcementRepository.findRunning(ShopTime.today());
     boolean withCoupon = running.stream().anyMatch(news -> news.getCouponId() != null);
     Map<UUID, String> codes = withCoupon ? couponService.usableNow().stream().collect(Collectors.toMap(Coupon::getId, Coupon::getCode)) : Map.of();
-    return new LandingResponse(
-        slides.stream().limit(page().isHeroMoves() ? MOST_SLIDES : 1).map(slide -> new LandingResponse.Slide(slide.getId(), slide.getTitle(), slide.getTitleBn(),
-            slide.getTitleEnd(), slide.getTitleEndBn(), slide.getText(), slide.getTextBn(), slide.getDrawing(), slide.getPictureId())).toList(),
-        running.stream().map(news -> new LandingResponse.News(news.getId(), news.getKind(), news.getTitle(), news.getTitleBn(), news.getText(), news.getTextBn(),
-            news.getPictureId(), news.getCouponId() == null ? null : codes.get(news.getCouponId()), news.getLastDay(), news.isOpens(), news.getUpdatedAt())).toList());
+    var pictures = running.stream().map(Announcement::getPictureId).filter(Objects::nonNull).toList();
+    Map<UUID, Size> sizes = pictures.isEmpty() ? Map.of() : pictureRepository.findSizes(pictures).stream().collect(Collectors.toMap(Size::getId, Function.identity()));
+    return new LandingResponse(page.isHeroShown(),
+        slides.stream().limit(page.isHeroMoves() ? MOST_SLIDES : 1).map(slide -> new LandingResponse.Slide(slide.getId(), slide.getTitle(), slide.getTitleBn(),
+            slide.getTitleEnd(), slide.getTitleEndBn(), slide.getText(), slide.getTextBn(), slide.getDrawing(), slide.getPictureId(), slide.isWholePicture())).toList(),
+        running.stream().map(news -> {
+          Size size = news.getPictureId() == null ? null : sizes.get(news.getPictureId());
+          return new LandingResponse.News(news.getId(), news.getKind(), news.getTitle(), news.getTitleBn(), news.getText(), news.getTextBn(),
+              news.getPictureId(), size == null ? null : size.getWidth(), size == null ? null : size.getHeight(), news.isWholePicture(),
+              news.getCouponId() == null ? null : codes.get(news.getCouponId()), news.getLastDay(), news.isOpens(), news.isOnPage(), news.getUpdatedAt());
+        }).toList());
   }
 
   @Transactional(readOnly = true)
@@ -72,22 +82,24 @@ public class LandingService {
   @Transactional(readOnly = true)
   public LandingOfficeResponse forTheOffice() {
     LocalDate today = ShopTime.today();
-    return new LandingOfficeResponse(page().isHeroMoves(),
+    LandingPage page = page();
+    return new LandingOfficeResponse(page.isHeroShown(), page.isHeroMoves(),
         slideRepository.findAllByOrderByDisplayOrderAscCreatedAtAsc().stream().map(slide -> new LandingOfficeResponse.Slide(slide.getId(), slide.getTitle(),
             slide.getTitleBn(), slide.getTitleEnd(), slide.getTitleEndBn(), slide.getText(), slide.getTextBn(), slide.getDrawing(), slide.getPictureId(),
-            slide.isActive(), nameOf(slide.getChangedBy()), slide.getUpdatedAt())).toList(),
+            slide.isWholePicture(), slide.isActive(), nameOf(slide.getChangedBy()), slide.getUpdatedAt())).toList(),
         announcementRepository.findForTheOffice(today, PageRequest.of(0, LIST)).stream().map(news -> new LandingOfficeResponse.News(news.getId(), news.getKind(),
-            news.getTitle(), news.getTitleBn(), news.getText(), news.getTextBn(), news.getPictureId(), news.getCouponId(), news.isOpens(), news.getFirstDay(),
+            news.getTitle(), news.getTitleBn(), news.getText(), news.getTextBn(), news.getPictureId(), news.isWholePicture(), news.getCouponId(), news.isOpens(), news.isOnPage(), news.getFirstDay(),
             news.getLastDay(), news.isActive(), stateOf(news, today), nameOf(news.getChangedBy()), news.getUpdatedAt()))
             .sorted(Comparator.comparing(LandingOfficeResponse.News::state)).toList(),
         couponService.known().stream().map(coupon -> new LandingOfficeResponse.CouponName(coupon.getId(), coupon.getCode(), coupon.getDescription())).toList());
   }
 
-  /** Whether the top of the page moves, and in which order. A slide that is not in the list goes to the end. */
+  /** Whether the page has its top, whether that moves, and in which order. A slide that is not in the list goes to the end. */
   @Transactional
   public LandingOfficeResponse saveHero(HeroRequest request) {
     User actor = principalService.currentUser();
     LandingPage page = page();
+    page.setHeroShown(request.shown() == null ? page.isHeroShown() : request.shown());
     page.setHeroMoves(request.moves());
     page.setChangedBy(actor.getId());
     for (HeroSlide slide : slideRepository.findAll()) {
@@ -109,17 +121,19 @@ public class LandingService {
     if (request.active() && slideRepository.countByActiveTrueAndIdNot(id == null ? NONE : id) >= MOST_SLIDES) {
       throw new BadRequestException("Six slides are on already. Please switch one off first.");
     }
+    saysSomething(request.wholePicture(), request.pictureId(), request.titleBn());
     if (id == null) {
       slide.setDisplayOrder((int) slideRepository.count() + 1);
     }
     slide.setTitle(text(request.title()));
-    slide.setTitleBn(request.titleBn().trim());
+    slide.setTitleBn(text(request.titleBn()));
     slide.setTitleEnd(text(request.titleEnd()));
     slide.setTitleEndBn(text(request.titleEndBn()));
     slide.setText(text(request.text()));
     slide.setTextBn(text(request.textBn()));
     slide.setDrawing(request.drawing());
     slide.setPictureId(picture(slide.getPictureId(), request.pictureId()));
+    slide.setWholePicture(request.wholePicture());
     slide.setActive(request.active());
     slide.setChangedBy(principalService.currentUser());
     slide.setUpdatedAt(Instant.now());
@@ -140,14 +154,20 @@ public class LandingService {
         && couponService.known().stream().noneMatch(coupon -> coupon.getId().equals(request.couponId()))) {
       throw new BadRequestException("Customers cannot use this coupon now. Please choose another one.");
     }
+    saysSomething(request.wholePicture(), request.pictureId(), request.titleBn());
+    if (request.onPage() && request.pictureId() == null) {
+      throw new BadRequestException("Only a picture can stand on the landing page. Please choose one first.");
+    }
     news.setKind(request.kind());
     news.setTitle(text(request.title()));
-    news.setTitleBn(request.titleBn().trim());
+    news.setTitleBn(text(request.titleBn()));
     news.setText(text(request.text()));
     news.setTextBn(text(request.textBn()));
     news.setPictureId(picture(news.getPictureId(), request.pictureId()));
+    news.setWholePicture(request.wholePicture());
     news.setCouponId(request.couponId());
     news.setOpens(request.opens());
+    news.setOnPage(request.onPage());
     news.setFirstDay(request.firstDay());
     news.setLastDay(request.lastDay());
     news.setActive(request.active());
@@ -160,7 +180,18 @@ public class LandingService {
   /** It waits for its slide or its announcement. If none of them is saved, it is deleted a night later, see {@link NightlyCleanup}. */
   @Transactional
   public PictureResponse addPicture(byte[] file) {
-    return new PictureResponse(pictureRepository.save(new LandingPicture(PhotoFile.cleaned(file), principalService.currentUser().getId())).getId());
+    var picture = PhotoFile.cleanedWithSize(file);
+    return new PictureResponse(pictureRepository.save(new LandingPicture(picture.jpeg(), picture.width(), picture.height(), principalService.currentUser().getId())).getId());
+  }
+
+  /** A design of the shop needs its picture, and everything else a title. */
+  private static void saysSomething(boolean wholePicture, UUID pictureId, String titleBn) {
+    if (wholePicture && pictureId == null) {
+      throw new BadRequestException("Please choose the picture of your design first.");
+    }
+    if (!wholePicture && text(titleBn) == null) {
+      throw new BadRequestException("Please write a title in Bangla.");
+    }
   }
 
   private LandingPage page() {

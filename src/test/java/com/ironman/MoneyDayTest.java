@@ -57,6 +57,42 @@ class MoneyDayTest extends ApiTest {
         select (select sum(amount) from money_places) - (select sum(p.amount) from payments p where p.struck_at is null and p.bkash_found is distinct from false)""", BigDecimal.class)).isEqualByComparingTo("0");
   }
 
+  /** Before the books of a day are closed the day itself is put right. After that it stays, and the correction belongs to today. */
+  @Test
+  void aCorrectionLeavesAClosedDayAsItIs() {
+    var shop = shop();
+    var rashed = shop.accounts().api();
+    var hasan = shop.owner().api();
+    UUID open = paidEarlier(shop, 3);
+    UUID closed = paidEarlier(shop, 4);
+    rashed.put("/admin/cash/days/" + Shop.day(-4) + "/close", "note", "All right").ok();
+    var before = hasan.get("/admin/money").ok();
+    var reportBefore = rashed.get("/admin/reports/summary").ok();
+    for (UUID payment : List.of(open, closed)) {
+      rashed.put("/payments/" + payment + "/strike-out", "reason", "Wrong amount", "amount", 100).ok();
+    }
+    var openDay = hasan.get("/admin/money?day=" + Shop.day(-3)).ok();
+    assertThat(openDay.money("$.cash")).isEqualByComparingTo("100");
+    assertThat(openDay.money("$.left")).isEqualByComparingTo("100");
+    var closedDay = hasan.get("/admin/money?day=" + Shop.day(-4)).ok();
+    assertThat(closedDay.money("$.cash")).isEqualByComparingTo("140");
+    assertThat(closedDay.money("$.left")).isEqualByComparingTo("140");
+    var today = hasan.get("/admin/money").ok();
+    assertThat(today.money("$.cash").subtract(before.money("$.cash"))).isEqualByComparingTo("-40");
+    assertThat(today.money("$.left").subtract(before.money("$.left"))).isEqualByComparingTo("-40");
+    assertThat(place(today, "shop_cash").subtract(place(before, "shop_cash"))).isEqualByComparingTo("-80");
+    assertThat(rashed.get("/admin/reports/summary").ok().money("$.netRevenue").subtract(reportBefore.money("$.netRevenue"))).isEqualByComparingTo("-80");
+  }
+
+  /** Paid in the shop so many days ago. The rows of a payment never change, so it is written into the database at once. */
+  private UUID paidEarlier(Shop shop, int daysAgo) {
+    UUID order = shop.book(customer(), shop.item(5, "Shirt", "Iron"));
+    db.queryForObject("select cast(open_day(?::date) as text)", String.class, Shop.day(-daysAgo));
+    return db.queryForObject("""
+        insert into payments (order_id, method, amount, paid_by_name, collected_by, collected_at, business_day)
+        values (?, 'cash', 140, 'Mina', ?, now() - make_interval(days => ?), ?::date) returning id""", UUID.class, order, shop.accounts().id(), daysAgo, Shop.day(-daysAgo));
+  }
+
   @Test
   void moneyThatGoesOutHasANameAndAMistakeStaysReadable() {
     var shop = shop();

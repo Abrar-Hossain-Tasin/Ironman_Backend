@@ -163,6 +163,7 @@ public class ConditionService {
     if (!isBeforeWork(piece) || piece.getMark() != null) {
       throw new BadRequestException(piece.getMark() == PieceMark.waiting ? "This piece waits for an answer already." : "The customer can only be asked before the work.");
     }
+    mustHaveAPhoto(piece);
     var asked = new PieceQuestion();
     asked.setPiece(piece);
     asked.setQuestion(question.trim());
@@ -242,6 +243,7 @@ public class ConditionService {
     if (!isBeforeWork(piece) || piece.isTooMuch() || piece.getMark() != null && piece.getMark() != PieceMark.waiting) {
       throw new BadRequestException("A piece can only be refused before the work.");
     }
+    mustHaveAPhoto(piece);
     LaundryOrder order = piece.getOrder();
     piece.openQuestion().ifPresent(question -> question.answered(StainAnswer.no_answer, null));
     historyService.orderChanged(order.getId(), "piece", piece.getId(), "mark", piece.getMark(), PieceMark.refused, reason.trim());
@@ -256,7 +258,7 @@ public class ConditionService {
         PieceService.nameOf(piece.getItem()) + ": " + reason.trim() + ". It comes back untouched and costs nothing. The total is now " + MoneyService.text(bill.total()) + "."
             + (tooMuch.signum() > 0 ? " You get " + MoneyService.text(tooMuch) + " back." : ""));
     if (tooMuch.signum() > 0) {
-      notificationService.notifyAccounts(MessageKind.payment, order, null, "Money to give back: " + order.getOrderNumber(),
+      notificationService.notifyAccounts(MessageKind.give_back, order, null, "Money to give back: " + order.getOrderNumber(),
           MoneyService.text(tooMuch) + " too much was paid, because one piece goes back untouched.");
     }
     return ShopOrderResponse.from(order);
@@ -272,6 +274,13 @@ public class ConditionService {
     }
     order.mustNotBeStopped();
     return piece;
+  }
+
+  /** The customer answers, or reads a no, and sees in the photo what it is about. */
+  private static void mustHaveAPhoto(Piece piece) {
+    if (piece.getPhotos().isEmpty()) {
+      throw new BadRequestException("Please take a photo of this piece first. The customer sees it together with your words.");
+    }
   }
 
   /** Before the work only the people who know about stains. Afterwards everybody who has it in the hands. */

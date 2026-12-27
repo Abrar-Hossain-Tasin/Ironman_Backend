@@ -60,4 +60,8 @@ public interface PieceRepository extends JpaRepository<Piece, UUID> {
 
   @NativeQuery("select id from pieces where tag_number = ?1 and accepted_at is null")
   Optional<UUID> findIdByTag(int tag);
+
+  /** The tag is free again. Whose piece had it last? */
+  @NativeQuery("select id from pieces where tag_number = ?1 and accepted_at is not null order by accepted_at desc limit 1")
+  Optional<UUID> findLastWithTag(int tag);
 }

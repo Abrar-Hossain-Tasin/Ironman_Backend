@@ -4,6 +4,7 @@ import com.ironman.config.Needs;
 import com.ironman.config.Right;
 import com.ironman.dto.order.ExtraPiecesRequest;
 import com.ironman.dto.order.ExtraPiecesResponse;
+import com.ironman.dto.order.NeverCameRequest;
 import com.ironman.dto.order.OrderNoteRequest;
 import com.ironman.dto.order.OrderNoteResponse;
 import com.ironman.dto.order.OrderResponse;
@@ -64,6 +65,20 @@ public class AdminOrderController {
   @PostMapping("/{id}/extra-pieces")
   public OrderResponse answerExtraPieces(@PathVariable UUID id, @Valid @RequestBody ExtraPiecesRequest request) {
     return pieceService.answerExtras(id, request);
+  }
+
+  /** Pieces that the shop did not find in the bag, and the total without them. */
+  @Needs(Right.PLAN_WORK)
+  @GetMapping("/{id}/never-came")
+  public ExtraPiecesResponse notInTheBag(@PathVariable UUID id) {
+    return pieceService.notInTheBag(id);
+  }
+
+  /** The customer agrees that the count at the door was wrong. */
+  @Needs(Right.PLAN_WORK)
+  @PostMapping("/{id}/never-came")
+  public OrderResponse neverCame(@PathVariable UUID id, @Valid @RequestBody NeverCameRequest request) {
+    return pieceService.neverCame(id, request);
   }
 
   /** The customer wants to cancel, and the clothes are with us already. */

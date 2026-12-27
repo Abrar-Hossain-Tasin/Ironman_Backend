@@ -4,13 +4,14 @@ import com.ironman.config.NewPassword;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 /**
  * @param code  from the SMS to this phone number
  * @param email may be empty
  */
 public record RegisterRequest(
-    @NotBlank String fullName,
+    @NotBlank @Size(max = 120) String fullName,
     @NotBlank String phone,
     @NotBlank String code,
     @NotNull @NewPassword String password,

@@ -3,6 +3,7 @@ package com.ironman;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ironman.config.ProductionEnvironmentValidator;
+import com.ironman.model.MessageKind;
 import com.ironman.model.UserRole;
 import com.ironman.service.DeliveryNews;
 import com.ironman.service.MessageSender;
@@ -59,6 +60,32 @@ class MessageTest extends ApiTest {
     assertThat(outbox.waitFor(customer.email(), all.text("$[0].orderNumber")).body()).contains("5 pieces, BDT 140", "Pickup: ", shop.delivery().name());
   }
 
+  /** An e-mail leads to the same message on the website, and that opens the page that fits. Customers get there without signing in. */
+  @Test
+  void whoTapsOnAMessageGetsToWhatItIsAbout() {
+    var shop = shop();
+    var customer = customer();
+    confirmEmail(customer);
+    var office = staff(UserRole.operations_admin);
+    UUID order = shop.book(customer, shop.item(5, "Shirt", "Iron"));
+    String number = customer.api().get("/orders/" + order).ok().text("$.orderNumber");
+
+    var bell = office.api().get("/notifications").ok();
+    Map<String, Object> booked = bell.<List<Map<String, Object>>>read("$[?(@.referenceId=='" + order + "')]").get(0);
+    assertThat(booked).containsEntry("kind", "booked").containsEntry("read", false);
+    assertThat((String) booked.get("link")).endsWith("/notifications?open=" + booked.get("id"));
+    assertThat(outbox.waitFor(office.email(), number).link()).isEqualTo(booked.get("link"));
+    assertThat(outbox.waitFor(customer.email(), number).link()).endsWith("/track?order=" + number);
+
+    office.api().put("/notifications/" + booked.get("id") + "/read").ok();
+    assertThat(office.api().get("/notifications").ok().<List<Boolean>>read("$[?(@.id=='" + booked.get("id") + "')].read")).containsExactly(true);
+    customer.api().put("/notifications/" + booked.get("id") + "/read").refused(404);
+
+    // The tests share the days. As old as the messages that are deleted at night, and the message at the bell can go too
+    db.update("delete from notifications where user_id = ?", office.id());
+    assertThat(count("user_id = ? and order_id = '" + order + "' and notification_id is null", office.id())).isEqualTo(1);
+  }
+
   /** CU-11: in the app and free of charge. Who deletes the app gets an SMS again. */
   @Test
   void whoHasTheAppGetsItThereAndNoSms() {
@@ -72,6 +99,9 @@ class MessageTest extends ApiTest {
     db.update("update stops set day = ?::date where kind = 'pickup' and order_id = ?", Shop.day(0), order); // today's list is out, so he hears of it
     shop.give(shop.pickup(order), man).ok();
     waitUntil(() -> outbox.inTheAppOf(man.id(), order).size() == 1);
+    var ring = outbox.inTheAppOf(man.id(), order).get(0);
+    assertThat(ring.kind()).isEqualTo(MessageKind.visits);
+    assertThat(man.api().get("/notifications").ok().<List<String>>read("$[?(@.referenceId=='" + order + "')].id")).containsExactly(ring.id().toString());
     man.api().post("/delivery/stops/" + shop.pickup(order) + "/on-my-way", "tap", Shop.tap(0)).ok();
     waitUntil(() -> outbox.inTheAppOf(customer.id(), order).stream().anyMatch(message -> message.title().contains("on the way")));
     assertThat(outbox.smsTo(customer.phone())).hasSize(1); // the code from signing up

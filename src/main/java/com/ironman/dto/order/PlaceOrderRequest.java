@@ -13,6 +13,7 @@ import java.util.UUID;
 /**
  * @param total     what the customer saw before the last button. Nobody books for another price without knowing it
  * @param useCredit false: the customer keeps the credits for a later order
+ * @param key       made by the page for this one booking. If its answer got lost, the next try brings the same key and finds the order
  */
 public record PlaceOrderRequest(
     @NotNull UUID pickupAddressId,
@@ -26,5 +27,6 @@ public record PlaceOrderRequest(
     String couponCode,
     @Valid @NotEmpty @Size(max = 100) List<OrderItemRequest> items,
     @NotNull BigDecimal total,
-    Boolean useCredit
+    Boolean useCredit,
+    UUID key
 ) {}

@@ -21,17 +21,26 @@ public record Receipt(
     String receivedBy,
     String orderNumber,
     Instant bookedAt,
+    Instant pickedUpAt,
+    String countedBy,
+    String agreedBy,
+    String bagNumber,
     Instant deliveredAt,
     List<OrderItemResponse> lines,
     BigDecimal services,
     BigDecimal deliveryCharge,
     BigDecimal extraTrips,
+    BigDecimal sameDay,
     BigDecimal discount,
     BigDecimal credit,
     BigDecimal total,
     List<PaymentResponse> payments,
     Money money
 ) {
+  public int pieces() {
+    return lines.stream().mapToInt(line -> line.pieces() == null ? line.quantity() : line.pieces()).sum();
+  }
+
   /** Everything is paid, and every bKash number was found. */
   public boolean isPaid() {
     return money.due().signum() <= 0 && money.notChecked().signum() == 0;

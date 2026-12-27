@@ -22,7 +22,7 @@ public class StopCost {
   /** The customer cancels, so the delivery charge follows the normal rule: 40 taka also when nothing is finished. */
   public PriceRule.Bill of(LaundryOrder order) {
     BigDecimal services = order.getPieces().stream().map(this::costOf).reduce(BigDecimal.ZERO, BigDecimal::add);
-    return PriceRule.bill(services, order.getSettings(), order.getExtraTripCharge(), couponService.discountFor(order, services), order.creditsTogether());
+    return PriceRule.bill(order, services, couponService.discountFor(order, services));
   }
 
   private BigDecimal costOf(Piece piece) {

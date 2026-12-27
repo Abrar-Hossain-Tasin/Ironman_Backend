@@ -85,6 +85,54 @@ class ShopFloorTest extends ApiTest {
     assertThat(washer.post("/shop/parts/" + wash + "/washed").ok().text("$.parts[0].step")).isEqualTo("final_check");
   }
 
+  @Test
+  void aWrongTapIsTakenBackUntilThePackerBegins() {
+    var shop = shop();
+    var washer = staff(UserRole.washer).api();
+    var ironer = shop.ironer().api();
+    UUID order = shop.inTheShop(customer(), shop.item(2, "Shirt", "Wash+Iron"));
+    shop.open(order, 2).ok();
+    UUID part = shop.part(order, "laundry");
+    washer.post("/shop/parts/" + part + "/wash").ok();
+    washer.post("/shop/parts/" + part + "/washed/undo").refused(400); // it is still in the machine
+    washer.post("/shop/parts/" + part + "/washed").ok();
+    washer.post("/shop/parts/" + part + "/washed/undo").ok();
+    assertThat(toWash(washer)).contains(order.toString());
+    assertThat(washedAt(shop, order)).containsOnlyNulls();
+    washer.post("/shop/parts/" + part + "/washed").ok();
+    shop.next(part, "cleaning").ok();
+
+    ironer.post("/shop/parts/" + part + "/ironed/undo").refused(400);
+    ironer.post("/shop/parts/" + part + "/ironed").ok();
+    staff(UserRole.ironer).api().post("/shop/parts/" + part + "/ironed/undo").refused(404); // not his
+    ironer.post("/shop/parts/" + part + "/ironed/undo").ok();
+    assertThat(status(shop, order)).isEqualTo("ironing");
+    ironer.post("/shop/parts/" + part + "/ironed").ok();
+    shop.check(shop.packer(), part, false, 1).ok(); // one shirt lies at the packer already
+    ironer.post("/shop/parts/" + part + "/ironed/undo").refused(400);
+
+    UUID washOnly = shop.inTheShop(customer(), shop.item(1, "Shirt", "Wash"));
+    shop.open(washOnly, 1).ok();
+    UUID wash = shop.part(washOnly, "laundry");
+    washer.post("/shop/parts/" + wash + "/wash").ok();
+    washer.post("/shop/parts/" + wash + "/washed").ok(); // to the packer at once
+    db.update("update order_parts set step_since = now() - interval '11 minutes' where id = ?", wash);
+    washer.post("/shop/parts/" + wash + "/washed/undo").refused(400); // too late, now the shift lead decides
+  }
+
+  @Test
+  void theLastDigitsFindAnOrder() {
+    var shop = shop();
+    UUID order = shop.inTheShop(customer(), shop.item(1, "Shirt", "Iron"));
+    String number = shop.seenByOffice(order).text("$.orderNumber");
+    String digits = String.valueOf(Integer.parseInt(number.substring(number.lastIndexOf('-') + 1)));
+    var ironer = shop.ironer().api();
+    assertThat(ironer.get("/shop/orders?number=" + digits).ok().<List<String>>read("$[*].orderId")).contains(order.toString());
+    assertThat(ironer.get("/shop/orders?number=" + number).ok().<List<String>>read("$[*].status")).containsExactly("in_shop");
+    assertThat(ironer.get("/shop/orders?number=" + number).ok().text()).doesNotContain("House 7", "+88017");
+    ironer.get("/shop/orders?number=abc").refused(400);
+  }
+
   private static List<String> toWash(Api washer) {
     return washer.get("/shop/washing").ok().read("$[*].orderId");
   }
@@ -150,6 +198,7 @@ class ShopFloorTest extends ApiTest {
     // The fifth one does not turn up: the office hears it, and the four go on
     String gone = checks.<List<String>>read("$[?(@.orderId=='" + order + "')].parts[*].lines[*].pieces[?(@.arrived==false)].id").get(0);
     shop.packer().api().post("/shop/pieces/" + gone + "/missing").ok();
+    assertThat(shop.seenByOffice(order).<Integer>read("$.items[0].inShop")).isEqualTo(4);
     assertThat(shop.seenByOffice(order).text("$.missingPieces[0].lastPerson")).isEqualTo(shop.ironer().name());
     assertThat(shop.operations().api().get("/notifications").ok().text()).contains("last with " + shop.ironer().name());
     shop.ready(part).ok();
@@ -157,6 +206,7 @@ class ShopFloorTest extends ApiTest {
     // It turns up before the parcel leaves: the order is not ready any more
     shop.packer().api().post("/shop/pieces/" + gone + "/found").ok();
     assertThat(status(shop, order)).isEqualTo("final_check"); // where it was missed
+    assertThat(shop.seenByOffice(order).<Integer>read("$.items[0].inShop")).isEqualTo(5);
     shop.packer().api().post("/shop/pieces/" + gone + "/found").refused(400);
   }
 
@@ -220,6 +270,36 @@ class ShopFloorTest extends ApiTest {
     assertThat(shop.check(shop.packer(), washed, true, 1).refused(400).text()).contains("2 of 3"); // it has to be in the parcel
     shop.ready(washed).ok();
     assertThat(shop.seenByOffice(other).money("$.servicesTotal")).isEqualByComparingTo(shop.seenByOffice(other).money("$.items[0].subtotal"));
+  }
+
+  /** The delivery man wrote five, and there were four. The customer says so too, and nobody looks for the fifth any more. */
+  @Test
+  void theOfficeCorrectsACountWithTheYesOfTheCustomer() {
+    var shop = shop();
+    var office = shop.operations().api();
+    var customer = customer();
+    UUID order = shop.inTheShop(customer, shop.item(5, "Shirt", "Iron"));
+    office.post("/admin/orders/" + order + "/never-came", "agreedName", "Rafi", "total", 140).refused(400); // the bag is still closed
+    shop.open(order, 4).ok();
+    assertThat(problems(order)).contains("counts_differ", "missing_piece");
+    var question = office.get("/admin/orders/" + order + "/never-came").ok();
+    assertThat(question.<Integer>read("$.lines[0].quantity")).isEqualTo(1);
+    assertThat(question.money("$.total")).isEqualByComparingTo("120");
+    office.post("/admin/orders/" + order + "/never-came", "agreedName", "Rafi", "total", 140).refused(400);
+    var after = office.post("/admin/orders/" + order + "/never-came", "agreedName", "Rafi", "total", 120).ok();
+    assertThat(after.money("$.totalAmount")).isEqualByComparingTo("120");
+    assertThat(after.<Integer>read("$.pieces")).isEqualTo(4);
+    assertThat(after.<List<Object>>read("$.missingPieces")).isEmpty();
+    assertThat(problems(order)).isEmpty();
+    assertThat(customer.api().get("/notifications").ok().text()).contains("New count for " + after.text("$.orderNumber"));
+    office.post("/admin/orders/" + order + "/never-came", "agreedName", "Rafi", "total", 120).refused(400);
+    shop.pack(order);
+    shop.handOut(order, 120).ok();
+    shop.handOver(order, 120, 120, null, null).ok();
+  }
+
+  private List<String> problems(UUID order) {
+    return db.queryForList("select kind from order_problems where order_id = ?", String.class, order);
   }
 
   /** Another kind of clothes was in the bag, and one part was not handed over at all. */

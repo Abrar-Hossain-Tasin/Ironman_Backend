@@ -47,4 +47,11 @@ public interface ShopDayRepository extends JpaRepository<ShopDay, LocalDate> {
       where i.order.promisedDay between ?1 and ?2 and i.order.status <> com.ironman.model.OrderStatus.cancelled
       group by i.order.promisedDay""")
   List<PiecesOfADay> findBookedPieces(LocalDate first, LocalDate last);
+
+  /** Only the pieces that come back on the day of their pickup: the rule same_day_is_full. */
+  @Query("""
+      select i.order.promisedDay as day, sum(i.quantity) as pieces from OrderItem i
+      where i.order.sameDay = true and i.order.sameDayResult is null and i.order.promisedDay between ?1 and ?2
+      and i.order.status <> com.ironman.model.OrderStatus.cancelled group by i.order.promisedDay""")
+  List<PiecesOfADay> findSameDayPieces(LocalDate first, LocalDate last);
 }

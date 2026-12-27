@@ -23,6 +23,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -121,6 +122,44 @@ public class StopService {
         MessageKind.pickup_planned, stop.getOrder(), null, "We collect your clothes: " + stop.getOrder().getOrderNumber(), visitText(stop) + "."));
   }
 
+  /**
+   * He does not come any more. His visits go back to the office, and no customer waits for somebody who is not there.
+   * A visit stays his while he has its parcel: that has to come back to the shop first.
+   */
+  @Transactional
+  public void takeEverythingFrom(User man, String reason) {
+    List<UUID> his = stopRepository.findIdsByDeliveryManIdAndStateIn(man.getId(), StopState.NOT_FINISHED);
+    if (his.isEmpty()) {
+      return;
+    }
+    User who = principalService.currentUser();
+    stopRepository.findOrdersOf(his).forEach(id -> orderRepository.findForUpdate(id).orElseThrow());
+    var free = new ArrayList<Stop>();
+    var stillWithHim = new ArrayList<Stop>();
+    for (Stop stop : stopRepository.findAllById(his)) {
+      if (!StopState.NOT_FINISHED.contains(stop.getState())) {
+        continue;
+      }
+      if (stop.getOrder().hasLeftWith(stop)) {
+        stillWithHim.add(stop);
+        continue;
+      }
+      stop.setDeliveryMan(null);
+      stop.setState(StopState.open);
+      stop.setOnTheWayAt(null);
+      stop.setArrivedAt(null);
+      showInOrder(stop, who);
+      historyService.orderChanged(stop.getOrder().getId(), "stop", stop.getId(), "delivery_man", man.getFullName(), null, reason.trim());
+      free.add(stop);
+    }
+    var news = new ArrayList<String>();
+    free.stream().sorted(Comparator.comparing(Stop::getDay)).forEach(stop -> news.add(
+        (stop.getKind() == StopKind.pickup ? "Pickup " : "Delivery ") + stop.getOrder().getOrderNumber() + ", " + timeOf(stop)));
+    stillWithHim.forEach(stop -> news.add("The parcel of " + stop.getOrder().getOrderNumber() + " is still with him. It has to come back to the shop first."));
+    notificationService.notifyAdmins(MessageKind.visits, null, null, man.getFullName() + " does not come any more: "
+        + (his.size() == 1 ? "1 visit needs somebody else" : his.size() + " visits need somebody else"), String.join("\n", news));
+  }
+
   // ── Used by phones without internet ──────────────────────────────────────────
 
   /** Since when he does not have this visit any more. Empty, if he never had it. */
@@ -199,9 +238,9 @@ public class StopService {
     }
   }
 
-  /** "Sat 26 Dec, 10:00-12:00" */
+  /** "Sat 26 Dec, 10 am – 12 pm" */
   static String timeOf(Stop visit) {
-    return visit.getDay().format(DAY) + ", " + visit.getWindow().getStartsAt() + "-" + visit.getWindow().getEndsAt();
+    return visit.getDay().format(DAY) + ", " + ShopTime.hours(visit.getWindow().getStartsAt(), visit.getWindow().getEndsAt());
   }
 
   /** The same with the name of the delivery man, if somebody has the visit. */

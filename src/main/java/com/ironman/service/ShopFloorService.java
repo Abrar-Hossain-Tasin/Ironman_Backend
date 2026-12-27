@@ -22,11 +22,13 @@ import com.ironman.model.UserRole;
 import com.ironman.repository.HandoverRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.UserRepository;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +39,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class ShopFloorService {
+  /** So long the washer and the ironer take a wrong tap back themselves. */
+  private static final Duration WRONG_TAP = Duration.ofMinutes(10);
+
   private final PrincipalService principalService;
   private final LaundryOrderRepository orderRepository;
   private final HandoverRepository handoverRepository;
@@ -48,7 +53,8 @@ public class ShopFloorService {
 
   @Transactional(readOnly = true)
   public List<BagResponse> bags() {
-    return orderRepository.findByStatusOrderByPickedUpAt(OrderStatus.picked_up).stream().map(BagResponse::from).toList();
+    return orderRepository.findByStatusOrderByPickedUpAt(OrderStatus.picked_up).stream()
+        .sorted(Comparator.comparing((LaundryOrder order) -> !order.sameDayIsOpen())).map(BagResponse::from).toList();
   }
 
   /** The pieces are counted later, when the bag is opened. */
@@ -170,6 +176,27 @@ public class ShopFloorService {
     return ShopOrderResponse.from(part.getOrder());
   }
 
+  /** "Washed" was a wrong tap. Later the shift lead moves it. */
+  @Transactional
+  public ShopOrderResponse notWashed(UUID id) {
+    OrderPart part = lockWashing(id);
+    if (part.getStep() == PartStep.cleaning && part.getWashedAt() != null && part.getWashedAt().isAfter(Instant.now().minus(WRONG_TAP))) {
+      part.setWashedAt(null);
+      return ShopOrderResponse.from(part.getOrder());
+    }
+    return undone(part, PartStep.cleaning);
+  }
+
+  /** The packer has not looked at it yet, so it is as if nothing had happened. The history has both taps. */
+  private ShopOrderResponse undone(OrderPart part, PartStep before) {
+    if (part.getStep() != PartStep.final_check || part.stepBefore() != before || part.getStepSince().isBefore(Instant.now().minus(WRONG_TAP))
+        || part.piecesTogether().stream().anyMatch(piece -> piece.getArrivedAt() != null)) {
+      throw new BadRequestException("This cannot be taken back any more. Please tell the shift lead.");
+    }
+    orderSteps.part(part, before, principalService.currentUser());
+    return ShopOrderResponse.from(part.getOrder());
+  }
+
   private OrderPart lockWashing(UUID id) {
     OrderPart part = lockPart(id, null);
     if (part.getKind() != PartKind.laundry) {
@@ -196,6 +223,29 @@ public class ShopFloorService {
       goOn(part, null);
     }
     return ShopOrderResponse.from(part.getOrder());
+  }
+
+  /** "Done" was a wrong tap. */
+  @Transactional
+  public ShopOrderResponse notIroned(UUID id) {
+    OrderPart part = lockPart(id, null);
+    if (part.getIroner() == null || !part.getIroner().getId().equals(principalService.currentUser().getId())) {
+      throw new NotFoundException("This is not on your list.");
+    }
+    return undone(part, PartStep.ironing);
+  }
+
+  // ── Where is this order? ─────────────────────────────────────────────────────
+
+  /** By the last digits of its number, as they stand big on every card. The newest comes first. */
+  @Transactional(readOnly = true)
+  public List<ShopOrderResponse.Heading> find(String number) {
+    String typed = number.trim().toUpperCase(Locale.ROOT);
+    if (!typed.matches("[0-9]{1,8}|IRM-[0-9]{8}-[0-9]{4,}")) {
+      throw new BadRequestException("Please type the last digits of the order number.");
+    }
+    String end = typed.startsWith("IRM") ? typed : "-" + "0".repeat(Math.max(0, 4 - typed.length())) + typed;
+    return orderRepository.findTop5ByOrderNumberEndingWithOrderByCreatedAtDesc(end).stream().map(ShopOrderResponse.Heading::from).toList();
   }
 
   // ── Small steps ──────────────────────────────────────────────────────────────

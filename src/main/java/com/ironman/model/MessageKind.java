@@ -11,6 +11,8 @@ public enum MessageKind {
   pickup_planned("pickup"),
   return_planned("delivery_planned"),
   on_the_way("delivery", true, Duration.ofMinutes(15)),
+  /** Almost at the door. Only in the app, because a mail is read when he has gone. */
+  near("delivery", false, Duration.ofMinutes(10)),
   count("order_status", true),
   new_time("order_status", true),
   cancelled("order_status", true),
@@ -38,6 +40,19 @@ public enum MessageKind {
   /** Cancelled after the pickup. */
   stopped("order_status", true),
 
+  // For the office
+  /** Waits for the owner. */
+  decide("decision"),
+  /** Money that has to go back to a customer. */
+  give_back("payment"),
+  /** A bKash number that somebody has to look up. */
+  to_check("payment"),
+  /** About the pay of somebody else. */
+  staff_pay("payment"),
+
+  /** A delivery man's phone has sent something that did not fit any more. */
+  late_tap("stop"),
+
   // For the people who do the work
   visits("stop"),
   bag("bag"),
@@ -45,6 +60,7 @@ public enum MessageKind {
   stain("stain"),
   /** Envelopes and change. */
   cash("payment"),
+  /** The own pay. */
   wage("payment"),
 
   // Not about an order

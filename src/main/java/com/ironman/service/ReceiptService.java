@@ -8,6 +8,7 @@ import com.ironman.dto.payment.PaymentState;
 import com.ironman.dto.payment.Receipt;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderReceipt;
+import com.ironman.model.PieceCount;
 import com.ironman.model.ShopSettings;
 import com.ironman.model.Stop;
 import com.ironman.model.StopKind;
@@ -49,14 +50,15 @@ public class ReceiptService {
     Stop visit = order.visit(StopKind.delivery);
     User customer = order.getCustomer();
     boolean delivered = order.getDeliveredAt() != null;
+    PieceCount count = order.doorCount();
     List<PaymentResponse> payments = paymentRepository.findByOrderIdOrderByCollectedAtDesc(orderId).stream().map(PaymentResponse::from)
         .filter(payment -> payment.state() == PaymentState.received || payment.state() == PaymentState.to_check).toList();
     ShopSettings shop = settingsService.numbers();
     return new Receipt(receipt.getReceiptNumber(), receipt.getGeneratedAt(), customer.getLanguage(), PhoneNumbers.local(shop.getShopPhone()), shop.getShopEmail(), customer.getFullName(), customer.getPhone(),
         customer.getEmail(), customer.isEmailVerified(), visit.getAddressLine1() + ", " + visit.getArea().getName() + ", " + visit.getCity(),
         delivered ? visit.getDeliveryMan().getFullName() : null, visit.getReceivedByName(), order.getOrderNumber(), order.getCreatedAt(),
-        order.getDeliveredAt(), order.getItems().stream().map(OrderItemResponse::from).filter(line -> line.pieces() == null || line.pieces() > 0).toList(),
-        order.getServicesTotal(), order.getDeliveryCharge(), order.getExtraTripCharge(), order.getDiscountAmount(), order.getCreditAmount(),
+        order.getPickedUpAt(), count == null ? null : count.getCountedBy().getFullName(), count == null ? null : count.getAgreedName(), order.getBagNumber(), order.getDeliveredAt(), order.getItems().stream().map(OrderItemResponse::from).filter(line -> line.pieces() == null || line.pieces() > 0).toList(),
+        order.getServicesTotal(), order.getDeliveryCharge(), order.getExtraTripCharge(), order.getSameDayCharge(), order.getDiscountAmount(), order.getCreditAmount(),
         order.getTotalAmount(), payments, money);
   }
 }

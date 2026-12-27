@@ -6,6 +6,7 @@ import com.ironman.config.ShopTime;
 import com.ironman.dto.pricing.ChangeResponse;
 import com.ironman.dto.pricing.DayLimitRequest;
 import com.ironman.dto.pricing.LimitsResponse;
+import com.ironman.dto.pricing.ServiceDaysRequest;
 import com.ironman.dto.pricing.UsualLimitRequest;
 import com.ironman.model.MessageKind;
 import com.ironman.model.OrderStatus;
@@ -53,19 +54,20 @@ public class LimitsService {
     LocalDate last = today.plusDays(SlotService.DAYS_AHEAD);
     Map<LocalDate, ShopDay> known = dayRepository.findByDayBetween(today, today.plusDays(DAYS_TO_CHANGE)).stream().collect(Collectors.toMap(ShopDay::getDay, Function.identity()));
     Map<LocalDate, Long> pieces = dayRepository.findBookedPieces(today, today.plusDays(DAYS_TO_CHANGE)).stream().collect(Collectors.toMap(PiecesOfADay::getDay, PiecesOfADay::getPieces));
+    Map<LocalDate, Long> sameDay = dayRepository.findSameDayPieces(today, today.plusDays(DAYS_TO_CHANGE)).stream().collect(Collectors.toMap(PiecesOfADay::getDay, PiecesOfADay::getPieces));
     Map<LocalDate, Long> visits = stopRepository.findTakenPlaces(today, today.plusDays(DAYS_TO_CHANGE)).stream()
         .collect(Collectors.groupingBy(StopRepository.TakenPlaces::getDay, Collectors.summingLong(StopRepository.TakenPlaces::getTaken)));
     var days = Stream.concat(today.datesUntil(last.plusDays(1)), known.keySet().stream().filter(day -> day.isAfter(last)).sorted()).map(day -> {
       ShopDay saved = known.get(day);
       return new LimitsResponse.Day(day, saved != null ? saved.isOpen() : numbers.isUsuallyOpen(day), saved == null ? null : saved.getClosedNote(),
-          saved != null ? saved.getPieceLimit() : numbers.getDefaultPieceLimit(), pieces.getOrDefault(day, 0L), visits.getOrDefault(day, 0L));
+          saved != null ? saved.getPieceLimit() : numbers.getDefaultPieceLimit(), pieces.getOrDefault(day, 0L), sameDay.getOrDefault(day, 0L), visits.getOrDefault(day, 0L));
     }).toList();
     var services = serviceRepository.findByActiveTrueOrderByDisplayOrderAscNameAsc();
     var names = services.stream().collect(Collectors.toMap(service -> service.getId().toString(), ServiceCategory::getName));
-    var changes = Stream.concat(historyService.last(Set.of("day", "service"), names).stream(), settingsService.changes(Set.of("piece_limit", "weekly_day_off")).stream())
+    var changes = Stream.concat(historyService.last(Set.of("day", "service"), names).stream(), settingsService.changes(Set.of("piece_limit", "weekly_day_off", "same_day_pieces")).stream())
         .sorted(Comparator.comparing(ChangeResponse::at).reversed()).limit(20).toList();
-    return new LimitsResponse(days, services.stream().map(service -> new LimitsResponse.Service(service.getId(), service.getName(), service.getServiceDays())).toList(),
-        numbers.getDefaultPieceLimit(), numbers.getWeeklyDayOff(), changes);
+    return new LimitsResponse(days, services.stream().map(service -> new LimitsResponse.Service(service.getId(), service.getName(), service.getServiceDays(), service.getSameDayHours())).toList(),
+        numbers.getDefaultPieceLimit(), numbers.getWeeklyDayOff(), numbers.isSameDayOn(), numbers.getSameDayPieces(), changes);
   }
 
   /** A smaller limit takes nothing away from people who have booked. A closed day with visits is told to the office, because they have to be moved. */
@@ -101,8 +103,15 @@ public class LimitsService {
 
   /** Only for new bookings. If it takes longer now, the office hears which orders were promised with the shorter time. */
   @Transactional
-  public LimitsResponse changeService(UUID id, int days, String reason) {
+  public LimitsResponse changeService(UUID id, ServiceDaysRequest request) {
+    int days = request.days();
+    String reason = request.reason();
     ServiceCategory service = serviceRepository.findById(id).orElseThrow(() -> new NotFoundException("Service not found"));
+    if (request.sameDayHours() != null) {
+      Integer hours = request.sameDayHours() == 0 ? null : request.sameDayHours();
+      historyService.changedIfOther("service", id, "same_day_hours", service.getSameDayHours(), hours, reason);
+      service.setSameDayHours(hours);
+    }
     historyService.changedIfOther("service", id, "service_days", service.getServiceDays(), days, reason);
     var waiting = days > service.getServiceDays() ? orderRepository.findNotReadyWith(id, OrderStatus.NOT_READY) : List.<String>of();
     if (!waiting.isEmpty()) {
@@ -123,6 +132,9 @@ public class LimitsService {
     settingsService.change(request.reason(), next -> {
       next.setDefaultPieceLimit(request.limit());
       next.setWeeklyDayOff(request.weeklyDayOff());
+      if (request.sameDayPieces() != null) {
+        next.setSameDayPieces(request.sameDayPieces());
+      }
     });
     dayRepository.takeOverLimit(ShopTime.today(), before, request.limit());
     if (otherDayOff) {

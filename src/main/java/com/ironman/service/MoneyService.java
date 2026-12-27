@@ -1,12 +1,16 @@
 package com.ironman.service;
 
+import com.ironman.config.WholeTaka;
 import com.ironman.dto.order.OrderResponse;
 import com.ironman.dto.payment.Money;
 import com.ironman.model.LaundryOrder;
 import com.ironman.repository.OrderMoneyRepository;
 import java.math.BigDecimal;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
@@ -48,8 +52,9 @@ public class MoneyService {
     return orders.stream().map(order -> OrderResponse.from(order, role, money.get(order.getId()), order.getStopCountedAt() == null ? null : stopCost.of(order))).toList();
   }
 
-  /** "BDT 600" */
+  /** "BDT 1,350" and "BDT 296.50", as the pages write it. */
   static String text(BigDecimal amount) {
-    return "BDT " + amount.stripTrailingZeros().toPlainString();
+    String form = WholeTaka.Check.isWhole(amount) ? "#,##0" : "#,##0.00";
+    return "BDT " + new DecimalFormat(form, DecimalFormatSymbols.getInstance(Locale.ENGLISH)).format(amount);
   }
 }

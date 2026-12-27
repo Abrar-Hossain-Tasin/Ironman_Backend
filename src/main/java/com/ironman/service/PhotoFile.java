@@ -22,7 +22,14 @@ final class PhotoFile {
 
   private PhotoFile() {}
 
+  /** The picture, and how many points it is wide and high. */
+  record Cleaned(byte[] jpeg, int width, int height) {}
+
   static byte[] cleaned(byte[] file) {
+    return cleanedWithSize(file).jpeg();
+  }
+
+  static Cleaned cleanedWithSize(byte[] file) {
     try (var input = ImageIO.createImageInputStream(new ByteArrayInputStream(file))) {
       var readers = ImageIO.getImageReaders(input);
       if (!readers.hasNext()) {
@@ -35,7 +42,7 @@ final class PhotoFile {
         if (!type.equals("jpeg") && !type.equals("png") || Math.max(reader.getWidth(0), reader.getHeight(0)) > LONGEST_SIDE) {
           throw noPicture();
         }
-        return jpeg(reader.read(0));
+        return new Cleaned(jpeg(reader.read(0)), reader.getWidth(0), reader.getHeight(0));
       } finally {
         reader.dispose();
       }

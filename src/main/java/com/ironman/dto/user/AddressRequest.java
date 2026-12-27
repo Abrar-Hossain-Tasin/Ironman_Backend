@@ -9,12 +9,12 @@ import java.util.List;
 import java.util.UUID;
 
 public record AddressRequest(
-    @NotBlank String label,
-    @NotBlank String addressLine1,
-    String addressLine2,
+    @NotBlank @Size(max = 40) String label,
+    @NotBlank @Size(max = 200) String addressLine1,
+    @Size(max = 200) String addressLine2,
     @NotNull UUID areaId,
     @NotBlank String city,
-    String postalCode,
+    @Size(max = 12) String postalCode,
     BigDecimal latitude,
     BigDecimal longitude,
     ContactWay contactWay,

@@ -28,6 +28,10 @@ public class ShopSettings {
   @Id
   private Integer version;
 
+  /** Off: pickup and return cost nothing. The next two numbers stay for later. Only the owner switches it. */
+  @Column(name = "delivery_charge_on", nullable = false)
+  private boolean deliveryChargeOn;
+
   @Column(name = "delivery_charge", nullable = false)
   private BigDecimal deliveryCharge;
 
@@ -60,6 +64,22 @@ public class ShopSettings {
 
   @Column(name = "default_piece_limit", nullable = false)
   private int defaultPieceLimit;
+
+  /** Whether clothes can come back on the day of the pickup. */
+  @Column(name = "same_day_on", nullable = false)
+  private boolean sameDayOn;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "same_day_type", nullable = false)
+  private DiscountType sameDayType = DiscountType.percent;
+
+  /** What that costs on top: percent of the work, or taka for an order. */
+  @Column(name = "same_day_value", nullable = false)
+  private BigDecimal sameDayValue = BigDecimal.ZERO;
+
+  /** So many pieces can come back on the day of their pickup, every day. The shift lead sets it. */
+  @Column(name = "same_day_pieces", nullable = false)
+  private int sameDayPieces;
 
   /** 0 is Sunday. Empty: open every day. */
   @Column(name = "weekly_day_off")
@@ -98,6 +118,7 @@ public class ShopSettings {
   public ShopSettings next(User who, String why) {
     var next = new ShopSettings();
     next.version = version + 1;
+    next.deliveryChargeOn = deliveryChargeOn;
     next.deliveryCharge = deliveryCharge;
     next.freeDeliveryFrom = freeDeliveryFrom;
     next.extraTripCharge = extraTripCharge;
@@ -107,6 +128,10 @@ public class ShopSettings {
     next.lossFactor = lossFactor;
     next.claimHours = claimHours;
     next.defaultPieceLimit = defaultPieceLimit;
+    next.sameDayOn = sameDayOn;
+    next.sameDayType = sameDayType;
+    next.sameDayValue = sameDayValue;
+    next.sameDayPieces = sameDayPieces;
     next.weeklyDayOff = weeklyDayOff;
     next.bkashNumber = bkashNumber;
     next.bkashKind = bkashKind;
@@ -117,6 +142,11 @@ public class ShopSettings {
     next.changedBy = who;
     next.reason = why;
     return next;
+  }
+
+  /** What pickup and return cost together below the border. Nothing while the owner has switched it off. */
+  public BigDecimal deliveryChargeNow() {
+    return deliveryChargeOn ? deliveryCharge : BigDecimal.ZERO;
   }
 
   /** A day that nobody has changed on its own. */

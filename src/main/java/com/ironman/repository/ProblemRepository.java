@@ -35,6 +35,7 @@ public interface ProblemRepository extends Repository<LaundryOrder, UUID> {
           join service_categories s on s.id = i.service_category_id where x.id = p.piece_id) as piece,
         w.full_name as person, w.role as "personRole", p.since
       from problems p left join orders o on o.id = p.order_id left join users c on c.id = o.customer_id left join users w on w.id = p.person_id
+      where p.kind <> 'asks_pay_later' or exists (select 1 from order_money m where m.order_id = p.order_id and m.due > 0)
       order by p.since""")
   List<Problem> findAll();
 }

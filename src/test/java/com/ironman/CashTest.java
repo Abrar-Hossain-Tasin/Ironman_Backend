@@ -185,6 +185,8 @@ class CashTest extends ApiTest {
 
     rashed.post("/admin/wages", wage(shafiq, -10, 0, 29)).refused(400); // more than he has earned
     rashed.post("/admin/wages", wage(shafiq, -10, 0, 20)).ok();
+    var found = rashed.get("/admin/history?from=" + Shop.day(0) + "&to=" + Shop.day(0) + "&subject=expense&q=" + shafiq.name().replace(" ", "%20")).ok();
+    assertThat(found.<List<String>>read("$.entries[*].about")).containsExactly(shafiq.name()); // whose pay it was
     assertThat(rashed.post("/admin/wages", wage(shafiq, -5, 0, 8)).refused(400).text("$.detail")).contains("was paid for");
     rashed.post("/admin/wages", wage(shafiq, -10, 0, 8)).ok(); // the rest for the same days
     rashed.post("/admin/wages", wage(shafiq, -10, 0, 1)).refused(400);
@@ -200,6 +202,7 @@ class CashTest extends ApiTest {
     selim.api().put(pay, "received", true).refused(404);
     shafiq.api().put(pay, "received", false, "note", "Nobody gave me money").ok();
     assertThat(shop.owner().api().get("/notifications").ok().text()).contains(shafiq.name() + " did not get the pay", "Nobody gave me money");
+    assertThat(kindOf(shop.owner(), shafiq.name() + " did not get the pay")).isEqualTo("staff_pay");
     assertThat(shafiq.api().put(pay, "received", true).ok().text("$[0].notReceived")).isEqualTo("Nobody gave me money");
     shafiq.api().put(pay, "received", false).refused(400);
 
@@ -248,10 +251,71 @@ class CashTest extends ApiTest {
     assertThat(refusedBy("update refunds set amount = 100 where id = ?::uuid", id)).isNotEmpty();
     assertThat(rashed.put("/admin/refunds/" + id + "/strike-out", "reason", "It was in cash").ok().money("$.money.due")).isEqualByComparingTo("-140");
     rashed.put("/admin/refunds/" + id + "/strike-out", "reason", "Again").refused(400);
+    var history = rashed.get("/admin/orders/" + order + "/history").ok();
+    assertThat(history.<List<String>>read("$[?(@.subject=='refund struck out')].by")).containsExactly(shop.accounts().name());
+    assertThat(history.<List<String>>read("$[?(@.subject=='refund struck out')].reason")).containsExactly("It was in cash");
     fill(shop, 200);
     rashed.post("/admin/orders/" + order + "/refunds", "amount", 140, "method", "cash", "signedBy", "Kamal", "reason", "No bKash").ok();
     assertThat(customer.api().get("/orders/" + order + "/refunds").ok().<List<String>>read("$.refunds[*].proof")).containsExactly("Kamal");
     assertThat(rashed.get("/orders/" + order + "/refunds").ok().<List<Object>>read("$.refunds")).hasSize(2);
+  }
+
+  /** One number of bKash is one movement of money, in or out. */
+  @Test
+  void aRefundNeedsANumberThatIsNotUsedYet() {
+    var shop = shop();
+    var customer = customer();
+    var rashed = shop.accounts().api();
+    rashed.post("/admin/cash/transfers", "from", "owner", "to", "bkash", "amount", 500, "reason", "For the tests").ok();
+    UUID order = shop.book(customer, shop.item(5, "Shirt", "Iron"));
+    String paidWith = number();
+    customer.api().post("/orders/" + order + "/payments/bkash", "transactionId", paidWith).ok();
+    rashed.put("/payments/" + rashed.get("/orders/" + order + "/payments").ok().text("$[0].id") + "/verify").ok();
+    customer.api().put("/orders/" + order + "/cancel").ok();
+    var path = "/admin/orders/" + order + "/refunds";
+    var refund = Api.fields("amount", 40, "method", "bkash", "transactionId", paidWith.toLowerCase(), "reason", "Cancelled");
+    assertThat(rashed.post(path, refund).refused(409).text("$.rule")).isEqualTo("bkash_number_once");
+    String sent = number();
+    refund.put("transactionId", sent);
+    rashed.post(path, refund).ok();
+    rashed.post(path, refund).refused(409); // the same number once more
+    // The customer has this number on the phone, and it does not pay the next order
+    UUID next = shop.book(customer, shop.item(1, "Shirt", "Iron"));
+    customer.api().post("/orders/" + next + "/payments/bkash", "transactionId", sent).refused(409);
+    // Struck out it is free again
+    rashed.put("/admin/refunds/" + rashed.get("/orders/" + order + "/refunds").ok().text("$.refunds[0].id") + "/strike-out", "reason", "Wrong amount").ok();
+    refund.put("amount", 140);
+    assertThat(rashed.post(path, refund).ok().money("$.money.due")).isEqualByComparingTo("0");
+  }
+
+  /** In the pocket of the delivery man, and in an envelope that is counted already. */
+  @Test
+  void wrongCashIsCorrectedWhereItIs() {
+    var shop = shop();
+    var arif = staff(UserRole.delivery_man);
+    var rashed = shop.accounts().api();
+    UUID order = paidInCash(shop, arif, 5, 140);
+    String payment = rashed.get("/orders/" + order + "/payments").ok().text("$[0].id");
+    var strike = "/payments/" + payment + "/strike-out";
+    arif.api().put(strike, "reason", "Wrong", "amount", 100).refused(403);
+    rashed.put(strike, "reason", "Wrong amount", "amount", 100).ok();
+    var mine = arif.api().get("/delivery/cash").ok();
+    assertThat(mine.money("$.expected")).isEqualByComparingTo("100");
+    assertThat(arif.api().get("/notifications").ok().text()).contains("Cash on your name corrected", "BDT 100 in cash, not BDT 140.", "Wrong amount");
+    // The accounts admin counts the cash too, so the owner hears when it gets less
+    String told = "Payment made smaller: " + shop.seenByOffice(order).text("$.orderNumber");
+    assertThat(shop.owner().api().get("/notifications").ok().<List<String>>read("$[?(@.title=='" + told + "')].body"))
+        .containsExactly("BDT 100 in cash, not BDT 140. Corrected by " + shop.accounts().name() + ": Wrong amount");
+
+    String envelope = arif.api().post("/delivery/cash/envelopes", envelope(100, 100)).ok().text("$.envelopes[0].id");
+    rashed.put("/admin/cash/envelopes/" + envelope + "/count", "amount", 90).ok();
+    List<String> second = rashed.get("/orders/" + order + "/payments").ok().read("$[?(@.state=='received')].id");
+    rashed.put("/payments/" + second.get(0) + "/strike-out", "reason", "It was 90", "amount", 90).ok();
+    var after = arif.api().get("/delivery/cash").ok();
+    assertThat(after.money("$.expected")).isEqualByComparingTo("0"); // nothing is missing any more
+    assertThat(after.money("$.envelopes[0].difference")).isEqualByComparingTo("0");
+    assertThat(after.<Boolean>read("$.envelopes[0].red")).isFalse();
+    assertThat(rashed.get("/orders/" + order + "/payments").ok().<List<String>>read("$[?(@.state=='received')].cashIsWith")).containsExactly("in the shop, counted by " + shop.accounts().name());
   }
 
   /** AD-05: the owner decides 3,500 taka for a suit. That goes out once, and beside it the 400 taka for the work. */
@@ -294,6 +358,7 @@ class CashTest extends ApiTest {
     UUID late = shop.deliveredOrder(nusrat);
     var give = "/admin/orders/" + late + "/credits";
     farzana.post(give, "amount", 101, "reason", "Late, and nobody called").refused(400);
+    farzana.post(give, "amount", 60.5, "reason", "Late, and nobody called").refused(400); // nobody pays half a taka
     farzana.post(give, "amount", 60, "reason", "Late, and nobody called").ok();
     assertThat(farzana.post(give, "amount", 41, "reason", "Once more").refused(400).text("$.detail")).contains("BDT 60 are given already");
     farzana.post(give, "amount", 40, "reason", "Once more").ok();
@@ -339,6 +404,7 @@ class CashTest extends ApiTest {
     shop.operations().api().put("/admin/credits/" + credit + "/strike-out", "reason", "Not mine").refused(400);
     accounts.put("/admin/credits/" + credit + "/strike-out", "reason", "It was for somebody else").ok();
     accounts.put("/admin/credits/" + credit + "/strike-out", "reason", "Again").refused(400);
+    assertThat(accounts.get("/admin/orders/" + order + "/history").ok().<List<String>>read("$[?(@.subject=='credit struck out')].reason")).containsExactly("It was for somebody else");
     assertThat(nusrat.api().get("/users/me/credits").ok().<List<Object>>read("$")).isEmpty();
     assertThat(accounts.get("/admin/refunds").ok().<List<String>>read("$.credits[?(@.fromOrderId=='" + order + "')].state")).containsExactlyInAnyOrder("struck_out", "ended");
   }

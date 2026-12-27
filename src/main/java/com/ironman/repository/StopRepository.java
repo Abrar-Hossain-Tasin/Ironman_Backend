@@ -47,7 +47,7 @@ public interface StopRepository extends JpaRepository<Stop, UUID> {
       and s.order.status = com.ironman.model.OrderStatus.delivery_planned order by s.window.startsAt, s.order.orderNumber""")
   List<Stop> findPlannedReturns(LocalDate day);
 
-  boolean existsByOrderIdAndDeliveryManIdAndStateIn(UUID order, UUID deliveryMan, Collection<StopState> states);
+  Optional<Stop> findFirstByOrderIdAndDeliveryManIdAndStateIn(UUID order, UUID deliveryMan, Collection<StopState> states);
 
   /** Who brought it. */
   Optional<Stop> findFirstByOrderIdAndKindAndStateOrderByTripNumberDesc(UUID order, StopKind kind, StopState state);
@@ -62,6 +62,9 @@ public interface StopRepository extends JpaRepository<Stop, UUID> {
 
   @Query("select s.id from Stop s where s.deliveryMan.id = ?1 and s.state = ?2 order by s.order.id")
   List<UUID> findIdsByDeliveryManIdAndState(UUID deliveryMan, StopState state);
+
+  @Query("select s.id from Stop s where s.deliveryMan.id = ?1 and s.state in ?2 order by s.order.id")
+  List<UUID> findIdsByDeliveryManIdAndStateIn(UUID deliveryMan, Collection<StopState> states);
 
   long countByDeliveryManIdAndStateInAndDayLessThanEqual(UUID deliveryMan, Collection<StopState> states, LocalDate day);
 

@@ -69,9 +69,12 @@ public class OrderPart {
     return piecesHere().stream().filter(piece -> !piece.isAside() && !piece.isLate()).toList();
   }
 
-  /** Every piece waits for the customer's answer, so there is nothing to do yet. */
+  /** There is nothing to do yet: the pieces wait for the customer's answer, and what does not wait goes back untouched. */
   public boolean isHeldUp() {
-    return !piecesHere().isEmpty() && piecesTogether().isEmpty();
+    List<Piece> here = piecesHere();
+    List<Piece> together = piecesTogether();
+    return together.isEmpty() ? !here.isEmpty()
+        : together.stream().allMatch(piece -> piece.getMark() == PieceMark.refused) && here.stream().anyMatch(piece -> piece.getMark() == PieceMark.waiting);
   }
 
   /** For the washer: it is to be washed, or it is in the machine. */

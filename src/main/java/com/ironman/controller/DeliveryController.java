@@ -10,6 +10,8 @@ import com.ironman.dto.delivery.NobodyHomeRequest;
 import com.ironman.dto.delivery.TapRequest;
 import com.ironman.dto.location.LocationResponse;
 import com.ironman.dto.location.LocationUpdateRequest;
+import com.ironman.dto.location.PlaceKeyRequest;
+import com.ironman.dto.location.PlaceKeyResponse;
 import com.ironman.service.DoorService;
 import com.ironman.service.LateTapService;
 import com.ironman.service.LocationService;
@@ -56,6 +58,12 @@ public class DeliveryController {
     return lateTaps.take("arrived", id, request.tap(), request, () -> doorService.arrived(id, request));
   }
 
+  /** He tapped at the wrong visit, or too early. */
+  @PostMapping("/stops/{id}/one-step-back")
+  public DoorStopResponse oneStepBack(@PathVariable UUID id, @Valid @RequestBody TapRequest request) {
+    return lateTaps.take("one_step_back", id, request.tap(), request, () -> doorService.oneStepBack(id, request));
+  }
+
   @PostMapping("/stops/{id}/nobody-home")
   public DoorStopResponse nobodyHome(@PathVariable UUID id, @Valid @RequestBody NobodyHomeRequest request) {
     return lateTaps.take("nobody_home", id, request.tap(), request, () -> doorService.nobodyHome(id, request));
@@ -80,5 +88,11 @@ public class DeliveryController {
   @PostMapping("/location")
   public LocationResponse updateLocation(@Valid @RequestBody LocationUpdateRequest request) {
     return locationService.updateMyLocation(request);
+  }
+
+  /** For the app, which goes on while the phone is in his pocket. */
+  @PostMapping("/location/key")
+  public PlaceKeyResponse placeKey(@Valid @RequestBody PlaceKeyRequest request) {
+    return locationService.keyForMyPhone(request.orderId());
   }
 }

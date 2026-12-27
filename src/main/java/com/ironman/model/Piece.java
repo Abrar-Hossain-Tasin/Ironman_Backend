@@ -241,6 +241,16 @@ public class Piece {
     this.arrivedAt = null;
   }
 
+  /** The count at the door was wrong. Nobody pays for it, and nobody looks for it. */
+  public void neverCame() {
+    this.mark = PieceMark.not_handed_over;
+    this.price = BigDecimal.ZERO;
+    this.priceReason = "It was never handed over";
+    this.missingSince = null;
+    this.lastPlace = null;
+    this.lastPerson = null;
+  }
+
   public void isFound() {
     if (price.signum() == 0) {
       this.mark = PieceMark.refused; // nothing is done with a piece that costs nothing

@@ -129,10 +129,11 @@ public class Payment {
     verifiedAt = Instant.now();
   }
 
-  public void strikeOut(User who, String reason) {
+  /** @param day the one whose money changes. Its books have to be open */
+  public void strikeOut(User who, String reason, LocalDate day) {
     struckAt = Instant.now();
     struckBy = who;
     struckReason = reason;
-    struckDay = ShopTime.today();
+    struckDay = day;
   }
 }

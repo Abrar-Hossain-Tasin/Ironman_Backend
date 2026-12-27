@@ -14,6 +14,7 @@ import com.ironman.model.PaymentMethod;
 import com.ironman.model.Piece;
 import com.ironman.model.PieceCount;
 import com.ironman.model.PieceMark;
+import com.ironman.model.SameDayResult;
 import com.ironman.model.StopKind;
 import com.ironman.model.StopState;
 import com.ironman.model.User;
@@ -36,6 +37,7 @@ import java.util.UUID;
  * @param canComeInTwo the finished pieces can come first
  * @param restNeedsTime the pieces that followed are packed, and nobody has chosen yet when they come
  * @param payLater    why the owner allows it. Only for the office
+ * @param sameDay     booked to come back on the day of the pickup. Empty: a normal order
  * @param stopped     cancelled after the pickup: what is finished and what it costs
  * @param reportUntil until then the customer can report something. Empty: nothing is back yet
  * @param parcelWith  who has it, while it is out
@@ -69,6 +71,7 @@ public record OrderResponse(
     BigDecimal servicesTotal,
     BigDecimal deliveryCharge,
     BigDecimal extraTripCharge,
+    SameDay sameDay,
     BigDecimal discountAmount,
     String couponCode,
     BigDecimal creditAmount,
@@ -89,6 +92,17 @@ public record OrderResponse(
     Instant createdAt,
     Instant updatedAt
 ) {
+  /**
+   * @param charge a part of the total. 0 after it went off
+   * @param hours  so many lie between the pickup and the return. Empty: today one of its services is never done on the same day
+   * @param result empty: the promise is open
+   */
+  public record SameDay(BigDecimal charge, Integer hours, SameDayResult result) {
+    static SameDay from(LaundryOrder order) {
+      return !order.isSameDay() ? null : new SameDay(order.getSameDayCharge(), order.sameDayHours().orElse(null), order.getSameDayResult());
+    }
+  }
+
   /** @param answer empty: the owner has not answered yet */
   public record PayLaterAsked(String question, String by, Instant at, Boolean answer) {
     static PayLaterAsked from(LaundryOrder order) {
@@ -156,6 +170,7 @@ public record OrderResponse(
         order.getServicesTotal(),
         order.getDeliveryCharge(),
         order.getExtraTripCharge(),
+        SameDay.from(order),
         order.getDiscountAmount(),
         order.getCouponCode(),
         order.getCreditAmount(),

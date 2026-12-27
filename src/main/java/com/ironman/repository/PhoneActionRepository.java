@@ -22,6 +22,9 @@ public interface PhoneActionRepository extends JpaRepository<PhoneAction, UUID> 
   @Query("select a from PhoneAction a where a.toCheck is not null and a.settledAt is null order by a.receivedAt")
   List<PhoneAction> findToCheck();
 
+  @Query("select a from PhoneAction a where a.stop.id = ?1 and a.user.id = ?2 and a.action = ?3 and a.wasDone = false and a.toCheck is not null and a.settledAt is null")
+  List<PhoneAction> findRefused(UUID stop, UUID user, String action);
+
   interface Waiting {
     UUID getPerson();
 

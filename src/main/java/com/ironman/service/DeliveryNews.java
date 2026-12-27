@@ -46,10 +46,12 @@ public class DeliveryNews {
     var money = moneyService.of(open.stream().map(Stop::getOrder).toList());
     open.forEach(visit -> {
       var order = visit.getOrder();
-      var due = money.get(order.getId()).dueNow();
+      var sums = money.get(order.getId());
+      var due = sums.dueNow();
       notificationService.notifyUser(order.getCustomer(), MessageKind.return_planned, order, null, "Your clothes come back: " + order.getOrderNumber(),
           StopService.timeOf(visit) + ". " + visit.getDeliveryMan().getFullName() + " brings them. "
-              + (due.signum() > 0 ? MoneyService.text(due) + " are due. Please have the exact cash ready, or use bKash." : "Nothing is due."));
+              + (due.signum() > 0 ? MoneyService.text(due) + " are due. Please have the exact cash ready, or use bKash."
+              : sums.notChecked().signum() > 0 ? "We are still checking your bKash payment of " + MoneyService.text(sums.notChecked()) + "." : "Nothing is due."));
     });
   }
 }

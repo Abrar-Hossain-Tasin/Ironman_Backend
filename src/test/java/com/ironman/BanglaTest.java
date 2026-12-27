@@ -16,10 +16,23 @@ class BanglaTest extends ApiTest {
   @ParameterizedTest
   @CsvSource(delimiter = '|', textBlock = """
       New order IR-1 | নতুন অর্ডার IR-1
-      Md. Karim booked for BDT 450. Pickup Mon 5 Jan, 10:00-12:00. | Md. Karim বুক করেছেন, 450 টাকা। কাপড় নেওয়া: সোম 5 জানুয়ারি, সকাল 10টা – দুপুর 12টা।
+      Md. Karim booked for BDT 450. Pickup Mon 5 Jan, 10 am – 12 pm. | Md. Karim বুক করেছেন, 450 টাকা। কাপড় নেওয়া: সোম 5 জানুয়ারি, সকাল 10টা – দুপুর 12টা।
       Karim booked by phone with Farzana for BDT 450. | Karim ফোনে বুক করেছেন, 450 টাকা। লিখেছেন Farzana।
-      BDT 95.5 less than on your name (BDT 1200). | আপনার নামে ছিল 1200 টাকা, তার চেয়ে 95.5 টাকা কম।
+      BDT 95.50 less than on your name (BDT 1,200). | আপনার নামে ছিল 1,200 টাকা, তার চেয়ে 95.50 টাকা কম।
+      Return: Fri 6 Mar, 12:30 am – 9:15 am. | ফেরত: শুক্র 6 মার্চ, রাত 12:30 – সকাল 9:15।
+      BDT 280 by bKash, not BDT 999,999. BDT 20 are still due. | বিকাশে 280 টাকা, 999,999 টাকা নয়। আরও 20 টাকা বকেয়া আছে।
+      BDT 140 in cash were written down by mistake and do not count. | নগদে 140 টাকা ভুল করে লেখা হয়েছিল, এটা ধরা হবে না।
       The button was already loose. | The button was already loose.
+      Jashim tapped by mistake and is not on the way to you yet. Your time stays as it was: Sat 7 Mar, 6 pm – 8 pm. | Jashim ভুল করে চেপেছিলেন, এখনো আপনার কাছে রওনা দেননি। আপনার সময় আগের মতোই আছে: শনি 7 মার্চ, সন্ধ্যা 6টা – রাত 8টা।
+      BDT 100 in cash, not BDT 140. Corrected by Rashed: Typing mistake | নগদে 100 টাকা, 140 টাকা নয়। ঠিক করেছেন Rashed: Typing mistake
+      4 pieces in bag B3 | 4টি কাপড়, ব্যাগ B3
+      Karim booked for BDT 190. Pickup Mon 5 Jan, 10 am – 12 pm. It comes back on the same day. | Karim বুক করেছেন, 190 টাকা। কাপড় নেওয়া: সোম 5 জানুয়ারি, সকাল 10টা – দুপুর 12টা। কাপড় একই দিনে ফেরত যাবে।
+      For the same day: IR-1 | একই দিনে ফেরত: IR-1
+      Your clothes do not come back on the day of the pickup, so the extra price of BDT 50 is off. The total is now BDT 140. | কাপড় আর একই দিনে ফেরত যাচ্ছে না, তাই অতিরিক্ত চার্জ 50 টাকা বাদ দেওয়া হয়েছে। বর্তমান মোট 140 টাকা।
+      The extra price is off: IR-1 | অতিরিক্ত চার্জ বাদ: IR-1
+      That was our fault, so you do not pay the BDT 50 for it. The total is now BDT 140. You get BDT 50 back. | এটি আমাদের ত্রুটি, তাই এর অতিরিক্ত চার্জ 50 টাকা আপনাকে দিতে হবে না। বর্তমান মোট 140 টাকা। আপনি 50 টাকা ফেরত পাবেন।
+      The extra price of BDT 50 is off. | অতিরিক্ত চার্জ 50 টাকা বাদ দেওয়া হয়েছে।
+      BDT 50 too much was paid. It did not come back on the day of the pickup. | 50 টাকা বেশি দেওয়া হয়েছে। কাপড় একই দিনে ফেরত যায়নি।
       """)
   void aMessageInBangla(String english, String inBangla) {
     assertThat(bangla.in("bn", english)).isEqualTo(inBangla);
@@ -33,14 +46,14 @@ class BanglaTest extends ApiTest {
     String work = db.queryForObject("select name from service_categories order by name limit 1", String.class);
     String workBn = db.queryForObject("select name_bn from service_categories order by name limit 1", String.class);
     assertThat(bangla.in("bn", shirt + ", " + work + ", tag 12: She says a button is loose.")).isEqualTo(shirtBn + ", " + workBn + ", ট্যাগ 12: She says a button is loose.");
-    assertThat(bangla.in("bn", "Return: Sat 7 Mar, 18:00-20:00, Jashim.\n2 pieces, BDT 90."))
+    assertThat(bangla.in("bn", "Return: Sat 7 Mar, 6 pm – 8 pm, Jashim.\n2 pieces, BDT 90."))
         .isEqualTo("ফেরত: শনি 7 মার্চ, সন্ধ্যা 6টা – রাত 8টা, Jashim।\n2টি কাপড়, 90 টাকা।");
   }
 
   @Test
   void anAreaHasItsBanglaNameEvenWithACommaInIt() {
     db.update("insert into areas (name, name_bn, display_order) values ('Lake City, Block A to D', 'লেক সিটি, ব্লক এ থেকে ডি', 90)");
-    assertThat(bangla.in("bn", "Pickup IRM-20260307-0001, Sat 7 Mar, 18:00-20:00, Lake City, Block A to D"))
+    assertThat(bangla.in("bn", "Pickup IRM-20260307-0001, Sat 7 Mar, 6 pm – 8 pm, Lake City, Block A to D"))
         .isEqualTo("কাপড় নেওয়া IRM-20260307-0001, শনি 7 মার্চ, সন্ধ্যা 6টা – রাত 8টা, লেক সিটি, ব্লক এ থেকে ডি");
   }
 }

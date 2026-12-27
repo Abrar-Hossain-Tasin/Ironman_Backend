@@ -136,7 +136,7 @@ app:
   branding:
     name: ${BRAND_NAME:Ironman Laundry}
     tagline: ${BRAND_TAGLINE:Premium laundry, delivered.}
-    theme-color: ${THEME_COLOR:#F5A623}
+    theme-color: ${THEME_COLOR:#D81B2A}
     logo-url: ${BRAND_LOGO_URL:}
     company-address: ${BRAND_ADDRESS:Dhaka, Bangladesh}
     contact-phone: ${BRAND_PHONE:+880 1700 000000}

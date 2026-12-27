@@ -14,12 +14,12 @@ import java.time.Instant;
  * @param agreedAt  the customer has seen the cost and said yes
  */
 public record StoppedResponse(String reason, String by, Instant at, Instant countedAt, String countedBy, long finished, long washed, long untouched,
-                              BigDecimal services, BigDecimal delivery, BigDecimal total, Instant agreedAt) {
+                              BigDecimal services, BigDecimal delivery, BigDecimal sameDay, BigDecimal total, Instant agreedAt) {
   public static StoppedResponse from(LaundryOrder order, Bill cost) {
     return order.getStoppedAt() == null ? null : new StoppedResponse(order.getStopReason(), order.getStoppedBy().getFullName(), order.getStoppedAt(),
         order.getStopCountedAt(), order.getStopCountedBy() == null ? null : order.getStopCountedBy().getFullName(),
         pieces(order, DoneWhenStopped.finished), pieces(order, DoneWhenStopped.washed), pieces(order, DoneWhenStopped.nothing),
-        cost == null ? null : cost.services(), cost == null ? null : cost.delivery(), cost == null ? null : cost.total(), order.getStopAgreedAt());
+        cost == null ? null : cost.services(), cost == null ? null : cost.delivery(), cost == null ? null : cost.sameDay(), cost == null ? null : cost.total(), order.getStopAgreedAt());
   }
 
   private static long pieces(LaundryOrder order, DoneWhenStopped done) {

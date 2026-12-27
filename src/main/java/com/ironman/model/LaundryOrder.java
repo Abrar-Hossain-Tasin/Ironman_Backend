@@ -59,6 +59,10 @@ public class LaundryOrder {
   @Column(name = "booked_via", nullable = false)
   private BookedVia bookedVia = BookedVia.website;
 
+  /** From the page that booked it, so that one booking never becomes two orders. */
+  @Column(name = "booking_key", updatable = false)
+  private UUID bookingKey;
+
   /** Only {@link com.ironman.service.OrderSteps} changes it. */
   @Enumerated(EnumType.STRING)
   @Column(nullable = false)
@@ -86,7 +90,16 @@ public class LaundryOrder {
   @Column(name = "payment_method", nullable = false)
   private PaymentMethod paymentMethod = PaymentMethod.cod;
 
-  // The next five and the total are set together, from one bill of PriceRule
+  /** It was booked to come back on the day of the pickup. */
+  @Column(name = "same_day", nullable = false)
+  private boolean sameDay;
+
+  /** Empty: the promise runs. {@link com.ironman.service.SameDay} decides. */
+  @Enumerated(EnumType.STRING)
+  @Column(name = "same_day_result")
+  private SameDayResult sameDayResult;
+
+  // The next six and the total are set together, from one bill of PriceRule
   @Column(name = "services_total", nullable = false)
   private BigDecimal servicesTotal;
 
@@ -95,6 +108,9 @@ public class LaundryOrder {
 
   @Column(name = "extra_trip_charge", nullable = false)
   private BigDecimal extraTripCharge = BigDecimal.ZERO;
+
+  @Column(name = "same_day_charge", nullable = false)
+  private BigDecimal sameDayCharge = BigDecimal.ZERO;
 
   @Column(name = "discount_amount", nullable = false)
   private BigDecimal discountAmount = BigDecimal.ZERO;
@@ -397,6 +413,22 @@ public class LaundryOrder {
   public Instant canBeReportedUntil() {
     return stops.stream().filter(stop -> stop.getKind() == StopKind.delivery && stop.getState() == StopState.done).map(Stop::getFinishedAt).max(Comparator.naturalOrder())
         .map(last -> last.plus(Duration.ofHours(settings.getClaimHours()))).orElse(null);
+  }
+
+  /** The extra price is a part of the bill, until the shop is late. */
+  public boolean paysForSameDay() {
+    return sameDay && sameDayResult != SameDayResult.off;
+  }
+
+  /** The clothes shall still come back on the day of the pickup. */
+  public boolean sameDayIsOpen() {
+    return sameDay && sameDayResult == null;
+  }
+
+  /** So many hours after the pickup everything can be done. Empty: something in it is never done on the same day. */
+  public Optional<Integer> sameDayHours() {
+    return items.stream().anyMatch(item -> item.getServiceCategory().getSameDayHours() == null) ? Optional.empty()
+        : items.stream().map(item -> item.getServiceCategory().getSameDayHours()).max(Comparator.naturalOrder());
   }
 
   /** So many days the slowest service of this order takes. None, if nothing is done any more. */

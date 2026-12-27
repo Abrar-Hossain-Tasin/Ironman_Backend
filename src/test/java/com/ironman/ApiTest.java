@@ -10,6 +10,8 @@ import com.ironman.support.Outbox;
 import com.ironman.support.Person;
 import com.ironman.support.Shop;
 import com.ironman.support.TestDatabase;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -106,6 +108,13 @@ public abstract class ApiTest {
     return new Person(UUID.fromString(answer.text("$.user.id")), name, email, phone, api);
   }
 
+  /** What the newest message with these words in its title is about. A tap on it opens the page that fits. */
+  protected static String kindOf(Person person, String title) {
+    List<Map<String, String>> all = person.api().get("/notifications").ok().read("$[*]['title','kind']");
+    return all.stream().filter(message -> message.get("title").contains(title)).map(message -> message.get("kind")).findFirst()
+        .orElseThrow(() -> new AssertionError("No message \"" + title + "\" for " + person.name()));
+  }
+
   /** Only then e-mails about orders go there. */
   protected void confirmEmail(Person person) {
     db.update("update users set email_verified = true where id = ?", person.id());
@@ -142,14 +151,15 @@ public abstract class ApiTest {
     return api;
   }
 
-  /** The tests share the days and windows. Only the last window is as full as in a small shop. */
+  /** The tests share the days and windows. Only the last window is as full as in a small shop. The delivery costs something, and there is a same day. */
   private void makeRoom() {
     db.update("update time_windows set max_stops = case when id = 5 then 3 else 1000 end");
     db.update("""
         insert into shop_settings (version, delivery_charge, free_delivery_from, extra_trip_charge, credit_limit, credit_days, loss_factor,
-          claim_hours, change_amount, default_piece_limit, bkash_number, shop_phone, reason)
+          claim_hours, change_amount, default_piece_limit, bkash_number, shop_phone, delivery_charge_on, same_day_on, same_day_pieces, reason)
         select version + 1, delivery_charge, free_delivery_from, extra_trip_charge, credit_limit, credit_days, loss_factor,
-          claim_hours, change_amount, 100000, '+8801700000000', '+8801700000001', 'Room for the tests' from shop_settings""");
+          claim_hours, change_amount, 100000, '+8801700000000', '+8801700000001', true, true, 100000, 'Room for the tests'
+        from shop_settings order by version desc limit 1""");
   }
 
   /** The people of the shop. The same ones for all tests. */

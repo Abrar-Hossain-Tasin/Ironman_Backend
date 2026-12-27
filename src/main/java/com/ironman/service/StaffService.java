@@ -33,6 +33,7 @@ public class StaffService {
   private final AuthService authService;
   private final HistoryService historyService;
   private final NotificationService notificationService;
+  private final StopService stopService;
 
   /** Admins are only shown to who may manage them. */
   @Transactional(readOnly = true)
@@ -80,6 +81,9 @@ public class StaffService {
     noteIfChanged(id, "email", user.getEmail(), contact.email(), request.reason());
     if (user.getRole() != request.role()) {
       historyService.accountChanged(id, "role", user.getRole(), request.role(), request.reason());
+      if (user.getRole() == UserRole.delivery_man) {
+        stopService.takeEverythingFrom(user, request.reason());
+      }
     }
     user.setRole(request.role());
     setNameAndContact(user, request.fullName(), contact);
@@ -130,6 +134,7 @@ public class StaffService {
     user.setActive(active);
     if (!active) {
       sessionService.endAll(user.getId(), "switched_off");
+      stopService.takeEverythingFrom(user, reason);
     }
     historyService.accountChanged(user.getId(), "active", !active, active, reason);
   }

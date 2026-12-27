@@ -69,8 +69,28 @@ class BookingTest extends ApiTest {
     UUID home = shop.address(customer);
     var refused = customer.api().post("/orders", "pickupAddressId", home, "deliveryAddressId", home, "pickupDay", Shop.day(1), "pickupWindowId", 1,
         "returnDay", Shop.day(5), "returnWindowId", 2, "items", List.of(shop.item(5, "Shirt", "Iron")), "total", 100).refused(400);
-    assertThat(refused.text("$.detail")).contains("140 taka");
+    assertThat(refused.text("$.detail")).contains("BDT 140.");
     assertThat(customer.api().get("/orders/search").ok().<Integer>read("$.totalElements")).isZero();
+  }
+
+  /** The order has arrived, its answer has not, and the customer taps again. */
+  @Test
+  void theSameBookingTwiceIsOneOrder() {
+    var shop = shop();
+    var customer = customer();
+    UUID home = shop.address(customer);
+    UUID key = UUID.randomUUID();
+    Object[] booking = {"pickupAddressId", home, "deliveryAddressId", home, "pickupDay", Shop.day(1), "pickupWindowId", 1,
+        "returnDay", Shop.day(5), "returnWindowId", 2, "items", List.of(shop.item(5, "Shirt", "Iron")), "total", 140, "key", key};
+    UUID first = customer.api().post("/orders", booking).ok().id();
+    assertThat(customer.api().post("/orders", booking).ok().id()).isEqualTo(first);
+    assertThat(customer.api().get("/orders/search").ok().<Integer>read("$.totalElements")).isEqualTo(1);
+    // Another customer cannot find an order with it
+    var stranger = customer();
+    UUID elsewhere = shop.address(stranger);
+    var own = stranger.api().post("/orders", "pickupAddressId", elsewhere, "deliveryAddressId", elsewhere, "pickupDay", Shop.day(1), "pickupWindowId", 1,
+        "returnDay", Shop.day(5), "returnWindowId", 2, "items", List.of(shop.item(5, "Shirt", "Iron")), "total", 140, "key", key).ok();
+    assertThat(own.id()).isNotEqualTo(first);
   }
 
   @Test
@@ -337,6 +357,24 @@ class BookingTest extends ApiTest {
     var today = shop.operations().api().get("/admin/stops").ok();
     assertThat(today.<List<String>>read("$.leftOver[*].orderId")).contains(order.id().toString());
     assertThat(today.<List<String>>read("$.stops[*].orderId")).doesNotContain(order.id().toString());
+  }
+
+  /** The regular man is switched off, or the area has none. When its time is over, it stands in the list as a late one instead. */
+  @Test
+  void aVisitOfTodayThatNobodyHasIsAProblem() {
+    var shop = shop();
+    var order = bookedIn(area(null, true), customer(), Shop.day(4)).id();
+    assertThat(problems(order)).isEmpty(); // there is still time
+    int last = db.queryForObject("select id from time_windows order by ends_at desc limit 1", Integer.class);
+    db.update("update stops set day = ?::date, window_id = ? where order_id = ? and kind = 'pickup'", Shop.day(0), last, order);
+    boolean over = Boolean.TRUE.equals(db.queryForObject("select (now() at time zone 'Asia/Dhaka')::time > ends_at from time_windows where id = ?", Boolean.class, last));
+    assertThat(problems(order)).containsExactly(over ? "late" : "nobody_has_it");
+    shop.give(db.queryForObject("select id from stops where order_id = ? and kind = 'pickup'", UUID.class, order), shop.delivery()).ok();
+    assertThat(problems(order)).doesNotContain("nobody_has_it");
+  }
+
+  private List<String> problems(UUID order) {
+    return shop().operations().api().get("/admin/problems").ok().read("$[?(@.orderId == '" + order + "')].kind");
   }
 
   private Answer bookedIn(UUID area, Person customer, String pickupDay) {

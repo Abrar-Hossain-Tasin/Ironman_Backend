@@ -86,12 +86,12 @@ public class FirebasePushService implements PushService {
   }
 
   @Override
-  public void send(UUID person, String title, String body, UUID order) {
+  public void send(UUID person, Message message) {
     boolean arrived = false;
     RuntimeException problem = null;
     for (String phone : sessions.findPushTokens(person, Instant.now())) {
       try {
-        arrived |= sendTo(phone, title, body, order);
+        arrived |= sendTo(phone, message);
       } catch (RuntimeException ex) {
         problem = ex; // the other phones shall get it all the same
       }
@@ -106,17 +106,22 @@ public class FirebasePushService implements PushService {
   }
 
   /** @return false if the app is not on that phone any more */
-  private boolean sendTo(String phone, String title, String body, UUID order) {
-    var message = new HashMap<String, Object>(Map.of("token", phone, "notification", Map.of("title", title, "body", body),
-        "android", Map.of("priority", "HIGH", "notification", Map.of("channel_id", "messages"))));
-    if (order != null) {
-      message.put("data", Map.of("order", order.toString()));
+  private boolean sendTo(String phone, Message message) {
+    // Firebase takes only texts here
+    var data = new HashMap<String, String>(Map.of("kind", message.kind().name()));
+    if (message.id() != null) {
+      data.put("id", message.id().toString());
     }
+    if (message.order() != null) {
+      data.put("order", message.order().toString());
+    }
+    var body = Map.of("message", Map.of("token", phone, "notification", Map.of("title", message.title(), "body", message.body()), "data", data,
+        "android", Map.of("priority", "HIGH", "notification", Map.of("channel_id", "messages"))));
     var headers = new HttpHeaders();
     headers.setContentType(MediaType.APPLICATION_JSON);
     headers.setBearerAuth(accessToken());
     try {
-      http.postForEntity(messagesUrl, new HttpEntity<>(Map.of("message", message), headers), String.class);
+      http.postForEntity(messagesUrl, new HttpEntity<>(body, headers), String.class);
       return true;
     } catch (HttpStatusCodeException refused) {
       String answer = refused.getResponseBodyAsString();

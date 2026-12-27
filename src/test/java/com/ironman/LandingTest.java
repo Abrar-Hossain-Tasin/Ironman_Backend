@@ -33,7 +33,7 @@ class LandingTest extends ApiTest {
   /** The three slides that the shop begins with, and no announcement. Only they have an English title. */
   @AfterEach
   void asAtTheBeginning() {
-    db.update("update landing_page set hero_moves = true");
+    db.update("update landing_page set hero_moves = true, hero_shown = true");
     db.update("update hero_slides set is_active = title is not null, display_order = case when title is null then 9 else position(drawing in 'iron van machine') end");
     db.update("update announcements set is_active = false");
   }
@@ -65,6 +65,46 @@ class LandingTest extends ApiTest {
 
     office.put("/admin/landing/hero", "moves", true, "slides", slides).ok();
     assertThat(shownSlides()).isEqualTo(slides);
+  }
+
+  /** The slides wait, and nothing else on the page changes. A page from before does not know the switch, and leaves it as it is. */
+  @Test
+  void theOfficeSwitchesTheTopOfThePageOffAndOn() {
+    var office = shop().operations().api();
+    List<String> slides = office.get("/admin/landing").ok().read("$.slides[?(@.active==true)].id");
+    assertThat(visitor().get("/services/landing").ok().<Boolean>read("$.heroShown")).isTrue();
+    var off = office.put("/admin/landing/hero", "shown", false, "moves", true, "slides", slides).ok();
+    assertThat(off.<Boolean>read("$.heroShown")).isFalse();
+    assertThat(off.<List<Object>>read("$.slides[?(@.active==true)]")).hasSameSizeAs(slides);
+    add(office, "titleBn", "শুক্রবার বন্ধ");
+    var page = visitor().get("/services/landing").ok();
+    assertThat(page.<Boolean>read("$.heroShown")).isFalse();
+    assertThat(page.<List<Object>>read("$.slides")).isEmpty();
+    assertThat(page.<List<Object>>read("$.announcements")).hasSize(1);
+    office.put("/admin/landing/hero", "moves", true, "slides", slides).ok();
+    assertThat(shownSlides()).isEmpty();
+    office.put("/admin/landing/hero", "shown", true, "moves", true, "slides", slides).ok();
+    assertThat(shownSlides()).isEqualTo(slides);
+  }
+
+  /** The words are in the picture. So nothing of it is cut off, and nobody has to write them again. */
+  @Test
+  void aDesignOfTheShopNeedsNoWords() {
+    var office = shop().operations().api();
+    String design = office.upload("/admin/landing/pictures", photo("png"), Instant.now()).ok().text("$.id");
+    assertThat(office.post("/admin/landing/slides", slide("titleBn", " ", "pictureId", design)).refused(400).text()).contains("Please write a title in Bangla.");
+    assertThat(office.post("/admin/landing/slides", slide("titleBn", null, "wholePicture", true)).refused(400).text()).contains("Please choose the picture of your design first.");
+    office.post("/admin/landing/slides", slide("titleBn", null, "pictureId", design, "wholePicture", true)).ok();
+    var slide = visitor().get("/services/landing").ok().<List<Map<String, Object>>>read("$.slides[?(@.pictureId=='" + design + "')]").get(0);
+    assertThat(slide).containsEntry("titleBn", null).containsEntry("wholePicture", true);
+
+    office.post("/admin/landing/announcements", announcement("titleBn", null, "pictureId", design)).refused(400);
+    office.post("/admin/landing/announcements", announcement("titleBn", null, "wholePicture", true)).refused(400);
+    assertThat(office.post("/admin/landing/announcements", announcement("onPage", true)).refused(400).text()).contains("Only a picture can stand on the landing page.");
+    String sale = add(office, "kind", "sale", "titleBn", null, "pictureId", design, "wholePicture", true, "onPage", true);
+    var news = visitor().get("/services/landing").ok().<List<Map<String, Object>>>read("$.announcements[?(@.id=='" + sale + "')]").get(0);
+    assertThat(news).containsEntry("titleBn", null).containsEntry("wholePicture", true).containsEntry("onPage", true)
+        .containsEntry("pictureWidth", 400).containsEntry("pictureHeight", 300); // the page keeps its place free
   }
 
   @Test
@@ -194,13 +234,13 @@ class LandingTest extends ApiTest {
   }
 
   private static Map<String, Object> slide(Object... other) {
-    var fields = Api.fields("titleBn", "নতুন", "drawing", "iron", "active", true);
+    var fields = Api.fields("titleBn", "নতুন", "drawing", "iron", "wholePicture", false, "active", true);
     fields.putAll(Api.fields(other));
     return fields;
   }
 
   private static Map<String, Object> announcement(Object... other) {
-    var fields = Api.fields("kind", "notice", "titleBn", "খবর", "opens", true, "firstDay", TODAY, "active", true);
+    var fields = Api.fields("kind", "notice", "titleBn", "খবর", "wholePicture", false, "opens", true, "onPage", false, "firstDay", TODAY, "active", true);
     fields.putAll(Api.fields(other));
     return fields;
   }

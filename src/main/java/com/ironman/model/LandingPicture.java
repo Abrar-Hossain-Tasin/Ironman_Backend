@@ -24,14 +24,21 @@ public class LandingPicture {
   @Column(nullable = false)
   private byte[] jpeg;
 
+  /** In points. Empty: older than these two. */
+  private Integer width;
+
+  private Integer height;
+
   @Column(name = "added_by", nullable = false)
   private UUID addedBy;
 
   @Column(name = "added_at", nullable = false)
   private Instant addedAt = Instant.now();
 
-  public LandingPicture(byte[] jpeg, UUID addedBy) {
+  public LandingPicture(byte[] jpeg, int width, int height, UUID addedBy) {
     this.jpeg = jpeg;
+    this.width = width;
+    this.height = height;
     this.addedBy = addedBy;
   }
 }

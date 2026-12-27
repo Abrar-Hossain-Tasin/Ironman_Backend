@@ -17,7 +17,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-/** What the top of the landing page says. English may be missing, then the Bangla text is shown. */
+/** What the top of the landing page says. English may be missing, then the Bangla text is shown. Without any title there is only the picture. */
 @Getter
 @Setter
 @NoArgsConstructor
@@ -30,7 +30,7 @@ public class HeroSlide {
 
   private String title;
 
-  @Column(name = "title_bn", nullable = false)
+  @Column(name = "title_bn")
   private String titleBn;
 
   /** The last words of the title, in red. */
@@ -52,6 +52,10 @@ public class HeroSlide {
   /** Only the id, so that the picture itself is not loaded with every slide. */
   @Column(name = "picture_id")
   private UUID pictureId;
+
+  /** The picture is a design of the shop with words in it. Nothing of it is cut off. */
+  @Column(name = "whole_picture", nullable = false)
+  private boolean wholePicture;
 
   @Column(name = "display_order", nullable = false)
   private int displayOrder;
