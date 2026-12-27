@@ -121,6 +121,14 @@ public class NotificationService {
    * once, or a call if they want that. The rest comes by e-mail.
    */
   private MessageWay wayTo(User user, MessageKind kind, LaundryOrder order) {
+    if (kind == MessageKind.booked && order != null && order.isBookedInACallFor(user) && !pushService.reaches(user.getId())) {
+      // Nobody calls about it: the customer was on the phone when it was booked
+      return switch (order.getSettings().getPhoneOrderCopy()) {
+        case sms -> user.getPhone() == null ? null : MessageWay.sms;
+        case email -> user.getEmail() != null && user.isEmailVerified() ? MessageWay.email : null;
+        case none -> null;
+      };
+    }
     boolean byPhone = user.getRole() == UserRole.customer && kind.isSms() && user.getPhone() != null;
     if (byPhone && order != null && wantsCalls(order)) {
       return kind == MessageKind.on_the_way ? null : MessageWay.call; // the delivery man calls when he is near

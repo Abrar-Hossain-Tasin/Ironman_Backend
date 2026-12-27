@@ -1,5 +1,6 @@
 package com.ironman.repository;
 
+import com.ironman.model.OrderPart;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.PartStep;
@@ -41,6 +42,9 @@ public interface LaundryOrderRepository
   @Query("select distinct p.order from OrderPart p where p.step in ?1")
   List<LaundryOrder> findWithPartAt(PartStep... steps);
 
+  @Query("select p from OrderPart p join fetch p.order where p.washedAt > ?1 or p.step in (com.ironman.model.PartStep.cleaning, com.ironman.model.PartStep.final_check) and p.stepSince > ?1")
+  List<OrderPart> findPartsDoneSince(Instant since);
+
   @Query("select distinct p.order from OrderPart p where p.step = com.ironman.model.PartStep.ironing and p.ironer.id = ?1")
   List<LaundryOrder> findIronedBy(UUID ironer);
 
@@ -52,7 +56,7 @@ public interface LaundryOrderRepository
   /** With a piece that goes its own way, or that comes after the parcel. */
   @Query("""
       select distinct p.order from Piece p where p.acceptedAt is null and p.order.status not in (com.ironman.model.OrderStatus.closed, com.ironman.model.OrderStatus.cancelled)
-      and (p.mark in ?1 or p.laterAgreedAt is not null and (p.mark is null or p.mark = com.ironman.model.PieceMark.refused))""")
+      and (p.mark in ?1 or p.mark = com.ironman.model.PieceMark.refused or p.laterAgreedAt is not null and (p.mark is null or p.mark = com.ironman.model.PieceMark.refused))""")
   List<LaundryOrder> findWithSinglePieces(Collection<PieceMark> aside);
 
   /** With a piece that nobody finds. After 90 days nobody looks for it any more. */

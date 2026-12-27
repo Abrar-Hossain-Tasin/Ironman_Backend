@@ -21,6 +21,7 @@ public record RescheduleRequest(
   /**
    * @param addressId another address of the customer
    * @param cost      what the page said about the price of one more trip. Empty: nothing
+   * @param free      the office lets the customer off the price of this trip. Nobody else can
    */
-  public record Visit(LocalDate day, Integer windowId, UUID addressId, BigDecimal cost) {}
+  public record Visit(LocalDate day, Integer windowId, UUID addressId, BigDecimal cost, Boolean free) {}
 }

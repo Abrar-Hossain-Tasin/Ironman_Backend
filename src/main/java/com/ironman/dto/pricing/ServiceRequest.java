@@ -1,5 +1,6 @@
 package com.ironman.dto.pricing;
 
+import com.ironman.config.SaysWhy;
 import com.ironman.model.PartKind;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -18,4 +19,4 @@ public record ServiceRequest(@NotBlank @Size(max = 60) String name, @NotBlank @S
                              @Size(max = 200) String descriptionBn,
                              @NotNull @Pattern(regexp = "wash|wash_iron|iron|dry_clean|steam|home|shoe|bag|star") String icon, PartKind part, boolean needsCleaning,
                              boolean needsIroning, @Min(1) @Max(30) Integer days, @Min(0) @Max(8) Integer sameDayHours, boolean offered,
-                             @Min(0) @Max(1000) int displayOrder, @NotBlank @Size(max = 500) String reason) {}
+                             @Min(0) @Max(1000) int displayOrder, @SaysWhy @Size(max = 500) String reason) {}

@@ -141,7 +141,7 @@ app:
     company-address: ${BRAND_ADDRESS:Dhaka, Bangladesh}
     contact-phone: ${BRAND_PHONE:+880 1700 000000}
     contact-email: ${BRAND_EMAIL:support@ironman-laundry.com}
-    website: ${BRAND_WEBSITE:https://ironman-laundry.com}
+    website: ${BRAND_WEBSITE:} # empty: the first of the allowed origins
 
 sentry:
   dsn: ${SENTRY_DSN:}

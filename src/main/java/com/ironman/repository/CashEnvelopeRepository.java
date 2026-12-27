@@ -17,7 +17,7 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface CashEnvelopeRepository extends JpaRepository<CashEnvelope, UUID> {
 
-  @EntityGraph(attributePaths = {"countedBy", "explainedBy"})
+  @EntityGraph(attributePaths = {"countedBy", "explainedBy", "recountedBy"})
   List<CashEnvelope> findTop14ByDeliveryManIdOrderByClosedAtDesc(UUID man);
 
   Optional<CashEnvelope> findFirstByDeliveryManIdOrderByClosedAtDesc(UUID man);
@@ -31,7 +31,7 @@ public interface CashEnvelopeRepository extends JpaRepository<CashEnvelope, UUID
 
   boolean existsByDeliveryManIdAndCountedAtIsNull(UUID man);
 
-  @EntityGraph(attributePaths = {"deliveryMan", "countedBy", "explainedBy"})
+  @EntityGraph(attributePaths = {"deliveryMan", "countedBy", "explainedBy", "recountedBy"})
   List<CashEnvelope> findByBusinessDayInOrderByClosedAt(Collection<LocalDate> days);
 
   interface Result {

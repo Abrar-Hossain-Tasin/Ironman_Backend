@@ -140,7 +140,7 @@ class ShopFaceTest extends ApiTest {
 
       var visits = new Visits(shop.address(imran), Shop.day(20), 1, Shop.day(21), 2);
       UUID paid = shop.tryToBook(imran, null, visits, shop.item(1, "Shirt", "Iron")).ok().id();
-      imran.api().post("/orders/" + paid + "/payments/bkash", "transactionId", "FACE" + UUID.randomUUID().toString().substring(0, 6).toUpperCase()).status();
+      imran.api().post("/orders/" + paid + "/payments/bkash", "transactionId", "FACE7" + UUID.randomUUID().toString().substring(0, 5).toUpperCase()).status();
       imran.api().put("/orders/" + paid + "/cancel").ok();
       assertThat(imran.api().get("/notifications").ok().text()).doesNotContain("5 working days");
     } finally {

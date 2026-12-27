@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.ironman.model.UserRole;
 import com.ironman.support.Api;
 import com.ironman.support.Api.Answer;
+import com.ironman.support.Outbox;
 import com.ironman.support.Person;
 import com.ironman.support.Shop;
 import com.ironman.support.Shop.Visits;
@@ -62,7 +63,7 @@ class SettingsTest extends ApiTest {
     var imran = customer();
     UUID home = shop.address(imran);
     UUID dryClean = shop.service("Dry Clean");
-    var suit = shop.item(1, "Suit", "Dry Clean");
+    var suit = shop.item(1, "Suit (coat and trousers)", "Dry Clean");
     var visits = new Visits(home, Shop.day(20), 1, Shop.day(23), 2);
     ripon.put("/shop/limits/services/" + dryClean, "days", 5, "reason", "The machine is away").ok();
     assertThat(shop.tryToBook(imran, null, visits, suit).refused(400).text("$.detail")).contains("needs 5 days");
@@ -77,6 +78,7 @@ class SettingsTest extends ApiTest {
     LocalDate free = LocalDate.parse(Shop.day(28));
     int weekday = free.getDayOfWeek().getValue() % 7;
     var before = ripon.get("/shop/limits").ok();
+    ripon.put("/shop/limits/usual", "limit", 100, "sameDayPieces", 101, "weeklyDayOff", weekday, "reason", "First month").refused(400); // more than the whole day
     var changed = ripon.put("/shop/limits/usual", "limit", 100, "weeklyDayOff", weekday, "reason", "First month").ok();
     try {
       assertThat(changed.<List<Boolean>>read("$.days[?(@.day=='" + free + "')].open")).containsExactly(false);
@@ -87,6 +89,62 @@ class SettingsTest extends ApiTest {
       ripon.put("/shop/limits/usual", Api.fields("limit", before.read("$.usualLimit"), "weeklyDayOff", before.read("$.weeklyDayOff"), "reason", "As before")).ok();
     }
     assertThat(ripon.get("/shop/limits").ok().<List<Boolean>>read("$.days[?(@.day=='" + free + "')].open")).containsExactly(true);
+  }
+
+  /** The office chooses how the copy of a booking by phone goes out. Whoever books alone gets no SMS for it. */
+  @Test
+  void theOfficeChoosesTheCopyOfAnOrderByPhone() {
+    var shop = shop();
+    var rashed = shop.accounts().api();
+    var before = rashed.get("/admin/numbers").ok();
+    assertThat(before.text("$.phoneOrderCopy")).isEqualTo("sms");
+    var caller = customer();
+    db.update("update users set email_verified = true where id = ?", caller.id());
+    try {
+      bookedByPhone(shop, caller);
+      waitUntil(() -> copies(caller.phone()).size() == 1);
+      copyBy(rashed, before, "email");
+      String mailed = bookedByPhone(shop, caller);
+      assertThat(outbox.waitFor(caller.email(), mailed).body()).contains("BDT 80");
+      copyBy(rashed, before, "none");
+      String quiet = bookedByPhone(shop, caller);
+      assertThat(ways(quiet, caller)).isEmpty();
+      copyBy(rashed, before, "sms");
+      UUID alone = shop.book(caller, shop.item(1, "Shirt", "Iron"));
+      assertThat(ways(shop.seenByOffice(alone).text("$.orderNumber"), caller)).containsExactly("email");
+      outbox.hasTheApp(caller.id());
+      assertThat(ways(bookedByPhone(shop, caller), caller)).containsExactly("push"); // the message in the app costs nothing
+      assertThat(copies(caller.phone())).hasSize(1);
+    } finally {
+      if (!"sms".equals(rashed.get("/admin/numbers").ok().text("$.phoneOrderCopy"))) {
+        copyBy(rashed, before, "sms");
+      }
+    }
+  }
+
+  private List<String> copies(String phone) {
+    return outbox.smsTo(phone).stream().map(Outbox.Sms::text).filter(text -> text.contains("order IRM") || text.contains("অর্ডার IRM")).toList();
+  }
+
+  private List<String> ways(String orderNumber, Person person) {
+    return db.queryForList("select m.channel from message_outbox m join orders o on o.id = m.order_id where o.order_number = ? and m.user_id = ? and m.kind = 'booked'", String.class, orderNumber, person.id());
+  }
+
+  private String bookedByPhone(Shop shop, Person caller) {
+    var office = shop.operations().api();
+    UUID address = shop.address(caller);
+    var items = List.of(shop.item(2, "Shirt", "Iron"));
+    var quote = office.post("/admin/customers/" + caller.id() + "/quote", "items", items).ok();
+    return office.post("/admin/customers/" + caller.id() + "/orders", "pickupAddressId", address, "deliveryAddressId", address, "pickupDay", Shop.day(2),
+        "pickupWindowId", 1, "returnDay", Shop.day(6), "returnWindowId", 2, "paymentMethod", "cod", "items", items, "total", quote.money("$.total")).ok().text("$.orderNumber");
+  }
+
+  private static void copyBy(Api rashed, Answer numbers, String way) {
+    Map<String, Object> all = new HashMap<>(numbers.<Map<String, Object>>read("$"));
+    all.remove("changes");
+    all.put("reason", "For a test");
+    all.put("phoneOrderCopy", way);
+    rashed.put("/admin/numbers", all).ok();
   }
 
   /** AD-15: an area has its usual delivery man, and an address outside gets a polite no. */

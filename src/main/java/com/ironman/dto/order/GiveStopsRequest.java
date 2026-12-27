@@ -1,6 +1,6 @@
 package com.ironman.dto.order;
 
-import jakarta.validation.constraints.NotBlank;
+import com.ironman.config.SaysWhy;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -11,5 +11,5 @@ import java.util.UUID;
 public record GiveStopsRequest(
     @NotEmpty @Size(max = 200) List<@NotNull UUID> stopIds,
     @NotNull UUID deliveryManId,
-    @NotBlank @Size(max = 300) String reason
+    @SaysWhy @Size(max = 300) String reason
 ) {}

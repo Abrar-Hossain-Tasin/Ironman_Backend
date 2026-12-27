@@ -10,6 +10,7 @@ import com.ironman.dto.money.EnvelopeRequest;
 import com.ironman.dto.money.MoneyDayResponse;
 import com.ironman.dto.money.MyCashResponse;
 import com.ironman.dto.common.ReasonRequest;
+import com.ironman.dto.money.RecountRequest;
 import com.ironman.dto.money.TransferRequest;
 import com.ironman.dto.payment.PaymentResponse;
 import com.ironman.service.CashService;
@@ -70,6 +71,12 @@ public class CashController {
   @PutMapping("/admin/cash/envelopes/{id}/count")
   public CashOfficeResponse count(@PathVariable UUID id, @Valid @RequestBody AmountRequest request) {
     return cashService.count(id, request.amount());
+  }
+
+  @Needs(Right.CASH)
+  @PutMapping("/admin/cash/envelopes/{id}/recount")
+  public CashOfficeResponse recount(@PathVariable UUID id, @Valid @RequestBody RecountRequest request) {
+    return cashService.recount(id, request.amount(), request.reason().trim());
   }
 
   @Needs(Right.CASH)

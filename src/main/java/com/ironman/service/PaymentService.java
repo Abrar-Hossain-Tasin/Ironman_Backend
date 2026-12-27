@@ -120,7 +120,7 @@ public class PaymentService {
     if (payment.getMethod() == PaidWith.cash) {
       User me = principalService.currentUser();
       payment.strikeOut(me, "This cash was not there: " + payment.getToCheck(), dayToCorrect(payment));
-      tellTheOwner(payment, MoneyService.text(payment.getAmount()) + " in cash were written down by mistake and do not count.", me, "This cash was not there");
+      tellTheOwner(payment, MoneyService.text(payment.getAmount()) + " in cash were not there and do not count.", me, "This cash was not there");
       return PaymentResponse.from(payment);
     }
     payment.lookedUp(false, principalService.currentUser());
@@ -170,7 +170,7 @@ public class PaymentService {
     LaundryOrder order = wrong.getOrder();
     BigDecimal due = moneyService.of(order).dueNow();
     String how = wrong.getMethod() == PaidWith.cash ? " in cash" : " by bKash";
-    String what = amount == null ? MoneyService.text(wrong.getAmount()) + how + " were written down by mistake and do not count."
+    String what = amount == null ? "We did not receive " + MoneyService.text(wrong.getAmount()) + how + ", so it does not count."
         : MoneyService.text(amount) + how + ", not " + MoneyService.text(wrong.getAmount()) + ".";
     notificationService.notifyUser(order.getCustomer(), MessageKind.payment, order, null, "Payment corrected: " + order.getOrderNumber(),
         what + (due.signum() > 0 ? " " + MoneyService.text(due) + " are still due." : ""));
@@ -270,6 +270,10 @@ public class PaymentService {
   }
 
   // ── Used at the door ─────────────────────────────────────────────────────────
+
+  BigDecimal cashTakenAt(Stop stop) {
+    return paymentRepository.sumCashOf(stop.getId());
+  }
 
   /** Cash stays with the delivery man until the evening. A bKash number is looked up by the office. */
   void takenAtTheDoor(Stop stop, PaidWith method, BigDecimal amount, String transactionId, String paidBy, Instant when) {

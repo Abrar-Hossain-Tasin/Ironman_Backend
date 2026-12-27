@@ -114,7 +114,7 @@ class RolesTest extends ApiTest {
 
     // Nobody loses the work without a word: first another role, then it is switched off
     UUID id = idOf(shop.owner().api().get("/admin/roles"), key);
-    shop.owner().api().put("/admin/roles/" + id, "name", name, "work", List.of("IRON"), "active", false, "reason", "x").refused(400);
+    shop.owner().api().put("/admin/roles/" + id, "name", name, "work", List.of("IRON"), "active", false, "reason", "Test").refused(400);
     var history = db.queryForList("select what, reason from change_log where subject = 'role' and subject_id = ? order by id", id.toString());
     assertThat(history).extracting(entry -> entry.get("what")).containsExactly("created", "work");
     assertThat(shop.owner().api().get("/admin/history?from=" + Shop.day(0) + "&to=" + Shop.day(0) + "&subject=role").ok().text()).contains(name);
@@ -144,7 +144,7 @@ class RolesTest extends ApiTest {
     var person = staff(UserRole.packer);
     give(shop.operations(), person, List.of(), key).refused(403);
     give(shop.operations(), person, List.of("REFUNDS"), "packer").refused(403);
-    shop.owner().api().put("/auth/admin/staff/" + person.id(), "fullName", person.name(), "phone", person.phone(), "roles", List.of(key), "active", true, "reason", "x").refused(400);
+    shop.owner().api().put("/auth/admin/staff/" + person.id(), "fullName", person.name(), "phone", person.phone(), "roles", List.of(key), "active", true, "reason", "Test").refused(400);
     give(shop.owner(), person, List.of(), "packer", key).ok();
 
     person.api().get("/admin/customers").ok();
@@ -153,14 +153,14 @@ class RolesTest extends ApiTest {
     person.api().get("/admin/cash").refused(403);
     person.api().get("/admin/stops").refused(403);
     // Now it is the account of somebody in the office
-    shop.operations().api().put("/auth/admin/staff/" + person.id() + "/deactivate", "reason", "x").refused(403);
+    shop.operations().api().put("/auth/admin/staff/" + person.id() + "/deactivate", "reason", "Test").refused(403);
     assertThat(shop.operations().api().get("/admin/staff").ok().text()).doesNotContain(person.id().toString());
 
     // A role of the shop that gets work of the office takes the people along
     var packer = staff(UserRole.packer);
     change(shop.owner(), "packer", List.of("PACK", "CASH")).ok();
     packer.api().get("/admin/cash").ok();
-    shop.operations().api().put("/auth/admin/staff/" + packer.id() + "/deactivate", "reason", "x").refused(403);
+    shop.operations().api().put("/auth/admin/staff/" + packer.id() + "/deactivate", "reason", "Test").refused(403);
   }
 
   @Test

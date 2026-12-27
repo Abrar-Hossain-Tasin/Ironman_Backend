@@ -13,9 +13,12 @@ import java.util.UUID;
  * @param before   open from earlier envelopes. Less than zero: there was too much in them
  * @param given    who gave the change, and when
  * @param lines    order by order, the newest first
+ * @param removed  what the office has taken off since the last envelope, so no amount disappears without a word
  */
-public record MyCashResponse(BigDecimal expected, BigDecimal change, BigDecimal before, List<TransferResponse> given, List<Line> lines, List<EnvelopeResponse> envelopes) {
+public record MyCashResponse(BigDecimal expected, BigDecimal change, BigDecimal before, List<TransferResponse> given, List<Line> lines, List<Removed> removed, List<EnvelopeResponse> envelopes) {
 
   /** @param toCheck the office still has to look at it */
   public record Line(UUID orderId, String orderNumber, String paidBy, BigDecimal amount, Instant at, boolean toCheck) {}
+
+  public record Removed(UUID orderId, String orderNumber, BigDecimal amount, Instant at, String reason) {}
 }

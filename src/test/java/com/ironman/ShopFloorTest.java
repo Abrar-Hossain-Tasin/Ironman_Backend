@@ -17,7 +17,7 @@ class ShopFloorTest extends ApiTest {
   void aSuitAndFourShirtsGetReadyOneAfterTheOther() {
     var shop = shop();
     var imran = customer();
-    UUID order = shop.inTheShop(imran, shop.item(1, "Suit", "Dry Clean", "hanger", null), shop.item(2, "Shirt", "Wash+Iron", "hanger", null),
+    UUID order = shop.inTheShop(imran, shop.item(1, "Suit (coat and trousers)", "Dry Clean", "hanger", null), shop.item(2, "Shirt", "Wash+Iron", "hanger", null),
         shop.item(2, "Shirt", "Wash+Iron", "fold", null));
     shop.open(order, 1, 2, 2).ok();
     UUID shirts = shop.part(order, "laundry");
@@ -57,7 +57,7 @@ class ShopFloorTest extends ApiTest {
   void aWasherWithAScreenMarksTheWashing() {
     var shop = shop();
     var washer = staff(UserRole.washer).api();
-    UUID order = shop.inTheShop(customer(), shop.item(1, "Suit", "Dry Clean"), shop.item(2, "Shirt", "Wash+Iron"));
+    UUID order = shop.inTheShop(customer(), shop.item(1, "Suit (coat and trousers)", "Dry Clean"), shop.item(2, "Shirt", "Wash+Iron"));
     UUID washOnly = shop.inTheShop(customer(), shop.item(2, "Shirt", "Wash"));
     UUID ironOnly = shop.inTheShop(customer(), shop.item(1, "Shirt", "Iron"));
     assertThat(toWash(washer)).doesNotContain(order.toString()); // the bag is still closed
@@ -94,8 +94,13 @@ class ShopFloorTest extends ApiTest {
     shop.open(order, 2).ok();
     UUID part = shop.part(order, "laundry");
     washer.post("/shop/parts/" + part + "/wash").ok();
-    washer.post("/shop/parts/" + part + "/washed/undo").refused(400); // it is still in the machine
+    washer.post("/shop/parts/" + part + "/washed/undo").ok(); // the wrong order was put in
+    assertThat(status(shop, order)).isEqualTo("sorted");
+    assertThat(justDone(washer, "washing")).doesNotContain(part.toString());
+    washer.post("/shop/parts/" + part + "/wash").ok();
+    assertThat(justDone(washer, "washing")).contains(part.toString());
     washer.post("/shop/parts/" + part + "/washed").ok();
+    assertThat(justDone(washer, "washing")).contains(part.toString()); // also after the page was opened again
     washer.post("/shop/parts/" + part + "/washed/undo").ok();
     assertThat(toWash(washer)).contains(order.toString());
     assertThat(washedAt(shop, order)).containsOnlyNulls();
@@ -104,20 +109,48 @@ class ShopFloorTest extends ApiTest {
 
     ironer.post("/shop/parts/" + part + "/ironed/undo").refused(400);
     ironer.post("/shop/parts/" + part + "/ironed").ok();
+    assertThat(justDone(ironer, "my-work")).contains(part.toString());
+    assertThat(justDone(staff(UserRole.ironer).api(), "my-work")).doesNotContain(part.toString());
     staff(UserRole.ironer).api().post("/shop/parts/" + part + "/ironed/undo").refused(404); // not his
     ironer.post("/shop/parts/" + part + "/ironed/undo").ok();
     assertThat(status(shop, order)).isEqualTo("ironing");
     ironer.post("/shop/parts/" + part + "/ironed").ok();
+    shop.shiftLead().api().post("/shop/parts/" + part + "/back", "from", "final_check").ok();
+    shop.next(part, "ironing").ok();
+    assertThat(justDone(ironer, "my-work")).doesNotContain(part.toString()); // that was the shift lead
+    ironer.post("/shop/parts/" + part + "/ironed/undo").refused(400);
     shop.check(shop.packer(), part, false, 1).ok(); // one shirt lies at the packer already
     ironer.post("/shop/parts/" + part + "/ironed/undo").refused(400);
+    assertThat(justDone(ironer, "my-work")).doesNotContain(part.toString());
 
     UUID washOnly = shop.inTheShop(customer(), shop.item(1, "Shirt", "Wash"));
     shop.open(washOnly, 1).ok();
     UUID wash = shop.part(washOnly, "laundry");
     washer.post("/shop/parts/" + wash + "/wash").ok();
     washer.post("/shop/parts/" + wash + "/washed").ok(); // to the packer at once
+    assertThat(justDone(washer, "washing")).contains(wash.toString());
     db.update("update order_parts set step_since = now() - interval '11 minutes' where id = ?", wash);
     washer.post("/shop/parts/" + wash + "/washed/undo").refused(400); // too late, now the shift lead decides
+    assertThat(justDone(washer, "washing")).doesNotContain(wash.toString());
+  }
+
+  /** The washing goes to one ironer, the dry cleaning to another. Neither sees what the other has to do. */
+  @Test
+  void anIronerSeesOnlyTheOwnPart() {
+    var shop = shop();
+    var babu = staff(UserRole.ironer);
+    UUID order = shop.inTheShop(customer(), shop.item(1, "Suit (coat and trousers)", "Dry Clean"), shop.item(2, "Shirt", "Iron"));
+    shop.open(order, 1, 2).ok();
+    UUID suit = shop.part(order, "dry_cleaning");
+    shop.next(shop.part(order, "laundry"), "sorted").ok();
+    shop.next(suit, "sorted").ok();
+    shop.shiftLead().api().post("/shop/parts/" + suit + "/next", "from", "cleaning", "ironerId", babu.id()).ok();
+    assertThat(shop.ironer().api().get("/shop/my-work").ok().<List<String>>read("$[?(@.orderId=='" + order + "')].parts[*].kind")).containsExactly("laundry");
+    assertThat(babu.api().get("/shop/my-work").ok().<List<String>>read("$[?(@.orderId=='" + order + "')].parts[*].kind")).containsExactly("dry_cleaning");
+  }
+
+  private static List<String> justDone(Api worker, String list) {
+    return worker.get("/shop/" + list + "/just-done").ok().read("$[*].partId");
   }
 
   @Test
@@ -306,7 +339,7 @@ class ShopFloorTest extends ApiTest {
   @Test
   void clothesOfAnotherKindGetALineAndAnEmptyPartHoldsNothingUp() {
     var shop = shop();
-    UUID order = shop.book(customer(), shop.item(3, "Shirt", "Iron"), shop.item(1, "Suit", "Dry Clean"));
+    UUID order = shop.book(customer(), shop.item(3, "Shirt", "Iron"), shop.item(1, "Suit (coat and trousers)", "Dry Clean"));
     shop.delivery().api().post("/delivery/stops/" + shop.pickup(order) + "/count", shop.count(order, 100, 3, 0)).ok();
     shop.receive(order).ok();
     List<String> items = shop.seenByOffice(order).read("$.items[*].id");

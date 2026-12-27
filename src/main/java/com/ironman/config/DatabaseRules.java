@@ -32,7 +32,7 @@ public class DatabaseRules {
       entry("day_is_off", "The shop is closed on this day. Please choose another one."),
       entry("coupon_is_used_up", "This coupon has been used up."),
       entry("bag_number_in_use", "Another order still has this bag number. Please look at the number on the bag again."),
-      entry("bkash_number_once", "This bKash number has been used already. Please look at the message of bKash again."),
+      entry("bkash_number_once", "This transaction number (TrxID) has been used already. Please look at the message of bKash again."),
       entry("condition_before_work", "The work on this piece had begun already. Please write it down as found during the work."),
       entry("tag_number_in_use", "This tag is on another piece. Please look at the number again."),
       entry("slip_number_once", "This slip number has been used already. Please look at the slip again."),

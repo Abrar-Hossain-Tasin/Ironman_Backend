@@ -250,6 +250,12 @@ public class LaundryOrder {
     return stops.stream().filter(stop -> stop.getKind() == kind).max(Comparator.comparing(Stop::getTripNumber)).orElseThrow();
   }
 
+  /** Why the trip before this one did not work out: nobody was home, or it was not paid. */
+  public StopState missedBefore(Stop visit) {
+    return stops.stream().filter(stop -> stop.getKind() == visit.getKind() && stop.getTripNumber() < visit.getTripNumber())
+        .max(Comparator.comparing(Stop::getTripNumber)).map(Stop::getState).filter(StopState.MISSED::contains).orElse(null);
+  }
+
   public OrderPart part(PartKind kind) {
     return parts.stream().filter(part -> part.getKind() == kind).findFirst().orElse(null);
   }
@@ -349,7 +355,17 @@ public class LaundryOrder {
         .count();
   }
 
-  /** What both sides agreed on. Empty before the pickup. */
+  /** The office booked it for this customer, who called. */
+  public boolean isBookedInACallFor(User user) {
+    return customer.getId().equals(user.getId()) && !bookedBy.getId().equals(user.getId());
+  }
+
+  /** What both sides agreed on last, at the door or later in a call with the office. Empty before the pickup. */
+  public PieceCount agreedCount() {
+    return counts.stream().filter(count -> count.getKind() != CountKind.shop && count.getStruckAt() == null).reduce((one, later) -> later).orElse(null);
+  }
+
+  /** What both sides agreed on at the door. Empty before the pickup. */
   public PieceCount doorCount() {
     return count(CountKind.door);
   }

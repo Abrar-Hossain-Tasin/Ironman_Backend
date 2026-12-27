@@ -136,6 +136,13 @@ public class OrderSteps {
     write(visit.getOrder(), visit.getState().name(), who, when, null);
   }
 
+  /** These are no steps of the order, but the customer reads later that it happened. Only for a signed-in customer: it says which clothes they are. */
+  static final Set<String> EVENTS = Set.of("missing", "found", "new_time", "answer_yes", "answer_no", "no_answer", "reported");
+
+  void event(LaundryOrder order, String what, String about, User who) {
+    write(order, what, who, Instant.now(), about);
+  }
+
   private void write(LaundryOrder order, String status, User who, Instant when, String why) {
     write(order, null, status, who, when, why);
   }

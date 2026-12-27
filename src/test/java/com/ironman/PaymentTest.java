@@ -26,6 +26,8 @@ class PaymentTest extends ApiTest {
     String number = number();
     var pay = "/orders/" + order + "/payments/bkash";
     customer.api().post(pay, "transactionId", "12 45").refused(400);
+    customer.api().post(pay, "transactionId", "9KJ7H3B2Q").refused(400);  // one letter was forgotten
+    assertThat(customer.api().post(pay, "transactionId", "TRANSACTIO").refused(400).text("$.detail")).contains("TrxID", "exactly 10"); // a word
     var paid = customer.api().post(pay, "transactionId", " " + number.toLowerCase() + " ", "payerPhone", "01711111111").ok();
     assertThat(paid.money("$.money.notChecked")).isEqualByComparingTo("140"); // the server knows how much it has to be
     assertThat(paid.money("$.money.due")).isEqualByComparingTo("0");
@@ -179,7 +181,7 @@ class PaymentTest extends ApiTest {
   }
 
   private static String number() {
-    return "P" + UUID.randomUUID().toString().replace("-", "").substring(0, 11).toUpperCase();
+    return "P7" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
   }
 
   private Answer settle(String message, String secret) throws Exception {

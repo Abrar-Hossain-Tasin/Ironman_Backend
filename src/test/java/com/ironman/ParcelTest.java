@@ -24,7 +24,7 @@ class ParcelTest extends ApiTest {
     var shop = shop();
     var imran = customer();
     // 1 suit dry cleaned and 4 shirts washed and ironed: 600 with free delivery
-    UUID order = shop.packed(imran, shop.item(1, "Suit", "Dry Clean", "hanger", null), shop.item(2, "Shirt", "Wash+Iron", "hanger", null),
+    UUID order = shop.packed(imran, shop.item(1, "Suit (coat and trousers)", "Dry Clean", "hanger", null), shop.item(2, "Shirt", "Wash+Iron", "hanger", null),
         shop.item(2, "Shirt", "Wash+Iron", "fold", null));
     String number = shop.seenByOffice(order).text("$.orderNumber");
     assertThat(parcel(order).<List<Object>>read("$[?(@.orderId=='" + order + "')].['pieces', 'out', 'deliveryMan', 'due']").toString())
@@ -180,7 +180,7 @@ class ParcelTest extends ApiTest {
     var customer = customer();
     UUID order = shop.packed(customer, shop.item(5, "Shirt", "Iron"));
     shop.handOut(order, 140).ok();
-    shop.handOver(order, 140, 0, 140, "OPEN12345").ok();
+    shop.handOver(order, 140, 0, 140, "OPEN123456").ok();
     db.update("update orders set delivered_at = delivered_at - interval '49 hours' where id = ?", order);
     assertThat(money.findReadyToClose()).doesNotContain(order); // the database would refuse it as well
     closing.run();
@@ -244,6 +244,6 @@ class ParcelTest extends ApiTest {
   }
 
   private static String number() {
-    return "T" + UUID.randomUUID().toString().replace("-", "").substring(0, 11).toUpperCase();
+    return "T7" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
   }
 }

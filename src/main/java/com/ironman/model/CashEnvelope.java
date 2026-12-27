@@ -70,6 +70,20 @@ public class CashEnvelope {
   @Column(name = "counted_at")
   private Instant countedAt;
 
+  /** What was typed first, if that was wrong. */
+  @Column(name = "first_counted")
+  private BigDecimal firstCounted;
+
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "recounted_by")
+  private User recountedBy;
+
+  @Column(name = "recounted_at")
+  private Instant recountedAt;
+
+  @Column(name = "recounted_reason")
+  private String recountedReason;
+
   private String explanation;
 
   @ManyToOne(fetch = FetchType.LAZY)
@@ -89,6 +103,15 @@ public class CashEnvelope {
     countedAmount = found;
     countedBy = who;
     countedAt = Instant.now();
+  }
+
+  /** The first number stays, and the database allows it only once. */
+  public void countAgain(BigDecimal found, String reason, User who) {
+    firstCounted = countedAmount;
+    countedAmount = found;
+    recountedBy = who;
+    recountedAt = Instant.now();
+    recountedReason = reason;
   }
 
   public void explain(String text, User who) {

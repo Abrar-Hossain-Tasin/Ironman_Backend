@@ -73,7 +73,7 @@ class SameDayTest extends ApiTest {
     var customer = customer();
     UUID home = shop.address(customer);
     String day = Shop.day(3);
-    var suit = shop.item(1, "Suit", "Dry Clean");
+    var suit = shop.item(1, "Suit (coat and trousers)", "Dry Clean");
     var shirt = shop.item(1, "Shirt", "Iron");
     var quote = customer.api().post("/orders/quote", "items", List.of(shirt, suit), "sameDay", true).ok();
     assertThat(quote.money("$.sameDayCharge")).isEqualByComparingTo("0"); // the page says why, and shows the normal price
@@ -389,7 +389,7 @@ class SameDayTest extends ApiTest {
   }
 
   private void pay(Person customer, UUID order, int amount) {
-    customer.api().post("/orders/" + order + "/payments/bkash", "transactionId", "S" + UUID.randomUUID().toString().replace("-", "").substring(0, 11).toUpperCase()).ok();
+    customer.api().post("/orders/" + order + "/payments/bkash", "transactionId", "S7" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase()).ok();
     var accounts = shop().accounts().api();
     accounts.put("/payments/" + accounts.get("/orders/" + order + "/payments").ok().text("$[0].id") + "/verify", "amount", amount).ok();
   }

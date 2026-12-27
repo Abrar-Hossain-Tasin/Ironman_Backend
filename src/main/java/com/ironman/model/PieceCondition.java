@@ -20,6 +20,7 @@ import lombok.Setter;
 import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+import org.hibernate.annotations.SQLRestriction;
 
 /** What somebody saw on a piece. It is never changed: who sees more writes one more. */
 @Getter
@@ -27,6 +28,7 @@ import org.hibernate.type.SqlTypes;
 @NoArgsConstructor
 @Entity
 @Table(name = "piece_conditions")
+@SQLRestriction("struck_at is null")
 public class PieceCondition {
   @Id
   @GeneratedValue(strategy = GenerationType.UUID)
@@ -63,6 +65,14 @@ public class PieceCondition {
 
   @Column(name = "saved_at", nullable = false)
   private Instant savedAt = Instant.now();
+
+  /** It was a mistake, for example on the wrong piece. From then on nobody sees it. */
+  @Column(name = "struck_at")
+  private Instant struckAt;
+
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "struck_by")
+  private User struckBy;
 
   /** More than a sign for the ironer. */
   public boolean saysWhat() {

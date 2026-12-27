@@ -69,6 +69,7 @@ public class SettingsService {
     NUMBERS.put("bkash_kind", ShopSettings::getBkashKind);
     NUMBERS.put("shop_phone", ShopSettings::getShopPhone);
     NUMBERS.put("shop_email", ShopSettings::getShopEmail);
+    NUMBERS.put("phone_order_copy", ShopSettings::getPhoneOrderCopy);
     NUMBERS.put("pay_cuts", numbers -> numbers.isPayCutsAllowed() ? "on" : "off");
     NUMBERS.put("piece_limit", ShopSettings::getDefaultPieceLimit);
     NUMBERS.put("weekly_day_off", ShopSettings::getWeeklyDayOff);
@@ -243,6 +244,7 @@ public class SettingsService {
       next.setBkashKind(request.bkashKind());
       next.setShopPhone(isEmpty(request.shopPhone()) ? null : phone(request.shopPhone()));
       next.setShopEmail(isEmpty(request.shopEmail()) ? null : request.shopEmail().trim().toLowerCase());
+      next.setPhoneOrderCopy(request.phoneOrderCopy() == null ? before.getPhoneOrderCopy() : request.phoneOrderCopy());
       next.setPayCutsAllowed(request.payCutsAllowed());
     });
     if (!principalService.may(Right.SHOP_NUMBERS) && ONLY_THE_OWNER.stream().anyMatch(what -> isOther(before, after, what))) {

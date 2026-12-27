@@ -5,6 +5,7 @@ import com.ironman.config.NotFoundException;
 import com.ironman.config.Right;
 import com.ironman.config.ShopTime;
 import com.ironman.dto.order.GiveStopsRequest;
+import com.ironman.dto.order.OpenDayResponse;
 import com.ironman.dto.order.PlanResponse;
 import com.ironman.model.ChangeLogEntry;
 import com.ironman.model.LaundryOrder;
@@ -56,6 +57,12 @@ public class StopService {
   private final NotificationService notificationService;
 
   // ── The page of the office ───────────────────────────────────────────────────
+
+  /** So that nobody finds out on the morning of the day. */
+  @Transactional(readOnly = true)
+  public List<OpenDayResponse> withoutAMan() {
+    return stopRepository.findDaysWithoutAMan(ShopTime.today());
+  }
 
   @Transactional(readOnly = true)
   public PlanResponse plan(LocalDate day) {

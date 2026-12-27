@@ -115,6 +115,10 @@ public class ShopSettings {
   @Column(name = "shop_email")
   private String shopEmail;
 
+  @Enumerated(EnumType.STRING)
+  @Column(name = "phone_order_copy", nullable = false)
+  private PhoneOrderCopy phoneOrderCopy = PhoneOrderCopy.sms;
+
   /** Off, until a lawyer has said what the law allows. Only the owner switches it on. */
   @Column(name = "pay_cuts_allowed", nullable = false)
   private boolean payCutsAllowed;
@@ -157,6 +161,7 @@ public class ShopSettings {
     next.bkashKind = bkashKind;
     next.shopPhone = shopPhone;
     next.shopEmail = shopEmail;
+    next.phoneOrderCopy = phoneOrderCopy;
     next.payCutsAllowed = payCutsAllowed;
     next.changedAt = Instant.now();
     next.changedBy = who;

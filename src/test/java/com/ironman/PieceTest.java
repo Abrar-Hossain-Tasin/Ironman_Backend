@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
@@ -132,6 +133,37 @@ class PieceTest extends ApiTest {
     assertThat(refusedBy("update piece_conditions set note = 'Right sleeve' where piece_id = ?::uuid", saree)).isNotEmpty();
   }
 
+  /** A mark or a photo on the wrong piece. Whoever made it takes it back at once, and nobody else can. */
+  @Test
+  void aWrongMarkIsTakenBackByWhoeverMadeIt() {
+    var shop = shop();
+    var customer = customer();
+    UUID order = shop.inTheShop(customer, shop.item(1, "Shirt", "Wash+Iron"));
+    shop.open(order, 1).ok();
+    String shirt = piece(shop, order, "Shirt");
+    var expert = shop.stainExpert().api();
+    String path = "/shop/pieces/" + shirt;
+    expert.post(path + "/condition", "marks", List.of("hole")).ok();
+    expert.upload(path + "/photos", photo("png"), Instant.now()).ok();
+    var fresh = shop.seenOnBoard(order).<List<Map<String, Object>>>read("$.parts[*].lines[*].pieces[*].fresh[*]");
+    assertThat(fresh).hasSize(2);
+    String mark = fresh.stream().filter(one -> !(Boolean) one.get("photo")).findFirst().orElseThrow().get("id").toString();
+    String photo = fresh.stream().filter(one -> (Boolean) one.get("photo")).findFirst().orElseThrow().get("id").toString();
+    shop.shiftLead().api().post(path + "/condition/" + mark + "/wrong").refused(400);
+    expert.post(path + "/condition/" + mark + "/wrong").ok();
+    expert.post(path + "/condition/" + mark + "/wrong").refused(404);
+    assertThat(shop.seenOnBoard(order).<List<String>>read("$.parts[*].lines[*].pieces[*].marks[*]")).isEmpty();
+    assertThat(shop.seenBy(customer, order).text()).doesNotContain("\"hole\"");
+
+    // The customer sees the photo beside the question, so it stays
+    expert.post(path + "/question", "text", "Shall we try it?").ok();
+    expert.post(path + "/photos/" + photo + "/wrong").refused(400);
+    expert.upload(path + "/photos", photo("jpg"), Instant.now()).ok();
+    expert.post(path + "/photos/" + photo + "/wrong").ok();
+    customer.api().get("/photos/" + photo).refused(404);
+    assertThat(refusedBy("update piece_conditions set struck_at = null where piece_id = ?::uuid", shirt)).isNotEmpty();
+  }
+
   /** The customers whom somebody has to call about this order. */
   private static List<String> toCall(Shop shop, UUID order) {
     return shop.operations().api().get("/admin/problems").ok().read("$[?(@.kind == 'found_not_told' && @.orderId == '" + order + "')].person");
@@ -158,10 +190,10 @@ class PieceTest extends ApiTest {
   void aRiskyStainWaitsForTheCustomersAnswer() {
     var shop = shop();
     var imran = customer();
-    UUID order = shop.inTheShop(imran, shop.item(1, "Suit", "Dry Clean"));
+    UUID order = shop.inTheShop(imran, shop.item(1, "Suit (coat and trousers)", "Dry Clean"));
     shop.open(order, 1).ok();
     UUID part = shop.part(order, "dry_cleaning");
-    String suit = piece(shop, order, "Suit");
+    String suit = piece(shop, order, "Suit (coat and trousers)");
     assertThat(shop.stainExpert().api().get("/shop/stains").ok().<List<String>>read("$[*].orderId")).contains(order.toString());
     shop.packer().api().post("/shop/pieces/" + suit + "/question", "text", "May we?").refused(403);
     // The customer has to see what the question is about
@@ -178,7 +210,7 @@ class PieceTest extends ApiTest {
     imran.api().post("/orders/" + order + "/questions/" + question + "/answer", "yes", false).ok();
     imran.api().post("/orders/" + order + "/questions/" + question + "/answer", "yes", true).refused(400);
     assertThat(shop.stainExpert().api().get("/notifications").ok().text()).contains("The customer says no. Please clean it gently");
-    assertThat(onBoard(shop, order, "Suit", "question.answer")).isEqualTo("no");
+    assertThat(onBoard(shop, order, "Suit (coat and trousers)", "question.answer")).isEqualTo("no");
     shop.next(part, "sorted").ok();
   }
 
@@ -252,7 +284,10 @@ class PieceTest extends ApiTest {
     var seen = shop.seenBy(customer, order);
     assertThat(seen.money("$.totalAmount")).isEqualByComparingTo("80"); // the delivery stays free
     assertThat(seen.text("$.pieceNotes[0].refused")).isEqualTo("The silk is too old");
+    assertThat(shop.packer().api().get("/shop/single-pieces").ok().<List<String>>read("$[*].piece.id")).contains(saree); // he keeps it until the parcel
+    assertThat(shop.ironer().api().get("/shop/single-pieces").ok().<List<String>>read("$[*].piece.id")).doesNotContain(saree);
     shop.pack(order);
+    assertThat(shop.packer().api().get("/shop/single-pieces").ok().<List<String>>read("$[*].piece.id")).doesNotContain(saree);
     assertThat(shop.packer().api().get("/shop/parcels").ok().<List<Integer>>read("$[?(@.orderId=='" + order + "')].pieces")).containsExactly(5);
 
     UUID only = shop.inTheShop(customer(), shop.item(1, "Saree", "Dry Clean"));
@@ -267,12 +302,12 @@ class PieceTest extends ApiTest {
   @Test
   void anOrderWaitsForTheAnswerEvenIfTheOtherPieceIsRefused() {
     var shop = shop();
-    UUID order = shop.inTheShop(customer(), shop.item(1, "Saree", "Dry Clean"), shop.item(1, "Suit", "Dry Clean"));
+    UUID order = shop.inTheShop(customer(), shop.item(1, "Saree", "Dry Clean"), shop.item(1, "Suit (coat and trousers)", "Dry Clean"));
     shop.open(order, 1, 1).ok();
     UUID part = shop.part(order, "dry_cleaning");
     var expert = shop.stainExpert().api();
     expert.post("/shop/pieces/" + photographed(shop, piece(shop, order, "Saree")) + "/question", "text", "The stain is old. Shall we try?").ok();
-    expert.post("/shop/pieces/" + photographed(shop, piece(shop, order, "Suit")) + "/refuse", "text", "We do not clean this material").ok();
+    expert.post("/shop/pieces/" + photographed(shop, piece(shop, order, "Suit (coat and trousers)")) + "/refuse", "text", "We do not clean this material").ok();
     assertThat(shop.next(part, "sorted").refused(400).text("$.detail")).contains("waits for the customer's answer");
     assertThat(shop.seenByOffice(order).text("$.status")).isEqualTo("sorted");
 
@@ -435,7 +470,7 @@ class PieceTest extends ApiTest {
   void aWholePartCanFollow() {
     var shop = shop();
     var customer = customer();
-    UUID order = shop.inTheShop(customer, shop.item(1, "Suit", "Dry Clean"), shop.item(2, "Shirt", "Wash"));
+    UUID order = shop.inTheShop(customer, shop.item(1, "Suit (coat and trousers)", "Dry Clean"), shop.item(2, "Shirt", "Wash"));
     shop.open(order, 1, 2).ok();
     UUID shirts = shop.part(order, "laundry");
     shop.next(shirts, "sorted").ok();

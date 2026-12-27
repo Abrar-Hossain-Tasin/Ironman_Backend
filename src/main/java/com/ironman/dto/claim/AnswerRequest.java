@@ -1,6 +1,6 @@
 package com.ironman.dto.claim;
 
-import jakarta.validation.constraints.NotBlank;
+import com.ironman.config.SaysWhy;
 import jakarta.validation.constraints.Size;
 
-public record AnswerRequest(@NotBlank @Size(max = 1000) String text) {}
+public record AnswerRequest(@SaysWhy @Size(max = 1000) String text) {}

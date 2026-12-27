@@ -127,14 +127,15 @@ public class LimitsService {
   /** Counts for every day that nobody has changed on its own. Days with visits stay open: somebody has to close them by hand. */
   @Transactional
   public LimitsResponse changeUsual(UsualLimitRequest request) {
+    if (request.sameDayPieces() != null && request.sameDayPieces() > request.limit()) {
+      throw new BadRequestException("The pieces for the same day are a part of the day, so they cannot be more than the " + request.limit() + " pieces of a day.");
+    }
     int before = settingsService.numbers().getDefaultPieceLimit();
     boolean otherDayOff = !Objects.equals(settingsService.numbers().getWeeklyDayOff(), request.weeklyDayOff());
     settingsService.change(request.reason(), next -> {
       next.setDefaultPieceLimit(request.limit());
       next.setWeeklyDayOff(request.weeklyDayOff());
-      if (request.sameDayPieces() != null) {
-        next.setSameDayPieces(request.sameDayPieces());
-      }
+      next.setSameDayPieces(request.sameDayPieces() != null ? request.sameDayPieces() : Math.min(next.getSameDayPieces(), request.limit()));
     });
     dayRepository.takeOverLimit(ShopTime.today(), before, request.limit());
     if (otherDayOff) {

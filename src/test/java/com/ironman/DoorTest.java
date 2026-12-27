@@ -98,7 +98,7 @@ class DoorTest extends ApiTest {
   void aCountNeedsEveryLineAYesAndABagNumberOfItsOwn() {
     var shop = shop();
     var man = shop.delivery().api();
-    UUID order = shop.book(customer(), shop.item(2, "Shirt", "Wash+Iron"), shop.item(1, "Suit", "Dry Clean"));
+    UUID order = shop.book(customer(), shop.item(2, "Shirt", "Wash+Iron"), shop.item(1, "Suit (coat and trousers)", "Dry Clean"));
     var path = "/delivery/stops/" + pickup(order) + "/count";
     man.post(path, changed(shop.count(order, 500, 2, 1), "lines", List.of(shop.count(order, 500, 2, 1).get("lines")).subList(0, 0))).refused(400);
     var oneLine = new LinkedHashMap<>(shop.count(order, 500, 2, 1));
@@ -135,7 +135,7 @@ class DoorTest extends ApiTest {
     var trousers = shop.item(2, "Pant", "Iron");
     var price = customer.api().post("/orders/quote", "items", List.of(trousers)).ok().money("$.servicesTotal");
     var total = price.add(new BigDecimal(7 * 20 + 40));
-    var suit = changed(shop.count(order, 580, 7), "more", List.of(shop.item(1, "Suit", "Dry Clean")));
+    var suit = changed(shop.count(order, 580, 7), "more", List.of(shop.item(1, "Suit (coat and trousers)", "Dry Clean")));
     assertThat(man.post(path, suit).refused(400).text("$.detail")).contains("3 days"); // the return is earlier
     man.post(path, changed(shop.count(order, total, 7), "more", List.of(trousers))).ok();
     var after = shop.seenBy(customer, order);
@@ -242,10 +242,12 @@ class DoorTest extends ApiTest {
     UUID order = shop.book(customer, shop.item(5, "Shirt", "Iron"));
     miss(order, "10:30");
     customer.api().patch("/orders/" + order + "/reschedule", "delivery", Api.fields("day", Shop.day(20), "windowId", 1)).ok();
+
     assertThat(shop.seenBy(customer, order).money("$.nextPickupCost")).isEqualByComparingTo("0");
     goAgain(customer, order, 0).ok();
     var second = shop.seenBy(customer, order);
     assertThat(second.<Integer>read("$.pickup.tripNumber")).isEqualTo(2);
+    assertThat(shop.delivery().api().get("/delivery/stops/" + pickup(order)).ok().text("$.missedBefore")).isEqualTo("nobody_home"); // he reads why somebody comes again
     assertThat(second.text("$.status")).isEqualTo("pickup_planned");
     assertThat(second.text("$.pickup.place.addressLine1")).isEqualTo("House 7, Road 3");
     assertThat(second.money("$.totalAmount")).isEqualByComparingTo("140");

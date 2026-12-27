@@ -71,7 +71,8 @@ public class RefundService {
     LaundryOrder order = orderAccess.load(orderId);
     boolean forOffice = principalService.currentUser().getRole() != UserRole.customer;
     return new BackResponse(refundRepository.findByOrderIdOrderByRequestedAtDesc(order.getId()).stream()
-        .filter(refund -> forOffice || refund.getStatus() == RefundStatus.processed).map(RefundResponse::from).toList(), creditService.givenFor(order, forOffice));
+        .filter(refund -> forOffice || refund.getStatus() == RefundStatus.processed).map(RefundResponse::from).toList(), creditService.givenFor(order, forOffice),
+        creditService.limitFor(order));
   }
 
   /** Written down after the money was sent or signed for. */

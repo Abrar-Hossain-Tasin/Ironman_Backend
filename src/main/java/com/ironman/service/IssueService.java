@@ -93,6 +93,7 @@ public class IssueService {
     }
     issue.setAnswerDueAt(issue.getCreatedAt().plus(answerWithin(order)));
     issueRepository.saveAndFlush(issue);
+    orderSteps.event(order, "reported", issue.getPiece() == null ? null : PieceService.nameOf(issue.getPiece().getItem()), me);
     notificationService.notifyAdmins(MessageKind.complaint, order, issue.getId(), "Report: " + order.getOrderNumber(),
         nameOf(issue) + ": " + issue.getDescription() + ". The answer has to be written until " + ShopTime.textWithTime(issue.getAnswerDueAt()) + ".");
     if (me.getRole() != UserRole.customer) {
@@ -110,7 +111,7 @@ public class IssueService {
       throw new BadRequestException("This piece is not back with you yet.");
     }
     return pieces.stream().filter(piece -> issueRepository.findFirstByPieceIdOrderByCreatedAtDesc(piece.getId()).filter(before -> before.getWithdrawnAt() == null).isEmpty())
-        .findFirst().orElseThrow(() -> new BadRequestException("There is a report about this already. Our answer stands below it."));
+        .findFirst().orElseThrow(() -> new BadRequestException("You have reported this already. Below the report stands our answer, or the day until which you get it."));
   }
 
   private static Duration answerWithin(LaundryOrder order) {

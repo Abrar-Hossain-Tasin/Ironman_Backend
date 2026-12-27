@@ -31,6 +31,10 @@ public class Coupon {
   @Column(columnDefinition = "text")
   private String description;
 
+  /** Empty: the English words. */
+  @Column(name = "description_bn", columnDefinition = "text")
+  private String descriptionBn;
+
   @Enumerated(EnumType.STRING)
   @Column(name = "discount_type", nullable = false)
   private DiscountType discountType;

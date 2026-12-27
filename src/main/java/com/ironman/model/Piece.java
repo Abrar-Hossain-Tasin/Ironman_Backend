@@ -193,6 +193,11 @@ public class Piece {
   }
 
   /** Who ironed it, or shall do it. Empty: nobody. */
+  /** Nothing is done with it while the others are still in work. Somebody has to carry it to the packer, where it is safe. */
+  public boolean isRefusedAlone() {
+    return mark == PieceMark.refused && !isLate() && item.getPart().getStep().compareTo(PartStep.final_check) < 0;
+  }
+
   public User ironedBy() {
     return !needsIroning() ? null : ironer != null ? ironer : item.getPart().getIroner();
   }

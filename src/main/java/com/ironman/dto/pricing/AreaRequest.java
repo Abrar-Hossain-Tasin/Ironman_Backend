@@ -1,5 +1,6 @@
 package com.ironman.dto.pricing;
 
+import com.ironman.config.SaysWhy;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.util.UUID;
@@ -9,4 +10,4 @@ import java.util.UUID;
  * @param served             false: nobody can book from there
  */
 public record AreaRequest(@NotBlank @Size(max = 60) String name, @NotBlank @Size(max = 60) String nameBn, UUID usualDeliveryManId, boolean served,
-                          int displayOrder, @NotBlank @Size(max = 500) String reason) {}
+                          int displayOrder, @SaysWhy @Size(max = 500) String reason) {}

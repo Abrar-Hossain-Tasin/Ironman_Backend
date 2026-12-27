@@ -28,4 +28,9 @@ public class CouponController {
   public List<CouponResponse> active() {
     return couponService.activeForCustomer(principalService.currentUser());
   }
+
+  @GetMapping("/used")
+  public List<String> used() {
+    return couponService.usedUpBy(principalService.currentUser());
+  }
 }

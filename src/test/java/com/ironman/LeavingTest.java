@@ -2,6 +2,8 @@ package com.ironman;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ironman.support.Person;
+import com.ironman.support.Outbox;
 import com.ironman.support.Shop;
 import java.util.List;
 import java.util.UUID;
@@ -27,6 +29,8 @@ class LeavingTest extends ApiTest {
     var order = office.post("/admin/customers/" + caller + "/orders", "pickupAddressId", address, "deliveryAddressId", address, "pickupDay", Shop.day(2),
         "pickupWindowId", 1, "returnDay", Shop.day(6), "returnWindowId", 2, "paymentMethod", "cod", "items", items, "total", quote.money("$.total")).ok();
     assertThat(order.text("$.customer.fullName")).isEqualTo("Kamal by phone");
+    waitUntil(() -> !copies(phone).isEmpty());
+    assertThat(copies(phone)).singleElement().satisfies(copy -> assertThat(copy).contains(order.text("$.orderNumber"), "80", "2"));
     var history = office.get("/admin/orders/" + order.id() + "/history").ok();
     assertThat(history.text("$[0].what")).isEqualTo("booked");
     assertThat(history.text("$[0].by")).isEqualTo(shop.operations().name());
@@ -40,6 +44,10 @@ class LeavingTest extends ApiTest {
     var api = visitor();
     var signedUp = api.post("/auth/register", "fullName", "Kamal Uddin", "phone", phone, "code", phoneCode(phone), "password", PASSWORD, "language", "bn").ok();
     assertThat(signedUp.text("$.user.id")).isEqualTo(caller.toString());
+  }
+
+  private List<String> copies(String phone) {
+    return outbox.smsTo(phone).stream().map(Outbox.Sms::text).filter(text -> text.contains("order IRM") || text.contains("অর্ডার IRM")).toList();
   }
 
   @Test

@@ -81,7 +81,7 @@ class StopWorkTest extends ApiTest {
   void aClosedBagCostsOnlyTheTrips() {
     var shop = shop();
     var customer = customer();
-    UUID order = shop.inTheShop(customer, shop.item(1, "Shirt", "Iron"), shop.item(1, "Suit", "Dry Clean"));
+    UUID order = shop.inTheShop(customer, shop.item(1, "Shirt", "Iron"), shop.item(1, "Suit (coat and trousers)", "Dry Clean"));
     var stopped = shop.operations().api().post("/admin/orders/" + order + "/stop", "text", "Wrong bag").ok();
     assertThat(stopped.money("$.stopped.total")).isEqualByComparingTo("40");
     shop.open(order, 1, 1).refused(400);

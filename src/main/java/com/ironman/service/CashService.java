@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -71,6 +72,7 @@ public class CashService {
   private final ShopDayRepository dayRepository;
   private final SettingsService settingsService;
   private final NotificationService notificationService;
+  private final HistoryService historyService;
 
   // ── The delivery man ─────────────────────────────────────────────────────────
 
@@ -83,7 +85,9 @@ public class CashService {
     var pocket = pocketOf(me.getId());
     var given = transferRepository.findByPersonIdAndMadeAtAfterOrderByMadeAtDesc(me.getId(), pocket.last()).stream()
         .filter(one -> one.getFromPlace() == MoneyPlace.shop_cash).map(TransferResponse::from).toList();
-    return new MyCashResponse(pocket.onName(), pocket.change(), pocket.before(), given, lines, shown(envelopeRepository.findTop14ByDeliveryManIdOrderByClosedAtDesc(me.getId())));
+    var removed = paymentRepository.findByCashHolderIdAndEnvelopeIsNullAndStruckAtAfterOrderByStruckAtDesc(me.getId(), pocket.last()).stream()
+        .map(payment -> new MyCashResponse.Removed(payment.getOrder().getId(), payment.getOrder().getOrderNumber(), payment.getAmount(), payment.getStruckAt(), payment.getStruckReason())).toList();
+    return new MyCashResponse(pocket.onName(), pocket.change(), pocket.before(), given, lines, removed, shown(envelopeRepository.findTop14ByDeliveryManIdOrderByClosedAtDesc(me.getId())));
   }
 
   /** Everything that is on the name goes into it, also the change. What is missing stays on the name until it is counted and explained. */
@@ -153,7 +157,8 @@ public class CashService {
   private static CashOfficeResponse.DayToClose dayToClose(LocalDate day, LocalDate today, List<EnvelopeResponse> envelopes, List<MoneyPlaceRepository.WithoutEnvelope> without, long numbers) {
     var open = new ArrayList<String>();
     without.forEach(one -> open.add(one.getName() + " has " + MoneyService.text(one.getAmount()) + " without an envelope."));
-    envelopes.stream().filter(one -> one.countedAt() == null).forEach(one -> open.add("The envelope of " + one.man() + " is not counted."));
+    envelopes.stream().filter(one -> one.countedAt() == null).collect(Collectors.groupingBy(EnvelopeResponse::man, LinkedHashMap::new, Collectors.counting()))
+        .forEach((man, number) -> open.add(number == 1 ? "The envelope of " + man + " is not counted." : number + " envelopes of " + man + " are not counted."));
     envelopes.stream().filter(EnvelopeResponse::red).forEach(one -> open.add("The difference of " + one.man() + " has no explanation."));
     if (numbers > 0) {
       open.add(numbers + (numbers == 1 ? " bKash number is" : " bKash numbers are") + " not checked.");
@@ -199,6 +204,40 @@ public class CashService {
       // The first message about this envelope has its id already. An envelope is counted only once
       notificationService.notifyAccounts(MessageKind.cash, null, null, "Another amount: envelope of " + result.man(),
           MoneyService.text(found) + " instead of " + MoneyService.text(result.expected()) + ". It needs an explanation.");
+    }
+    return office();
+  }
+
+  /** One digit too many, for example. Only as long as nothing was built on the wrong number. The delivery man and the owner are told. */
+  @Transactional
+  public CashOfficeResponse recount(UUID id, BigDecimal found, String reason) {
+    CashEnvelope envelope = envelopeRepository.findForUpdate(id).orElseThrow(() -> new NotFoundException("Envelope not found"));
+    User man = envelope.getDeliveryMan();
+    if (envelope.getCountedAt() == null) {
+      throw new BadRequestException("This envelope is not counted yet.");
+    }
+    BigDecimal before = envelope.getCountedAmount();
+    if (before.compareTo(found) == 0) {
+      throw new BadRequestException("This is the same amount as before.");
+    }
+    if (envelope.getRecountedAt() != null) {
+      throw new BadRequestException("This count was corrected already. Please add an explanation instead.");
+    }
+    if (lock(envelope.getBusinessDay()).getBooksClosedAt() != null || envelope.getExplanation() != null
+        || !envelopeRepository.findFirstByDeliveryManIdOrderByClosedAtDesc(man.getId()).orElseThrow().getId().equals(id)) {
+      throw new BadRequestException("This count cannot be corrected any more: the day is closed, the difference is explained, or " + man.getFullName() + " has handed in another envelope since.");
+    }
+    if (found.compareTo(before) < 0) {
+      mustBeThere(MoneyPlace.shop_cash, before.subtract(found));
+    }
+    User me = principalService.currentUser();
+    envelope.countAgain(found, reason, me);
+    envelopeRepository.flush();
+    historyService.changed("envelope", id, "counted", before, found, reason);
+    String text = MoneyService.text(found) + " instead of " + MoneyService.text(before) + ", by " + me.getFullName() + ": " + reason;
+    notificationService.notifyUser(man, MessageKind.cash, null, null, "The count of your envelope was corrected", text);
+    if (me.getRole() != UserRole.owner) {
+      notificationService.notifyOwner(MessageKind.cash, null, null, "Count corrected: envelope of " + man.getFullName(), text);
     }
     return office();
   }
@@ -277,7 +316,7 @@ public class CashService {
       shortage.setPaidBy(me);
       expenseRepository.saveAndFlush(shortage);
     } else {
-      transfer(MoneyPlace.owner, MoneyPlace.delivery_man, man, before.negate(), reason.trim());
+      transfer(MoneyPlace.surplus, MoneyPlace.delivery_man, man, before.negate(), reason.trim());
     }
     notificationService.notifyUser(man, MessageKind.cash, null, null, "Taken off your name: " + MoneyService.text(before.abs()), reason.trim() + ". Nothing is cut from your pay.");
     return office();

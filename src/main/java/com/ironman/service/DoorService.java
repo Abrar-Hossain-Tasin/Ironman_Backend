@@ -42,6 +42,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -81,7 +82,8 @@ public class DoorService {
     var money = moneyService.of(stops.stream().map(Stop::getOrder).toList());
     return new MyDayResponse(day,
         stops.stream().filter(DoorService::hasSomethingToDo).map(stop -> shown(stop, money.get(stop.getOrder().getId()))).toList(),
-        orderRepository.findCollectedBy(me.getId(), OrderStatus.picked_up).stream().map(MyDayResponse.Bag::from).toList(),
+        Stream.concat(orderRepository.findCollectedBy(me.getId(), OrderStatus.picked_up).stream().map(MyDayResponse.Bag::from),
+            phoneActions.bagsWithoutAnOrder(me).stream().map(MyDayResponse.Bag::from)).toList(),
         orderRepository.findParcelsToBringBack(me.getId()).stream().map(MyDayResponse.Parcel::from).toList());
   }
 
@@ -462,7 +464,8 @@ public class DoorService {
   private DoorStopResponse shown(Stop stop, Money money) {
     UUID order = stop.getOrder().getId();
     return DoorStopResponse.from(stop, noteRepository.findByOrderIdOrderByCreatedAtDesc(order).stream().map(OrderNote::getBody).toList(),
-        couponService.ofOrder(stop.getOrder()).map(DoorStopResponse.Coupon::from).orElse(null), money);
+        couponService.ofOrder(stop.getOrder()).map(DoorStopResponse.Coupon::from).orElse(null), money,
+        stop.getKind() == StopKind.delivery && stop.getState() == StopState.done ? paymentService.cashTakenAt(stop) : null);
   }
 
   private static Instant notBefore(Instant earliest, Instant when) {

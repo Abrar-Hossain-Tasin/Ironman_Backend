@@ -26,6 +26,6 @@ class ReportTest extends ApiTest {
   }
 
   private static String number() {
-    return "REPORT" + System.nanoTime() % 1_000_000_000;
+    return "R" + (100_000_000 + System.nanoTime() % 900_000_000);
   }
 }

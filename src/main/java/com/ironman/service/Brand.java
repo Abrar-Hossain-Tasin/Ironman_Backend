@@ -7,6 +7,7 @@ import com.ironman.repository.ShopIdentityRepository;
 import com.ironman.repository.ShopLogoRepository;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,6 +18,10 @@ public class Brand {
   private final BrandingProperties standard;
   private final ShopIdentityRepository identities;
   private final ShopLogoRepository logos;
+
+  /** Of the website, the first one is where customers go. */
+  @Value("${app.cors.allowed-origins:}")
+  private String origins;
 
   public ShopIdentity identity() {
     return identities.findById(ShopIdentity.ONLY).orElseThrow(() -> new IllegalStateException("shop_identity is empty"));
@@ -50,8 +55,15 @@ public class Brand {
     return standard.getLogoUrl();
   }
 
+  /** Where the links in messages go. Without an own setting it is the address that the website really has. */
   public String website() {
-    return standard.getWebsite();
+    return first(standard.getWebsite(), origins == null ? "" : origins.split(",")[0].trim());
+  }
+
+  /** For paper: ironman.com, and nothing while there is only a computer in the office. */
+  public String websiteToRead() {
+    String website = website();
+    return website.startsWith("https://") ? website.substring("https://".length()) : null;
   }
 
   /** What the owner has uploaded. */

@@ -106,7 +106,7 @@ public class GlobalExceptionHandler {
       case "NotNull", "NotBlank", "NotEmpty" -> "Something is missing. Please fill in everything that is needed." + at;
       case "Size" -> aboutTheLength(error) + at;
       case "Email" -> "Please enter a complete email address.";
-      case "Pattern" -> error.getDefaultMessage();
+      case "Pattern", "SaysWhy" -> error.getDefaultMessage();
       case "WholeTaka" -> "Please enter a whole number, without a comma or point." + at;
       case "Digits", "DecimalMin", "DecimalMax", "Min", "Max", "Positive", "PositiveOrZero" -> "This number is not possible. Please check it." + at;
       default -> "Please check what you have entered." + at;

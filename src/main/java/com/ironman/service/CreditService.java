@@ -4,7 +4,9 @@ import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
 import com.ironman.config.Right;
 import com.ironman.config.ShopTime;
+import com.ironman.dto.money.BackResponse;
 import com.ironman.dto.money.CreditRequest;
+import com.ironman.dto.money.BackResponse;
 import com.ironman.dto.money.CreditResponse;
 import com.ironman.model.Credit;
 import com.ironman.model.LaundryOrder;
@@ -58,11 +60,19 @@ public class CreditService {
     if (!principalService.may(Right.ALL_CREDITS)) {
       BigDecimal before = givenWithALimit(orderId);
       if (before.add(request.amount()).compareTo(numbers.getCreditLimit()) > 0) {
-        throw new BadRequestException("You can give up to " + MoneyService.text(numbers.getCreditLimit()) + " for an order"
-            + (before.signum() > 0 ? ", and " + MoneyService.text(before) + " are given already" : "") + ". For more, please ask the accounts admin.");
+        throw new BadRequestException("You can give up to " + MoneyService.text(numbers.getCreditLimit()) + " for an order."
+            + (before.signum() > 0 ? " " + MoneyService.text(before) + " of it are given already." : "") + " For more, please ask the accounts admin.");
       }
     }
     return CreditResponse.from(write(order, request.amount(), request.reason().trim(), me), true);
+  }
+
+  BackResponse.CreditLimit limitFor(LaundryOrder order) {
+    if (principalService.may(Right.ALL_CREDITS) || !principalService.may(Right.CREDITS)) {
+      return null;
+    }
+    BigDecimal most = settingsService.numbers().getCreditLimit();
+    return new BackResponse.CreditLimit(most, most.subtract(givenWithALimit(order.getId())).max(BigDecimal.ZERO));
   }
 
   /** Several small ones for the same order count together, or the limit would mean nothing. */
@@ -108,6 +118,8 @@ public class CreditService {
     }
     credit.strikeOut(me, reason.trim());
     creditRepository.flush();
+    notificationService.notifyUser(credit.getCustomer(), MessageKind.credit, credit.getFromOrder(), null, "Credit taken back: " + MoneyService.text(credit.getAmount()),
+        "This credit does not count any more. If you have a question, please call us.");
     return CreditResponse.from(credit, true);
   }
 

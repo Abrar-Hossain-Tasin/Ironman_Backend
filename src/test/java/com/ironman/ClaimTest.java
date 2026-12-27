@@ -57,12 +57,12 @@ class ClaimTest extends ApiTest {
   void aDamagedSuitIsPaidUpToTheLimit() throws IOException {
     var shop = shop();
     var imran = customer();
-    UUID order = shop.packed(imran, shop.item(1, "Suit", "Dry Clean"), shop.item(1, "Shirt", "Iron"));
+    UUID order = shop.packed(imran, shop.item(1, "Suit (coat and trousers)", "Dry Clean"), shop.item(1, "Shirt", "Iron"));
     var before = shop.seenByOffice(order);
     assertThat(before.money("$.totalAmount")).isEqualByComparingTo("420");
     shop.handOut(order, 420).ok();
     shop.handOver(order, 420, 420, null, null).ok();
-    List<String> suit = before.read("$.items[?(@.clothingName == 'Suit')].id");
+    List<String> suit = before.read("$.items[?(@.clothingName == 'Suit (coat and trousers)')].id");
     var report = imran.api().post("/orders/" + order + "/issues", "type", "damage", "description", "A burn on the jacket", "itemId", suit.isEmpty() ? item(shop, order, 0) : suit.get(0)).ok();
     UUID claim = report.id();
     assertThat(report.money("$.limit")).isEqualByComparingTo("4000");
@@ -114,9 +114,9 @@ class ClaimTest extends ApiTest {
   void aMissingPieceCountsAsLostAfter48Hours() {
     var shop = shop();
     var imran = customer();
-    UUID order = shop.inTheShop(imran, shop.item(1, "Suit", "Dry Clean"), shop.item(2, "Shirt", "Iron"));
+    UUID order = shop.inTheShop(imran, shop.item(1, "Suit (coat and trousers)", "Dry Clean"), shop.item(2, "Shirt", "Iron"));
     shop.open(order, 1, 2).ok();
-    String suit = piece(shop, order, "Suit");
+    String suit = piece(shop, order, "Suit (coat and trousers)");
     shop.packer().api().post("/shop/pieces/" + suit + "/missing").ok();
     lostPieces.isLost(UUID.fromString(suit));
     assertThat(mark(suit)).isEqualTo("missing"); // only since a moment
@@ -142,7 +142,10 @@ class ClaimTest extends ApiTest {
     assertThat(shop.packer().api().get("/shop/missing-pieces").ok().<List<String>>read("$[*].piece.id")).doesNotContain(suit);
     assertThat(imran.api().get("/orders/" + order + "/issues").ok().text("$[0].withdrawn")).contains("found it");
     assertThat(shop.seenBy(imran, order).money("$.totalAmount")).isEqualByComparingTo("40");
-    shop.accounts().api().post("/admin/issues/" + claim + "/payments", "amount", 100, "method", "cash", "signedBy", "Imran", "reason", "Suit").refused(400);
+    // The history keeps it, but a stranger with the number of the order does not read it
+    assertThat(imran.api().get("/orders/" + order + "/tracking").ok().<List<String>>read("$[*].status")).containsSubsequence("missing", "found");
+    assertThat(visitor().get("/tracking/" + shop.seenByOffice(order).text("$.orderNumber") + "?phone=" + imran.phone().substring(imran.phone().length() - 4)).ok().<List<String>>read("$[*].status")).isNotEmpty().doesNotContain("missing", "found");
+    shop.accounts().api().post("/admin/issues/" + claim + "/payments", "amount", 100, "method", "cash", "signedBy", "Imran", "reason", "Suit (coat and trousers)").refused(400);
     shop.ready(shop.part(order, "dry_cleaning")).ok();
     assertThat(shop.seenByOffice(order).text("$.status")).isIn("ready", "delivery_planned");
   }
@@ -251,7 +254,7 @@ class ClaimTest extends ApiTest {
   // ── Small steps ──────────────────────────────────────────────────────────────
 
   private static Api.Answer pay(Api accounts, UUID claim, int amount) {
-    return accounts.post("/admin/issues/" + claim + "/payments", "amount", amount, "method", "bkash", "transactionId", "CLAIM" + claim.toString().substring(0, 6), "reason", "Burned suit");
+    return accounts.post("/admin/issues/" + claim + "/payments", "amount", amount, "method", "bkash", "transactionId", "CLAI7" + claim.toString().substring(0, 5), "reason", "Burned suit");
   }
 
   private List<String> problems(Shop shop, UUID order) {

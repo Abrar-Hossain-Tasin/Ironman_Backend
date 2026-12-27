@@ -92,6 +92,7 @@ class RightsTest extends ApiTest {
         PUT /users/me/addresses/{id}
         DELETE /users/me/addresses/{id}
         GET /coupons/active
+        GET /coupons/used
         POST /orders
         POST /users/me/delete
         POST /orders/{id}/payments/bkash
@@ -163,12 +164,14 @@ class RightsTest extends ApiTest {
         """);
     TABLE.put(Set.of(washer, owner), """
         GET /shop/washing
+        GET /shop/washing/just-done
         POST /shop/parts/{id}/wash
         POST /shop/parts/{id}/washed
         POST /shop/parts/{id}/washed/undo
         """);
     TABLE.put(Set.of(ironer, owner), """
         GET /shop/my-work
+        GET /shop/my-work/just-done
         POST /shop/parts/{id}/ironed
         POST /shop/parts/{id}/ironed/undo
         GET /shop/my-count
@@ -187,6 +190,8 @@ class RightsTest extends ApiTest {
         GET /shop/orders
         POST /shop/pieces/{id}/condition
         POST /shop/pieces/{id}/photos
+        POST /shop/pieces/{id}/condition/{conditionId}/wrong
+        POST /shop/pieces/{id}/photos/{photoId}/wrong
         """);
     TABLE.put(Set.of(shift_lead, stain_expert, ironer, washer, owner), """
         POST /shop/pieces/{id}/done
@@ -247,6 +252,7 @@ class RightsTest extends ApiTest {
         PUT /admin/windows/{id}
         POST /admin/windows
         GET /admin/stops
+        GET /admin/stops/nobody
         GET /admin/phones
         PUT /admin/phones/taps/{id}/settle
         PUT /admin/stops/delivery-man
@@ -258,6 +264,7 @@ class RightsTest extends ApiTest {
         GET /admin/customers/{id}
         POST /admin/customers
         POST /admin/customers/{id}/addresses
+        PUT /admin/customers/{id}/name
         POST /admin/customers/{id}/quote
         POST /admin/customers/{id}/orders
         GET /admin/issues
@@ -265,6 +272,9 @@ class RightsTest extends ApiTest {
         GET /admin/problems
         POST /admin/pieces/{id}/told
         POST /admin/orders/{id}/stop
+        GET /admin/orders/{id}/count
+        POST /admin/orders/{id}/count
+        POST /admin/orders/{id}/count/total
         GET /admin/staff
         GET /admin/roles
         GET /admin/staff/{id}/reviews
@@ -297,6 +307,7 @@ class RightsTest extends ApiTest {
         GET /admin/cash
         GET /admin/cash/envelopes/{id}/payments
         PUT /admin/cash/envelopes/{id}/count
+        PUT /admin/cash/envelopes/{id}/recount
         PUT /admin/cash/envelopes/{id}/explain
         POST /admin/cash/change
         POST /admin/cash/transfers

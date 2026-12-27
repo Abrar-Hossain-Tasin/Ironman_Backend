@@ -14,6 +14,7 @@ import com.ironman.model.PieceMark;
 import com.ironman.model.DoneWhenStopped;
 import com.ironman.model.Stop;
 import com.ironman.model.StopKind;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -21,6 +22,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 /**
  * An order as the shop floor sees it: what has to be done, and by when. No customer, no address and no price.
@@ -53,11 +55,14 @@ public record ShopOrderResponse(
   }
 
   /** What stands over a single piece. @param goesBack the customer has cancelled and said yes to the cost, so it only has to go home */
-  public record Heading(UUID orderId, String orderNumber, OrderStatus status, LocalDate dueDay, LocalTime dueTime, boolean late, boolean goesBack) {
+  public record Heading(UUID orderId, String orderNumber, OrderStatus status, LocalDate dueDay, LocalTime dueTime, boolean late, boolean goesBack,
+                        List<String> ironers, int missing) {
     public static Heading from(LaundryOrder order) {
       Stop back = order.visit(StopKind.delivery);
       return new Heading(order.getId(), order.getOrderNumber(), order.getStatus(), back.getDay(), back.getWindow().getStartsAt(), isLate(order),
-          order.getStopAgreedAt() != null && order.getStatus().compareTo(OrderStatus.delivered) < 0);
+          order.getStopAgreedAt() != null && order.getStatus().compareTo(OrderStatus.delivered) < 0,
+          order.getParts().stream().filter(part -> part.getStep() == PartStep.ironing && part.getIroner() != null).map(part -> part.getIroner().getFullName()).distinct().toList(),
+          (int) order.getPieces().stream().filter(piece -> piece.getMark() == PieceMark.missing).count());
     }
   }
 
@@ -106,11 +111,12 @@ public record ShopOrderResponse(
    * @param marks      what was seen on it, for example an old stain
    * @param needsPhoto a photo is missing. Only a warning: a broken camera does not stop the shop
    * @param question   the newest one
+   * @param fresh      what was written down in the last minutes, and can still be taken back
    * @param ironerId   and ironer: who ironed it, or shall do it. Empty for a piece that is not ironed
    */
   public record Piece(UUID id, Integer tag, PieceMark mark, boolean extra, boolean tooMuch, boolean arrived, boolean packed, boolean later, Care care,
                       List<String> marks, List<String> notes, boolean needsPhoto, List<PhotoResponse> photos, QuestionResponse question,
-                      SentBack sentBack, UUID ironerId, String ironer, DoneWhenStopped done) {
+                      SentBack sentBack, UUID ironerId, String ironer, DoneWhenStopped done, List<Fresh> fresh) {
     public static Piece from(com.ironman.model.Piece piece) {
       var ironer = piece.ironedBy();
       var last = piece.getAcceptedAt() != null ? null : piece.getChecks().stream().filter(check -> check.getStruckAt() == null).reduce((one, later) -> later)
@@ -120,8 +126,29 @@ public record ShopOrderResponse(
           piece.getConditions().stream().map(condition -> condition.getNote()).filter(Objects::nonNull).toList(), piece.needsPhoto(),
           piece.getPhotos().stream().map(photo -> PhotoResponse.from(photo, true)).toList(),
           piece.getQuestions().stream().reduce((one, later) -> later).map(QuestionResponse::from).orElse(null), last == null ? null : SentBack.from(last),
-          ironer == null ? null : ironer.getId(), ironer == null ? null : ironer.getFullName(), piece.getDoneWhenStopped());
+          ironer == null ? null : ironer.getId(), ironer == null ? null : ironer.getFullName(), piece.getDoneWhenStopped(), Fresh.of(piece));
     }
+  }
+
+  /** So long a wrong mark or photo can be taken back by whoever made it. */
+  public static final Duration WRONG_MARK = Duration.ofMinutes(30);
+
+  /** @param marks empty for a photo */
+  public record Fresh(UUID id, boolean photo, List<String> marks, Care care, String note, UUID by, Instant until) {
+    static List<Fresh> of(com.ironman.model.Piece piece) {
+      Instant since = Instant.now().minus(WRONG_MARK);
+      return Stream.concat(
+          piece.getConditions().stream().filter(one -> one.getSavedAt().isAfter(since))
+              .map(one -> new Fresh(one.getId(), false, one.getMarks(), one.getCare(), one.getNote(), one.getRecordedBy().getId(), one.getSavedAt().plus(WRONG_MARK))),
+          piece.getPhotos().stream().filter(one -> one.getSavedAt().isAfter(since))
+              .map(one -> new Fresh(one.getId(), true, List.of(), null, null, one.getTakenBy().getId(), one.getSavedAt().plus(WRONG_MARK)))).toList();
+    }
+  }
+
+  /** The washing and the dry cleaning of one order can lie with two ironers. Each sees only what is theirs. */
+  public ShopOrderResponse onlyIronedBy(UUID ironer) {
+    return new ShopOrderResponse(orderId, orderNumber, status, bagNumber, bagCount, dueDay, dueTime, late, sameDay, specialInstructions, stopped,
+        parts.stream().filter(part -> ironer.equals(part.ironerId())).toList());
   }
 
   private static boolean isLate(LaundryOrder order) {

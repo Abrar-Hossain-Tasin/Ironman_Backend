@@ -25,6 +25,11 @@ public interface PhoneActionRepository extends JpaRepository<PhoneAction, UUID> 
   @Query("select a from PhoneAction a where a.stop.id = ?1 and a.user.id = ?2 and a.action = ?3 and a.wasDone = false and a.toCheck is not null and a.settledAt is null")
   List<PhoneAction> findRefused(UUID stop, UUID user, String action);
 
+  /** Clothes that he collected, and the order does not know it. They are his until the office has looked at it. */
+  @EntityGraph(attributePaths = "order")
+  @Query("select a from PhoneAction a where a.user.id = ?1 and a.action = 'door_count' and a.stop is not null and a.wasDone = false and a.settledAt is null order by a.doneAt")
+  List<PhoneAction> findBagsWithoutAnOrder(UUID user);
+
   interface Waiting {
     UUID getPerson();
 

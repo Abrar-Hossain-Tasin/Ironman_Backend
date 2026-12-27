@@ -2,6 +2,7 @@ package com.ironman.repository;
 
 import com.ironman.model.PaidWith;
 import com.ironman.model.Payment;
+import java.time.Instant;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Collection;
@@ -50,6 +51,13 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
   @EntityGraph(attributePaths = "order")
   @Query("select p from Payment p where p.cashHolder.id = ?1 and p.envelope is null and p.struckAt is null order by p.collectedAt desc")
   List<Payment> findWithoutEnvelope(UUID holder);
+
+  /** Taken off by the office before it went into an envelope. */
+  @EntityGraph(attributePaths = "order")
+  List<Payment> findByCashHolderIdAndEnvelopeIsNullAndStruckAtAfterOrderByStruckAtDesc(UUID holder, Instant since);
+
+  @Query("select coalesce(sum(p.amount), 0) from Payment p where p.stop.id = ?1 and p.method = com.ironman.model.PaidWith.cash and p.struckAt is null")
+  BigDecimal sumCashOf(UUID stop);
 
   @Query("select coalesce(sum(p.amount), 0) from Payment p where p.cashHolder.id = ?1 and p.envelope is null and p.struckAt is null")
   BigDecimal sumWithoutEnvelope(UUID holder);

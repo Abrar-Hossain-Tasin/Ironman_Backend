@@ -20,6 +20,7 @@ import com.ironman.model.StopState;
 import com.ironman.model.User;
 import com.ironman.service.PriceRule.Bill;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
@@ -105,7 +106,7 @@ public record OrderResponse(
 
   /** @param answer empty: the owner has not answered yet */
   public record PayLaterAsked(String question, String by, Instant at, Boolean answer) {
-    static PayLaterAsked from(LaundryOrder order) {
+    public static PayLaterAsked from(LaundryOrder order) {
       return order.getPayLaterAskedAt() == null ? null
           : new PayLaterAsked(order.getPayLaterQuestion(), order.getPayLaterAskedBy().getFullName(), order.getPayLaterAskedAt(), order.getPayLaterAllowed());
     }
@@ -128,11 +129,13 @@ public record OrderResponse(
   /**
    * A piece that nobody finds. The search goes on, and the rest of the order too.
    *
+   * @param until      then it counts as lost, and the shop pays without a report
    * @param lastPerson only for the office
    */
-  public record Missing(String clothing, String service, Instant since, String lastPlace, String lastPerson) {
+  public record Missing(String clothing, String service, Instant since, Instant until, String lastPlace, String lastPerson) {
     static Missing from(Piece piece, boolean withName) {
       return new Missing(piece.getItem().getClothingType().getName(), piece.getItem().getServiceCategory().getName(), piece.getMissingSince(),
+          piece.getMissingSince().plus(Duration.ofHours(piece.getOrder().getSettings().getSearchHours())),
           piece.getLastPlace(), withName && piece.getLastPerson() != null ? piece.getLastPerson().getFullName() : null);
     }
   }

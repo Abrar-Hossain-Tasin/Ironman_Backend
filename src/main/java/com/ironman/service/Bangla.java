@@ -44,6 +44,7 @@ public class Bangla {
   private static final Pattern MONEY = Pattern.compile("BDT (-?[\\d.,]*\\d)");
   private static final Pattern DAY = Pattern.compile("(?:(Mon|Tue|Wed|Thu|Fri|Sat|Sun) )?(\\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\b");
   private static final Pattern HOURS = Pattern.compile("\\b(\\d{1,2})(?::(\\d{2}))? (am|pm) – (\\d{1,2})(?::(\\d{2}))? (am|pm)\\b");
+  private static final Pattern CLOCK = Pattern.compile("\\b(\\d{1,2}):(\\d{2}) (am|pm)\\b");
   private static final Map<String, String> WORDS = Map.ofEntries(
       Map.entry("Mon", "সোম"), Map.entry("Tue", "মঙ্গল"), Map.entry("Wed", "বুধ"), Map.entry("Thu", "বৃহস্পতি"),
       Map.entry("Fri", "শুক্র"), Map.entry("Sat", "শনি"), Map.entry("Sun", "রবি"),
@@ -180,7 +181,8 @@ public class Bangla {
     String money = MONEY.matcher(list(english, names)).replaceAll("$1 টাকা");
     String days = DAY.matcher(money).replaceAll(day -> Matcher.quoteReplacement(
         (day.group(1) == null ? "" : WORDS.get(day.group(1)) + " ") + day.group(2) + " " + WORDS.get(day.group(3))));
-    return HOURS.matcher(days).replaceAll(time -> hour(time.group(1), time.group(2), time.group(3)) + " – " + hour(time.group(4), time.group(5), time.group(6)));
+    String hours = HOURS.matcher(days).replaceAll(time -> hour(time.group(1), time.group(2), time.group(3)) + " – " + hour(time.group(4), time.group(5), time.group(6)));
+    return CLOCK.matcher(hours).replaceAll(time -> hour(time.group(1), time.group(2), time.group(3)));
   }
 
   /** "Shirt, Wash and iron, tag 12". A name can have a comma of its own: "Sector 4, Block A to D". */

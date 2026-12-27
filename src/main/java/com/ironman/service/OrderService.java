@@ -120,7 +120,8 @@ public class OrderService {
    */
   @Transactional(readOnly = true)
   public List<PublicTrackingResponse> publicTracking(String orderNumber, String lastDigits) {
-    String number = orderNumber.trim().toUpperCase(Locale.ROOT);
+    // Read from a message and typed: "irm 20261227 0019" is the same number
+    String number = orderNumber.trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]+", "-").replaceFirst("^([A-Z]+)-?(\\d{8})-?(\\d+)$", "$1-$2-$3");
     Duration wait = wrongDigits.waitTime(number, WRONG_DIGITS);
     if (!wait.isZero()) {
       throw new TooManyRequestsException("Too many tries for this order. Please wait a few minutes, or sign in.", wait);
@@ -133,6 +134,7 @@ public class OrderService {
           return new NotFoundException("There is no order with this number and these four digits.");
         });
     return trackingRepository.findByOrderIdOrderByTimestampAscSavedAtAsc(order.getId()).stream()
+        .filter(line -> !OrderSteps.EVENTS.contains(line.getStatus())) // which clothes somebody has is nobody else's business
         .map(PublicTrackingResponse::from)
         .toList();
   }

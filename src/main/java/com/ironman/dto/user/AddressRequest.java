@@ -3,6 +3,7 @@ package com.ironman.dto.user;
 import com.ironman.model.ContactWay;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.util.List;
@@ -14,7 +15,7 @@ public record AddressRequest(
     @Size(max = 200) String addressLine2,
     @NotNull UUID areaId,
     @NotBlank String city,
-    @Size(max = 12) String postalCode,
+    @Pattern(regexp = "[0-9]{4}", message = "A postal code has 4 digits.") String postalCode,
     BigDecimal latitude,
     BigDecimal longitude,
     ContactWay contactWay,

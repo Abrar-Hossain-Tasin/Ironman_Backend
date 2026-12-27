@@ -70,6 +70,8 @@ class OfficeTest extends ApiTest {
     // What is wrong, and in which field
     assertThat(customer.api().post("/users/me/addresses", "label", "x".repeat(41), "addressLine1", "House 7", "areaId", shop().area(), "city", "Dhaka", "defaultAddress", true).refused(400).text("$.detail"))
         .isEqualTo("This text is too long. At most 40 letters fit. (Address name)");
+    assertThat(customer.api().post("/users/me/addresses", "label", "Home", "addressLine1", "House 7", "areaId", shop().area(), "city", "Dhaka", "postalCode", "abcxyz", "defaultAddress", true).refused(400).text("$.detail"))
+        .contains("A postal code has 4 digits.");
     var address = customer.api().post("/users/me/addresses", "label", "Home", "addressLine1", "House 7", "areaId", shop().area(),
         "city", "Dhaka", "defaultAddress", true).ok();
     assertThat(address.text("$.area")).startsWith("Area ");
@@ -123,7 +125,7 @@ class OfficeTest extends ApiTest {
     assertThat(found.<List<String>>read("$.entries[?(@.what=='coupon_created')].newValue")).containsExactly("100% off, any number of uses");
     assertThat(found.<List<String>>read("$.entries[?(@.what=='discount')].oldValue")).containsExactly("100% off");
     assertThat(found.<List<String>>read("$.entries[?(@.what=='max_uses')].oldValue")).containsExactly("no limit");
-    assertThat(found.<List<String>>read("$.entries[?(@.what=='valid_to')].newValue")).containsExactly("1 Mar 2027, 18:00");
+    assertThat(found.<List<String>>read("$.entries[?(@.what=='valid_to')].newValue")).containsExactly("1 Mar 2027, 6:00 pm");
     assertThat(found.<List<String>>read("$.entries[?(@.what=='discount')].reason")).containsExactly("Too much");
     assertThat(found.text()).doesNotContain("cousin"); // a name does not belong into the history
   }
@@ -154,8 +156,8 @@ class OfficeTest extends ApiTest {
     visitor().post("/auth/login", "login", phone, "password", PASSWORD).refused(401);
     assertThat(signedIn(phone, "Other-pass-1").get("/users/me").ok().text("$.passwordFromOffice")).isEqualTo("true");
     admin.put("/auth/admin/staff/" + UUID.randomUUID(), "fullName", "Nobody", "phone", newPhone(), "roles", List.of("packer"), "active", true,
-        "reason", "x").refused(404);
-    admin.put("/auth/admin/staff/" + customer().id() + "/deactivate", "reason", "x").refused(404);
+        "reason", "Test").refused(404);
+    admin.put("/auth/admin/staff/" + customer().id() + "/deactivate", "reason", "Test").refused(404);
   }
 
   @Test
@@ -168,18 +170,18 @@ class OfficeTest extends ApiTest {
     UUID id = owner.api().post("/auth/admin/create-staff", admin).ok().id();
     var ironer = staff(UserRole.ironer);
     operations.api().put("/auth/admin/staff/" + ironer.id(), "fullName", ironer.name(), "phone", ironer.phone(),
-        "roles", List.of("operations_admin"), "active", true, "reason", "x").refused(403);
+        "roles", List.of("operations_admin"), "active", true, "reason", "Test").refused(403);
     for (UUID above : List.of(id, owner.id(), operations.id())) {
-      operations.api().put("/auth/admin/staff/" + above + "/deactivate", "reason", "x").refused(403);
-      operations.api().put("/auth/admin/staff/" + above + "/reset-password", "newPassword", PASSWORD, "reason", "x").refused(403);
+      operations.api().put("/auth/admin/staff/" + above + "/deactivate", "reason", "Test").refused(403);
+      operations.api().put("/auth/admin/staff/" + above + "/reset-password", "newPassword", PASSWORD, "reason", "Test").refused(403);
     }
     assertThat(operations.api().get("/admin/staff").ok().text()).doesNotContain(id.toString()).contains(ironer.id().toString());
     assertThat(owner.api().get("/admin/staff").ok().text()).contains(id.toString(), ironer.id().toString());
 
     // The last way in would be closed
-    owner.api().put("/auth/admin/staff/" + owner.id() + "/deactivate", "reason", "x").refused(400);
+    owner.api().put("/auth/admin/staff/" + owner.id() + "/deactivate", "reason", "Test").refused(400);
     owner.api().put("/auth/admin/staff/" + owner.id(), "fullName", owner.name(), "phone", owner.phone(), "email", owner.email(),
-        "roles", List.of("ironer"), "active", true, "reason", "x").refused(400);
+        "roles", List.of("ironer"), "active", true, "reason", "Test").refused(400);
   }
 
   @Test
@@ -191,10 +193,10 @@ class OfficeTest extends ApiTest {
       owner.api().post("/auth/admin/create-staff", "fullName", "Thief", "phone", newPhone(), "password", PASSWORD, "roles", List.of("owner"),
           "ownPassword", typed).refused(400);
       owner.api().put("/auth/admin/staff/" + ironer.id(), "fullName", ironer.name(), "phone", ironer.phone(), "roles", List.of("owner"),
-          "active", true, "reason", "x", "ownPassword", typed).refused(400);
+          "active", true, "reason", "Test", "ownPassword", typed).refused(400);
       owner.api().put("/auth/admin/staff/" + owner.id(), "fullName", owner.name(), "phone", newPhone(), "roles", List.of("owner"),
-          "active", true, "reason", "x", "ownPassword", typed).refused(400);
-      owner.api().put("/auth/admin/staff/" + other.id() + "/reset-password", "newPassword", "Thiefs-pass-1", "reason", "x",
+          "active", true, "reason", "Test", "ownPassword", typed).refused(400);
+      owner.api().put("/auth/admin/staff/" + other.id() + "/reset-password", "newPassword", "Thiefs-pass-1", "reason", "Test",
           "ownPassword", typed).refused(400);
     }
     owner.api().put("/auth/admin/staff/" + ironer.id(), "fullName", ironer.name(), "phone", ironer.phone(), "roles", List.of("operations_admin"),
@@ -258,14 +260,14 @@ class OfficeTest extends ApiTest {
     var admin = shop().operations().api();
     UUID id = admin.post("/auth/admin/create-staff", "fullName", "Washer without a phone", "roles", List.of("washer")).ok().id();
     var password = "/auth/admin/staff/" + id + "/reset-password";
-    admin.put(password, "newPassword", PASSWORD, "reason", "x").refused(400); // nothing to sign in with
-    admin.put("/auth/admin/staff/" + id, "fullName", "Now an ironer", "roles", List.of("ironer"), "active", true, "reason", "x").refused(400);
+    admin.put(password, "newPassword", PASSWORD, "reason", "Test").refused(400); // nothing to sign in with
+    admin.put("/auth/admin/staff/" + id, "fullName", "Now an ironer", "roles", List.of("ironer"), "active", true, "reason", "Test").refused(400);
     String phone = newPhone();
     admin.put("/auth/admin/staff/" + id, "fullName", "Washer with a phone", "phone", phone, "roles", List.of("washer"), "active", true, "reason", "Wants a screen").ok();
     visitor().post("/auth/login", "login", phone, "password", PASSWORD).refused(401);
     admin.put(password, "newPassword", PASSWORD, "reason", "First sign-in").ok();
     signedIn(phone, PASSWORD).get("/shop/washing").ok();
-    admin.put("/auth/admin/staff/" + id, "fullName", "Washer with a phone", "roles", List.of("washer"), "active", true, "reason", "x").refused(400); // the number is needed now
+    admin.put("/auth/admin/staff/" + id, "fullName", "Washer with a phone", "roles", List.of("washer"), "active", true, "reason", "Test").refused(400); // the number is needed now
 
     String other = newPhone();
     admin.post("/auth/admin/create-staff", "fullName", "Second washer", "password", PASSWORD, "roles", List.of("washer")).refused(400);

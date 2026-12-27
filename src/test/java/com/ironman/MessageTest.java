@@ -121,8 +121,11 @@ class MessageTest extends ApiTest {
     shop.deliveredOrder(customer());
     waitUntil(() -> count("state = 'waiting' and channel = 'sms' and attempts = 0") == 0);
     assertThat(outbox.allSms().stream().filter(sms -> !sms.text().contains("কোড")).toList()).isNotEmpty().allSatisfy(sms -> {
-      assertThat(StandardCharsets.US_ASCII.newEncoder().canEncode(sms.text())).as(sms.text()).isTrue();
-      assertThat(sms.text().length()).as(sms.text()).isLessThanOrEqualTo(306);
+      boolean isEnglish = StandardCharsets.US_ASCII.newEncoder().canEncode(sms.text());
+      if (!isEnglish) {
+        assertThat(sms.text()).as("only the copy of an order by phone goes out in Bangla here").contains("অর্ডার IRM");
+      }
+      assertThat(sms.text().length()).as(sms.text()).isLessThanOrEqualTo(isEnglish ? 306 : 134); // in Bangla there is room for 67 signs in each
     });
   }
 
@@ -206,7 +209,7 @@ class MessageTest extends ApiTest {
     var customer = customer();
     UUID order = shop.inTheShop(customer, shop.item(5, "Shirt", "Iron"));
     shop.open(order, 4).ok();
-    waitUntil(() -> smsWith(customer, "At the door we counted 5, in the shop 4 pieces. We look for what is missing."));
+    waitUntil(() -> smsWith(customer, "At the door we counted 5, in the shop 4. We look for what is missing."));
   }
 
   /** Otherwise the shop would open, and no customer would ever hear anything. */

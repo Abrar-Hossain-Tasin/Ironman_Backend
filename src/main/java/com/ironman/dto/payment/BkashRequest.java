@@ -9,6 +9,7 @@ public record BkashRequest(
     @NotBlank @Pattern(regexp = NUMBER, message = WRONG_NUMBER) String transactionId,
     @Size(max = 20) String payerPhone
 ) {
-  public static final String NUMBER = "\\s*[A-Za-z0-9]{6,20}\\s*";
-  public static final String WRONG_NUMBER = "The transaction number stands in the message of bKash. It has 6 to 20 letters and digits.";
+  /** Like 9KJ7H3B2QA. A word is never one. */
+  public static final String NUMBER = "\\s*(?=[A-Za-z]*[0-9])[A-Za-z0-9]{10}\\s*";
+  public static final String WRONG_NUMBER = "This is not a transaction number of bKash. It stands behind TrxID in the message of bKash and has exactly 10 English letters and digits, like 9KJ7H3B2QA.";
 }

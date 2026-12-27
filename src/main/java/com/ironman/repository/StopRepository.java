@@ -1,5 +1,6 @@
 package com.ironman.repository;
 
+import com.ironman.dto.order.OpenDayResponse;
 import com.ironman.model.Stop;
 import com.ironman.model.StopKind;
 import com.ironman.model.StopState;
@@ -34,6 +35,12 @@ public interface StopRepository extends JpaRepository<Stop, UUID> {
       select s from Stop s where s.day = ?1 and s.state <> com.ironman.model.StopState.cancelled
       order by s.window.startsAt, s.area.displayOrder, s.area.name, s.order.orderNumber, s.kind""")
   List<Stop> findOfDay(LocalDate day);
+
+  /** The days after this one with visits that nobody has yet. */
+  @Query("""
+      select new com.ironman.dto.order.OpenDayResponse(s.day, count(s)) from Stop s where s.day > ?1 and s.state = com.ironman.model.StopState.open
+      group by s.day order by s.day""")
+  List<OpenDayResponse> findDaysWithoutAMan(LocalDate today);
 
   /** Visits of days that are over, and nobody has finished them. */
   @EntityGraph(attributePaths = {"order", "order.customer", "area", "window", "deliveryMan"})

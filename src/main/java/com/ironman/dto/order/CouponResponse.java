@@ -10,6 +10,7 @@ public record CouponResponse(
     UUID id,
     String code,
     String description,
+    String descriptionBn,
     DiscountType discountType,
     BigDecimal discountValue,
     BigDecimal minOrderAmount,
@@ -23,7 +24,7 @@ public record CouponResponse(
 ) {
   public static CouponResponse from(Coupon c) {
     return new CouponResponse(
-        c.getId(), c.getCode(), c.getDescription(),
+        c.getId(), c.getCode(), c.getDescription(), c.getDescriptionBn(),
         c.getDiscountType(), c.getDiscountValue(), c.getMinOrderAmount(),
         c.getMaxDiscountAmount(), c.getValidFrom(), c.getValidTo(),
         c.getMaxUses(), c.getCurrentUses(), c.getMaxUsesPerUser(), c.isActive());

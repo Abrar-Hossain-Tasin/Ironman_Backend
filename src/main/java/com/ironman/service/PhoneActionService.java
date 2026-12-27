@@ -8,6 +8,7 @@ import com.ironman.model.Stop;
 import com.ironman.model.ToCheck;
 import com.ironman.model.User;
 import com.ironman.repository.PhoneActionRepository;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -51,6 +52,10 @@ public class PhoneActionService {
   /** This very tap has done its work at this visit before. */
   boolean hasDone(Tap tap, Stop stop) {
     return actions.findById(tap.id()).filter(saved -> saved.isWasDone() && saved.getStop() != null && stop.getId().equals(saved.getStop().getId())).isPresent();
+  }
+
+  List<PhoneAction> bagsWithoutAnOrder(User man) {
+    return actions.findBagsWithoutAnOrder(man.getId());
   }
 
   /** What was refused before is done now, for example with another bag number. The office does not have to look at it any more. */

@@ -1,5 +1,6 @@
 package com.ironman.dto.delivery;
 
+import com.ironman.dto.order.OrderResponse;
 import com.ironman.dto.order.StopResponse;
 import com.ironman.dto.payment.Money;
 import com.ironman.dto.pricing.SameDayPrice;
@@ -10,6 +11,7 @@ import com.ironman.model.OrderStatus;
 import com.ironman.model.PaymentMethod;
 import com.ironman.model.Stop;
 import com.ironman.model.StopKind;
+import com.ironman.model.StopState;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -22,8 +24,12 @@ import java.util.UUID;
  * @param numbers  for the new total while he counts
  * @param due      what he has to take for the parcel
  * @param payLater the owner lets the customer pay later
+ * @param payLaterAsked the question to the owner and the answer, so that nobody asks twice
  * @param sameDay  the clothes shall come back on the day of the pickup
  * @param waitMinutes so long he waits if nobody opens
+ * @param missedBefore why the last trip to this door did not work out. Empty: it is the first one
+ * @param cash     what he took in cash with this parcel. Empty before
+ * @param lessPaid why less was paid than was due, if his phone could not know it at the door
  */
 public record DoorStopResponse(
     StopResponse stop,
@@ -41,9 +47,13 @@ public record DoorStopResponse(
     Numbers numbers,
     BigDecimal paid,
     BigDecimal due,
+    BigDecimal cash,
     boolean payLater,
+    OrderResponse.PayLaterAsked payLaterAsked,
     boolean sameDay,
-    int waitMinutes
+    int waitMinutes,
+    StopState missedBefore,
+    String lessPaid
 ) {
   /** @param counted empty before the pickup */
   public record Line(UUID itemId, String clothing, String service, int quantity, Integer counted, BigDecimal unitPrice, Finish finish,
@@ -59,7 +69,7 @@ public record DoorStopResponse(
     }
   }
 
-  public static DoorStopResponse from(Stop stop, List<String> notes, Coupon coupon, Money money) {
+  public static DoorStopResponse from(Stop stop, List<String> notes, Coupon coupon, Money money, BigDecimal cash) {
     LaundryOrder order = stop.getOrder();
     return new DoorStopResponse(
         StopResponse.from(stop, true),
@@ -82,9 +92,13 @@ public record DoorStopResponse(
             order.creditsTogether(), order.getServicesTotal(), order.getDiscountAmount(), coupon),
         money.paid(),
         money.dueNow().max(BigDecimal.ZERO),
+        cash,
         order.isPayLater(),
+        OrderResponse.PayLaterAsked.from(order),
         order.sameDayIsOpen(),
-        order.getSettings().getDoorWaitMinutes()
+        order.getSettings().getDoorWaitMinutes(),
+        order.missedBefore(stop),
+        stop.getLessPaidReason()
     );
   }
 }

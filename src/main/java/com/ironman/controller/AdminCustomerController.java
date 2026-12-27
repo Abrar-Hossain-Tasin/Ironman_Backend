@@ -11,6 +11,7 @@ import com.ironman.dto.user.AddressResponse;
 import com.ironman.dto.user.CustomerDetailResponse;
 import com.ironman.dto.user.CustomerListResponse;
 import com.ironman.dto.user.OpenCustomerRequest;
+import com.ironman.dto.user.RenameRequest;
 import com.ironman.service.CustomerService;
 import jakarta.validation.Valid;
 import java.util.UUID;
@@ -18,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -48,6 +50,12 @@ public class AdminCustomerController {
   @PostMapping
   public CustomerDetailResponse open(@Valid @RequestBody OpenCustomerRequest request) {
     return customerService.open(request);
+  }
+
+  @Needs(Right.BOOK_FOR_CALLER)
+  @PutMapping("/{id}/name")
+  public CustomerDetailResponse rename(@PathVariable UUID id, @Valid @RequestBody RenameRequest request) {
+    return customerService.rename(id, request);
   }
 
   @Needs(Right.BOOK_FOR_CALLER)

@@ -1,5 +1,6 @@
 package com.ironman.dto.identity;
 
+import com.ironman.config.SaysWhy;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -10,4 +11,4 @@ import jakarta.validation.constraints.Size;
  * @param shown false: the page leaves it out. Empty: it is shown
  */
 public record TextRequest(@NotBlank @Size(max = 300) String key, @Size(max = 30_000) String english, @Size(max = 30_000) String bangla, Boolean shown,
-                          @NotBlank @Size(max = 500) String reason) {}
+                          @SaysWhy @Size(max = 500) String reason) {}

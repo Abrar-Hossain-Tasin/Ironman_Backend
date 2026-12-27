@@ -65,6 +65,7 @@ public class ConditionService {
   private final HistoryService historyService;
   private final ListService listService;
   private final NotificationService notificationService;
+  private final OrderSteps orderSteps;
   private final TransactionTemplate transaction;
 
   // ── What somebody sees ───────────────────────────────────────────────────────
@@ -125,6 +126,44 @@ public class ConditionService {
     return ShopOrderResponse.from(order);
   }
 
+  /** On the wrong piece, or a wrong tap. Only by the same person and only for a short time: later it is proof. */
+  @Transactional
+  public ShopOrderResponse strikeCondition(UUID pieceId, UUID id) {
+    Piece piece = lockPiece(pieceId);
+    PieceCondition condition = piece.getConditions().stream().filter(one -> one.getId().equals(id)).findFirst().orElseThrow(ConditionService::isGone);
+    mustBeFresh(condition.getRecordedBy(), condition.getSavedAt());
+    condition.setStruckAt(Instant.now());
+    condition.setStruckBy(condition.getRecordedBy());
+    conditionRepository.saveAndFlush(condition);
+    piece.getConditions().remove(condition);
+    return ShopOrderResponse.from(piece.getOrder());
+  }
+
+  @Transactional
+  public ShopOrderResponse strikePhoto(UUID pieceId, UUID id) {
+    Piece piece = lockPiece(pieceId);
+    Photo photo = piece.getPhotos().stream().filter(one -> one.getId().equals(id)).findFirst().orElseThrow(ConditionService::isGone);
+    mustBeFresh(photo.getTakenBy(), photo.getSavedAt());
+    if (piece.getPhotos().size() == 1 && (!piece.getQuestions().isEmpty() || piece.getMark() == PieceMark.refused)) {
+      throw new BadRequestException("The customer reads about this photo already. Please take a better one first.");
+    }
+    photo.setStruckAt(Instant.now());
+    photo.setStruckBy(photo.getTakenBy());
+    photoRepository.saveAndFlush(photo);
+    piece.getPhotos().remove(photo);
+    return ShopOrderResponse.from(piece.getOrder());
+  }
+
+  private void mustBeFresh(User who, Instant savedAt) {
+    if (!who.getId().equals(principalService.currentUser().getId()) || savedAt.isBefore(Instant.now().minus(ShopOrderResponse.WRONG_MARK))) {
+      throw new BadRequestException("This cannot be taken back any more. It stays as proof.");
+    }
+  }
+
+  private static NotFoundException isGone() {
+    return new NotFoundException("This was taken back already.");
+  }
+
   /** The picture itself, for people who may see the order. The people of the shop see everything but the reports of customers. */
   @Transactional(readOnly = true)
   public byte[] photo(UUID id) {
@@ -179,7 +218,7 @@ public class ConditionService {
     piece.setMark(PieceMark.waiting);
     LaundryOrder order = piece.getOrder();
     notificationService.notifyUser(order.getCustomer(), MessageKind.question, order, asked.getId(), "A question about " + order.getOrderNumber(),
-        PieceService.nameOf(piece.getItem()) + ": " + asked.getQuestion() + " Please say yes or no on the page of the order, or call us. Without an answer until tomorrow night we clean it gently, and the stain can stay.");
+        PieceService.nameOf(piece.getItem()) + ": " + asked.getQuestion() + " Please say yes or no on the page of the order, or call us. Without an answer until the end of " + ShopTime.text(ShopTime.today().plusDays(1)) + " we clean it gently, and the stain can stay.");
     notificationService.notifyAdmins(MessageKind.stain, order, asked.getId(), "Question to the customer: " + order.getOrderNumber(),
         PieceService.nameWithTag(piece) + ": " + asked.getQuestion());
     return ShopOrderResponse.from(order);
@@ -197,6 +236,7 @@ public class ConditionService {
     User me = principalService.currentUser();
     question.answered(yes ? StainAnswer.yes : StainAnswer.no, me);
     goOn(question.getPiece());
+    orderSteps.event(order, yes ? "answer_yes" : "answer_no", PieceService.nameOf(question.getPiece().getItem()), me);
     notificationService.notifyShop(MessageKind.stain, order, questionId, (yes ? "Yes: " : "No: ") + order.getOrderNumber(),
         PieceService.nameWithTag(question.getPiece()) + ". " + (yes ? "The customer says yes." : "The customer says no. Please clean it gently and leave the stain."));
     return moneyService.shown(order);
@@ -227,6 +267,7 @@ public class ConditionService {
       return;
     }
     question.answered(StainAnswer.no_answer, null);
+    orderSteps.event(order, "no_answer", PieceService.nameOf(question.getPiece().getItem()), null);
     goOn(question.getPiece());
     notificationService.notifyUser(order.getCustomer(), MessageKind.condition, order, id, "We go on with " + order.getOrderNumber(),
         "We had no answer about " + PieceService.nameOf(question.getPiece().getItem()) + ", so we clean it gently. The stain can stay.");

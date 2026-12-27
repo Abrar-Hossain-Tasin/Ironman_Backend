@@ -16,6 +16,7 @@ import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.SQLRestriction;
 
 /** The file lies in a private store. Only the backend gives it out, to people who may see the order. */
 @Getter
@@ -23,6 +24,7 @@ import lombok.Setter;
 @NoArgsConstructor
 @Entity
 @Table(name = "photos")
+@SQLRestriction("struck_at is null")
 public class Photo {
   @Id
   @GeneratedValue(strategy = GenerationType.UUID)
@@ -57,4 +59,12 @@ public class Photo {
   /** Later than {@link #takenAt}, if it waited on the phone. */
   @Column(name = "saved_at", nullable = false)
   private Instant savedAt = Instant.now();
+
+  /** It was a mistake, for example on the wrong piece. From then on nobody sees it. */
+  @Column(name = "struck_at")
+  private Instant struckAt;
+
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "struck_by")
+  private User struckBy;
 }

@@ -1,5 +1,6 @@
 package com.ironman.service;
 
+import com.ironman.config.Right;
 import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
 import com.ironman.config.ShopTime;
@@ -145,7 +146,9 @@ public class BookingService {
           pieces + (pieces == 1 ? " piece." : " pieces.") + "\nPickup: " + StopService.timeOf(pickup) + ".\nReturn: " + StopService.timeOf(order.visit(StopKind.delivery)) + ".");
     }
     notificationService.notifyUser(customer, MessageKind.booked, order, order.getId(), "Your order " + order.getOrderNumber(),
-        pieces + (pieces == 1 ? " piece, " : " pieces, ") + MoneyService.text(order.getTotalAmount()) + ".\n" + visitsOf(order));
+        pieces + (pieces == 1 ? " piece, " : " pieces, ") + MoneyService.text(order.getTotalAmount()) + ".\n"
+            // An SMS is paid by its length, and the customer has just heard the rest on the phone
+            + (order.isBookedInACallFor(customer) ? "Pickup: " + StopService.timeOf(pickup) + "." : visitsOf(order)));
     return moneyService.shown(order);
   }
 
@@ -182,6 +185,9 @@ public class BookingService {
         order.setPromisedDay(order.visit(StopKind.delivery).getDay());
       }
     }
+    if (!times.equals(exactTimesOf(order))) {
+      orderSteps.event(order, "new_time", visitsOf(order).replace("\n", " "), who);
+    }
     boolean own = who.getId().equals(order.getCustomer().getId());
     String price = "";
     if (order.getPickedUpAt() != null) {
@@ -214,7 +220,7 @@ public class BookingService {
     int windowId = wish.windowId() == null ? visit.getWindow().getId() : wish.windowId();
     boolean sameTime = day.equals(visit.getDay()) && windowId == visit.getWindow().getId();
     if (StopState.MISSED.contains(visit.getState()) || kind == StopKind.delivery && order.restNeedsTime()) {
-      goAgain(order, visit, wish, who);
+      goAgain(order, visit, wish, who, cleaned(reason));
       return;
     }
     if (sameTime && wish.addressId() == null) {
@@ -254,11 +260,13 @@ public class BookingService {
   }
 
   /** One more trip after a visit that did not work out, or for the pieces that come later. The visit before stays as it was. */
-  private void goAgain(LaundryOrder order, Stop before, RescheduleRequest.Visit wish, User who) {
+  private void goAgain(LaundryOrder order, Stop before, RescheduleRequest.Visit wish, User who, String reason) {
     if (wish.day() == null || wish.windowId() == null) {
       throw new BadRequestException("Please choose a new day and time.");
     }
-    BigDecimal cost = order.nextTripCost(before.getKind());
+    BigDecimal price = order.nextTripCost(before.getKind());
+    boolean letOff = price.signum() > 0 && Boolean.TRUE.equals(wish.free()) && principalService.may(Right.PLAN_WORK);
+    BigDecimal cost = letOff ? BigDecimal.ZERO : price;
     if (cost.compareTo(wish.cost() == null ? BigDecimal.ZERO : wish.cost()) != 0) {
       throw new BadRequestException("One more trip costs " + MoneyService.text(cost) + ". Please check it and choose again.");
     }
@@ -281,6 +289,9 @@ public class BookingService {
           order.creditsTogether()).writeInto(order);
     }
     orderRepository.flush();
+    if (letOff) {
+      historyService.orderChanged(order.getId(), "stop", visit.getId(), "trip_charge", price.stripTrailingZeros().toPlainString(), "0", reason == null ? "The office lets the customer off" : reason);
+    }
     stopService.showInOrder(visit, null);
     stopService.tellAboutMovedVisit(visit, null, null);
     if (who.getId().equals(order.getCustomer().getId())) {
@@ -382,7 +393,7 @@ public class BookingService {
     return visit;
   }
 
-  private ServicePricing priceOf(OrderItemRequest item) {
+  ServicePricing priceOf(OrderItemRequest item) {
     return servicePricingRepository.findToday(item.serviceCategoryId(), item.clothingTypeId())
         .orElseThrow(() -> new BadRequestException("This service is not offered for this cloth type. Please choose another one."));
   }

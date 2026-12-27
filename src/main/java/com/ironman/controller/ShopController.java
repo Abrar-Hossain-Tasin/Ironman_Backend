@@ -1,5 +1,6 @@
 package com.ironman.controller;
 
+import com.ironman.dto.shop.JustDoneResponse;
 import com.ironman.config.Needs;
 import com.ironman.config.Right;
 import com.ironman.dto.shop.BagResponse;
@@ -162,6 +163,18 @@ public class ShopController {
     return conditionService.addPhoto(id, file.getBytes(), takenAt);
   }
 
+  @Needs(Right.SHOP_WORK)
+  @PostMapping("/pieces/{id}/condition/{conditionId}/wrong")
+  public ShopOrderResponse strikeCondition(@PathVariable UUID id, @PathVariable UUID conditionId) {
+    return conditionService.strikeCondition(id, conditionId);
+  }
+
+  @Needs(Right.SHOP_WORK)
+  @PostMapping("/pieces/{id}/photos/{photoId}/wrong")
+  public ShopOrderResponse strikePhoto(@PathVariable UUID id, @PathVariable UUID photoId) {
+    return conditionService.strikePhoto(id, photoId);
+  }
+
   /** What is still to be looked at, and what is in the cleaning now. */
   @Needs(Right.CONDITION)
   @GetMapping("/stains")
@@ -207,6 +220,13 @@ public class ShopController {
     return shopFloorService.washed(id);
   }
 
+  /** What was washed a moment ago and can still be taken back. */
+  @Needs(Right.WASH)
+  @GetMapping("/washing/just-done")
+  public List<JustDoneResponse> justWashed() {
+    return shopFloorService.justWashed();
+  }
+
   /** For a moment after a wrong tap. */
   @Needs(Right.WASH)
   @PostMapping("/parts/{id}/washed/undo")
@@ -226,6 +246,12 @@ public class ShopController {
   @PostMapping("/parts/{id}/ironed")
   public ShopOrderResponse ironed(@PathVariable UUID id) {
     return shopFloorService.ironed(id);
+  }
+
+  @Needs(Right.IRON)
+  @GetMapping("/my-work/just-done")
+  public List<JustDoneResponse> justIroned() {
+    return shopFloorService.justIroned();
   }
 
   /** For a moment after a wrong tap. */

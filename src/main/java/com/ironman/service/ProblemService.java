@@ -5,8 +5,12 @@ import com.ironman.dto.claim.ProblemResponse;
 import com.ironman.model.LaundryOrder;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.ProblemRepository;
+import com.ironman.repository.ProblemRepository.Problem;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,7 +27,10 @@ public class ProblemService {
 
   @Transactional(readOnly = true)
   public List<ProblemResponse> all() {
-    return problemRepository.findAll().stream().map(ProblemResponse::from).toList();
+    var problems = problemRepository.findAll();
+    Map<UUID, LaundryOrder> late = orderRepository.findAllById(problems.stream().filter(one -> "late".equals(one.getKind())).map(Problem::getOrderId).distinct().toList()).stream()
+        .collect(Collectors.toMap(LaundryOrder::getId, order -> order));
+    return problems.stream().map(one -> ProblemResponse.from(one, "late".equals(one.getKind()) ? late.get(one.getOrderId()) : null)).toList();
   }
 
   @Transactional(readOnly = true)

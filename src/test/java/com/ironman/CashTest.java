@@ -66,7 +66,7 @@ class CashTest extends ApiTest {
     String day = Shop.day(-40);
     UUID order = shop.book(customer(), shop.item(5, "Shirt", "Iron"));
     cashOn(day, order, arif, 6400);
-    String number = "CASH" + System.nanoTime() % 1_000_000_000;
+    String number = "B" + (100_000_000 + System.nanoTime() % 900_000_000);
     db.update("""
         insert into payments (order_id, method, amount, paid_by_name, collected_by, payment_reference, collected_at, business_day)
         values (?, 'bkash', 100, 'Mina', ?, ?, now(), ?::date)""", order, arif.id(), number, day);
@@ -87,6 +87,8 @@ class CashTest extends ApiTest {
     assertThat(rashed.put(close, "note", "").refused(409).text("$.rule")).isEqualTo("closing_needs_explanations");
 
     rashed.put("/admin/cash/envelopes/" + envelope + "/explain", "reason", " ").refused(400);
+    assertThat(rashed.put("/admin/cash/envelopes/" + envelope + "/explain", "reason", ".").refused(400).text("$.detail")).contains("why");
+    assertThat(shop.operations().api().get("/admin/problems").ok().<List<Number>>read("$[?(@.kind=='cash_difference' && @.person=='" + arif.name() + "')].amount").get(0).intValue()).isEqualTo(-350);
     rashed.put("/admin/cash/envelopes/" + envelope + "/explain", "reason", "A customer got 350 too much change back").ok();
     rashed.put("/admin/cash/envelopes/" + envelope + "/explain", "reason", "Something else").refused(400);
     assertThat(rashed.put(close, "note", "").refused(409).text("$.rule")).isEqualTo("closing_needs_bkash_checks");
@@ -141,6 +143,41 @@ class CashTest extends ApiTest {
     assertThat(arif.api().get("/delivery/cash").ok().money("$.expected")).isEqualByComparingTo("-5");
     shop.owner().api().post(takeOff, "reason", "A customer gave too much").ok();
     assertThat(arif.api().get("/delivery/cash").ok().money("$.expected")).isEqualByComparingTo("0");
+    // It came from nowhere, and not from the owner
+    assertThat(db.queryForObject("select from_place from money_transfers where person_id = ? order by made_at desc limit 1", String.class, arif.id())).isEqualTo("surplus");
+  }
+
+  /** 999999 instead of 180. Put right once, both numbers stay, and nothing can be built on the wrong one before. */
+  @Test
+  void aCountThatWasTypedWrongIsPutRightOnce() {
+    var shop = shop();
+    var arif = staff(UserRole.delivery_man);
+    var rashed = shop.accounts().api();
+    paidInCash(shop, arif, 5, 140);
+    String envelope = handIn(arif, 140, 140);
+    String recount = "/admin/cash/envelopes/" + envelope + "/recount";
+    rashed.put(recount, "amount", 140, "reason", "Not counted yet").refused(400);
+    count(shop, envelope, 999_999);
+    arif.api().put(recount, "amount", 140, "reason", "Me").refused(403);
+    rashed.put(recount, "amount", 140, "reason", " ").refused(400);
+    rashed.put(recount, "amount", 999_999, "reason", "The same").refused(400);
+    rashed.put(recount, "amount", 140, "reason", "Typed a wrong number").ok();
+    rashed.put(recount, "amount", 150, "reason", "Once more").refused(400);
+
+    var mine = arif.api().get("/delivery/cash").ok();
+    assertThat(mine.money("$.expected")).isEqualByComparingTo("0");
+    assertThat(mine.<List<Number>>read("$.envelopes[?(@.id=='" + envelope + "')].corrected.first").get(0).intValue()).isEqualTo(999_999);
+    assertThat(mine.<List<Boolean>>read("$.envelopes[?(@.id=='" + envelope + "')].red")).containsExactly(false);
+    assertThat(shop.owner().api().get("/notifications").ok().text()).contains("Count corrected: envelope of " + arif.name());
+    assertThat(refusedBy("update cash_envelopes set counted_amount = 1 where id = ?::uuid", envelope)).contains("only once");
+
+    // After the next envelope the first one stays as it is
+    paidInCash(shop, arif, 1, 60);
+    String second = handIn(arif, 60, 60);
+    count(shop, second, 50);
+    paidInCash(shop, arif, 1, 60);
+    handIn(arif, 70, 70);
+    rashed.put("/admin/cash/envelopes/" + second + "/recount", "amount", 60, "reason", "Too late").refused(400);
   }
 
   /** Arif hands in the envelope while a step still waits on the phone. The money was in it, and the count is right in the end. */
@@ -235,8 +272,8 @@ class CashTest extends ApiTest {
     assertThat(list.<List<String>>read(row + ".bkash")).containsExactly("01711111111");
 
     shop.operations().api().post("/admin/orders/" + order + "/refunds", refund).refused(403);
-    rashed.post("/admin/orders/" + order + "/refunds", "amount", 141, "method", "bkash", "transactionId", number(), "reason", "x").refused(400);
-    rashed.post("/admin/orders/" + order + "/refunds", "amount", 140, "method", "cash", "reason", "x").refused(400); // who signed?
+    rashed.post("/admin/orders/" + order + "/refunds", "amount", 141, "method", "bkash", "transactionId", number(), "reason", "Test").refused(400);
+    rashed.post("/admin/orders/" + order + "/refunds", "amount", 140, "method", "cash", "reason", "Test").refused(400); // who signed?
     assertThat(rashed.post("/admin/orders/" + order + "/refunds", refund).ok().money("$.money.due")).isEqualByComparingTo("0");
     rashed.post("/admin/orders/" + order + "/refunds", refund).refused(400);
     var seen = customer.api().get("/orders/" + order + "/refunds").ok();
@@ -324,7 +361,7 @@ class CashTest extends ApiTest {
     var shop = shop();
     var imran = customer();
     var rashed = shop.accounts().api();
-    UUID order = shop.packed(imran, shop.item(1, "Suit", "Dry Clean"));
+    UUID order = shop.packed(imran, shop.item(1, "Suit (coat and trousers)", "Dry Clean"));
     shop.handOut(order, 400).ok();
     shop.handOver(order, 400, 400, null, null).ok();
     UUID claim = imran.api().post("/orders/" + order + "/issues", "type", "damage", "description", "Burned", "itemId", shop.seenByOffice(order).text("$.items[0].id")).ok().id();
@@ -340,7 +377,7 @@ class CashTest extends ApiTest {
     assertThat(rashed.post(path, "amount", 500, "method", "bkash", "transactionId", number(), "reason", "The rest").ok().<List<Number>>read(row)).isEmpty();
     // The compensation is not the bill: the price of the work goes back as well, and only that
     var bill = "/admin/orders/" + order + "/refunds";
-    rashed.post(bill, "amount", 401, "method", "bkash", "transactionId", number(), "reason", "x").refused(400);
+    rashed.post(bill, "amount", 401, "method", "bkash", "transactionId", number(), "reason", "Test").refused(400);
     assertThat(rashed.post(bill, "amount", 400, "method", "bkash", "transactionId", number(), "reason", "The work").ok().money("$.money.due")).isEqualByComparingTo("0");
     assertThat(imran.api().get("/orders/" + order + "/issues").ok().money("$[0].paid")).isEqualByComparingTo("3500");
     // Typed wrong: it is open again
@@ -360,7 +397,7 @@ class CashTest extends ApiTest {
     farzana.post(give, "amount", 101, "reason", "Late, and nobody called").refused(400);
     farzana.post(give, "amount", 60.5, "reason", "Late, and nobody called").refused(400); // nobody pays half a taka
     farzana.post(give, "amount", 60, "reason", "Late, and nobody called").ok();
-    assertThat(farzana.post(give, "amount", 41, "reason", "Once more").refused(400).text("$.detail")).contains("BDT 60 are given already");
+    assertThat(farzana.post(give, "amount", 41, "reason", "Once more").refused(400).text("$.detail")).contains("BDT 60 of it are given already");
     farzana.post(give, "amount", 40, "reason", "Once more").ok();
     assertThat(shop.accounts().api().get("/notifications").ok().text()).contains("Credit of BDT 60");
     nusrat.api().post(give, "amount", 40, "reason", "For me").refused(403);
@@ -467,7 +504,7 @@ class CashTest extends ApiTest {
   }
 
   private static String number() {
-    return "C" + UUID.randomUUID().toString().replace("-", "").substring(0, 11).toUpperCase();
+    return "C7" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
   }
 
   private String refusedBy(String sql, Object... values) {

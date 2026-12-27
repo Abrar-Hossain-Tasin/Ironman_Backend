@@ -52,7 +52,7 @@ public class ReceiptService {
     boolean delivered = order.getDeliveredAt() != null;
     PieceCount count = order.doorCount();
     List<PaymentResponse> payments = paymentRepository.findByOrderIdOrderByCollectedAtDesc(orderId).stream().map(PaymentResponse::from)
-        .filter(payment -> payment.state() == PaymentState.received || payment.state() == PaymentState.to_check).toList();
+        .filter(payment -> payment.state() != PaymentState.struck_out).toList();
     ShopSettings shop = settingsService.numbers();
     return new Receipt(receipt.getReceiptNumber(), receipt.getGeneratedAt(), customer.getLanguage(), PhoneNumbers.local(shop.getShopPhone()), shop.getShopEmail(), customer.getFullName(), customer.getPhone(),
         customer.getEmail(), customer.isEmailVerified(), visit.getAddressLine1() + ", " + visit.getArea().getName() + ", " + visit.getCity(),

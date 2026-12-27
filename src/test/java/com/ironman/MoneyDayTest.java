@@ -6,6 +6,9 @@ import com.ironman.model.UserRole;
 import com.ironman.support.Api;
 import com.ironman.support.Api.Answer;
 import com.ironman.support.Shop;
+import com.lowagie.text.pdf.PdfReader;
+import com.lowagie.text.pdf.parser.PdfTextExtractor;
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -19,7 +22,7 @@ class MoneyDayTest extends ApiTest {
 
   /** OW-01: what the owner sees is what is in the envelopes, and every taka that came in is somewhere. */
   @Test
-  void theOwnersScreenIsWhatIsInTheEnvelopes() {
+  void theOwnersScreenIsWhatIsInTheEnvelopes() throws IOException {
     var shop = shop();
     var arif = staff(UserRole.delivery_man);
     var hasan = shop.owner().api();
@@ -31,8 +34,12 @@ class MoneyDayTest extends ApiTest {
     assertThat(due(inWork, "in_work").subtract(due(before, "in_work"))).isEqualByComparingTo("140");
     shop.give(shop.wayBack(order), arif).ok();
     shop.handOut(order, 140).ok();
-    arif.api().post("/delivery/stops/" + shop.wayBack(order) + "/handover", "tap", Shop.tap(0), "due", 140, "cash", 100, "bkash", 40, "transactionId", "MONEY" + System.nanoTime() % 1_000_000_000,
+    arif.api().post("/delivery/stops/" + shop.wayBack(order) + "/handover", "tap", Shop.tap(0), "due", 140, "cash", 100, "bkash", 40, "transactionId", "B" + (100_000_000 + System.nanoTime() % 900_000_000),
         "receivedBy", "Mina").ok();
+
+    // His list says what he took at this door, and the receipt does not call the unchecked bKash paid
+    assertThat(arif.api().get("/delivery/stops").ok().<List<Number>>read("$.stops[?(@.orderId=='" + order + "')].cash").get(0).intValue()).isEqualTo(100);
+    assertThat(new PdfTextExtractor(new PdfReader(shop.owner().api().get("/orders/" + order + "/receipt").ok().body())).getTextFromPage(1)).containsPattern("CHECKED[^0-9]*40\\.00");
 
     var now = hasan.get("/admin/money").ok();
     assertThat(now.<Boolean>read("$.closed")).isFalse();
@@ -117,8 +124,8 @@ class MoneyDayTest extends ApiTest {
     rashed.post("/admin/expenses", soap).refused(400);
     soap.put("kind", "shortage");
     rashed.post("/admin/expenses", soap).refused(400);
-    rashed.post("/admin/cash/transfers", "from", "paid_out", "to", "shop_cash", "amount", 10, "reason", "x").refused(400);
-    rashed.post("/admin/cash/transfers", "from", "shop_cash", "to", "delivery_man", "amount", 10, "reason", "x").refused(400);
+    rashed.post("/admin/cash/transfers", "from", "paid_out", "to", "shop_cash", "amount", 10, "reason", "Test").refused(400);
+    rashed.post("/admin/cash/transfers", "from", "shop_cash", "to", "delivery_man", "amount", 10, "reason", "Test").refused(400);
   }
 
   private static BigDecimal due(Answer money, String state) {

@@ -13,7 +13,7 @@ public final class ShopTime {
 
   private static final DateTimeFormatter TEXT = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
 
-  private static final DateTimeFormatter TEXT_WITH_TIME = DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.ENGLISH);
+  private static final DateTimeFormatter TEXT_WITH_TIME = DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", Locale.ENGLISH);
 
   private ShopTime() {}
 
@@ -26,9 +26,9 @@ public final class ShopTime {
     return TEXT.format(day);
   }
 
-  /** "25 Mar 2027, 18:30" */
+  /** "25 Mar 2027, 6:30 pm" */
   public static String textWithTime(Instant moment) {
-    return TEXT_WITH_TIME.format(moment.atZone(ZONE));
+    return TEXT_WITH_TIME.format(moment.atZone(ZONE)).replace("AM", "am").replace("PM", "pm");
   }
 
   /** "10 am – 12 pm", as the pages write it. */

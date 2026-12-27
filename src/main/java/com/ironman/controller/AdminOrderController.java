@@ -1,5 +1,8 @@
 package com.ironman.controller;
 
+import com.ironman.service.CountService;
+import com.ironman.dto.order.CountChangeResponse;
+import com.ironman.dto.order.CountChangeRequest;
 import com.ironman.config.Needs;
 import com.ironman.config.Right;
 import com.ironman.dto.order.ExtraPiecesRequest;
@@ -34,6 +37,7 @@ public class AdminOrderController {
   private final PieceService pieceService;
   private final PaymentService paymentService;
   private final StopWorkService stopWorkService;
+  private final CountService countService;
 
   @Needs(Right.SEE_ALL_ORDERS)
   @GetMapping("/notes")
@@ -79,6 +83,27 @@ public class AdminOrderController {
   @PostMapping("/{id}/never-came")
   public OrderResponse neverCame(@PathVariable UUID id, @Valid @RequestBody NeverCameRequest request) {
     return pieceService.neverCame(id, request);
+  }
+
+  /** What can still be changed about the count. */
+  @Needs(Right.PLAN_WORK)
+  @GetMapping("/{id}/count")
+  public CountChangeResponse count(@PathVariable UUID id) {
+    return countService.now(id);
+  }
+
+  /** The new total, before the customer says yes. Nothing is changed. */
+  @Needs(Right.PLAN_WORK)
+  @PostMapping("/{id}/count/total")
+  public CountChangeResponse.Total countTotal(@PathVariable UUID id, @Valid @RequestBody CountChangeRequest request) {
+    return countService.total(id, request);
+  }
+
+  /** The count was wrong, and the customer has said yes to another one in a call. */
+  @Needs(Right.PLAN_WORK)
+  @PostMapping("/{id}/count")
+  public OrderResponse changeCount(@PathVariable UUID id, @Valid @RequestBody CountChangeRequest request) {
+    return countService.change(id, request);
   }
 
   /** The customer wants to cancel, and the clothes are with us already. */

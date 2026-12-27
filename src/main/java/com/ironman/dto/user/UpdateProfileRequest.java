@@ -10,7 +10,7 @@ import jakarta.validation.constraints.Size;
  * @param currentPassword needed if the phone number or the e-mail address changes, because they sign in
  */
 public record UpdateProfileRequest(
-    @NotBlank @Size(max = 120) String fullName,
+    @NotBlank @Size(max = 120) @Pattern(regexp = "(?s).*\\p{L}.*", message = "Please write a name, not only a number.") String fullName,
     String phone,
     @Email String email,
     String profilePictureUrl,

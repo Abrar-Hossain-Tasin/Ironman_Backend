@@ -65,7 +65,7 @@ public class StopWorkService {
     order.setStopReason(reason.trim());
     historyService.orderChanged(id, "order", id, "stopped", null, "asked", reason.trim());
     if (order.getStatus().compareTo(OrderStatus.sorted) < 0) {
-      order.getPieces().forEach(piece -> piece.setDoneWhenStopped(DoneWhenStopped.nothing));
+      nothingIsDone(order);
       isCounted(order, me);
     } else {
       notificationService.notifyShop(MessageKind.stopped, order, null, "Stop: " + order.getOrderNumber(),
@@ -89,10 +89,15 @@ public class StopWorkService {
     if (given.size() != request.lines().size() || !given.keySet().equals(new HashSet<>(lines.stream().map(OrderItem::getId).toList()))) {
       throw new BadRequestException("Please load the page again and count every line.");
     }
-    order.getPieces().forEach(piece -> piece.setDoneWhenStopped(DoneWhenStopped.nothing));
+    nothingIsDone(order);
     lines.forEach(item -> count(order, item, given.get(item.getId())));
     isCounted(order, principalService.currentUser());
     return ShopOrderResponse.from(order);
+  }
+
+  /** Pieces that never came to us, or that the office has taken off the count, are not part of it. */
+  private static void nothingIsDone(LaundryOrder order) {
+    order.getPieces().stream().filter(piece -> !PieceMark.NEVER_HERE.contains(piece.getMark())).forEach(piece -> piece.setDoneWhenStopped(DoneWhenStopped.nothing));
   }
 
   private void count(LaundryOrder order, OrderItem item, FinishedRequest.Line line) {

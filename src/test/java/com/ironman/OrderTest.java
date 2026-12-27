@@ -96,6 +96,9 @@ class OrderTest extends ApiTest {
         .allSatisfy(step -> assertThat(step).containsOnlyKeys("part", "status", "timestamp"));
 
     String wrong = digits.equals("0000") ? "1111" : "0000";
+    // As somebody types it from a message
+    visitor().get("/tracking/" + number.toLowerCase().replace("-", "%20") + "?phone=" + digits).ok();
+    visitor().get("/tracking/" + number.replace("-", "") + "?phone=" + digits).ok();
     String answer = visitor().get("/tracking/" + number + "?phone=" + wrong).refused(404).text("$.detail");
     assertThat(visitor().get("/tracking/IRM-20200101-0001?phone=" + digits).refused(404).text("$.detail")).isEqualTo(answer);
     visitor().get("/tracking/" + number).refused(404);
@@ -110,7 +113,7 @@ class OrderTest extends ApiTest {
   void thePriceIsAskedBeforeBooking() {
     var shop = shop();
     var customer = customer();
-    var quote = customer.api().post("/orders/quote", "items", List.of(shop.item(2, "Shirt", "Wash"), shop.item(1, "Suit", "Dry Clean"))).ok();
+    var quote = customer.api().post("/orders/quote", "items", List.of(shop.item(2, "Shirt", "Wash"), shop.item(1, "Suit (coat and trousers)", "Dry Clean"))).ok();
     assertThat(quote.<List<Double>>read("$.lines[*].unitPrice")).containsExactly(35.0, 400.0);
     assertThat(quote.<List<Double>>read("$.lines[*].subtotal")).containsExactly(70.0, 400.0);
     assertThat(quote.money("$.total")).isEqualByComparingTo("470");

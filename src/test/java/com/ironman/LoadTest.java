@@ -38,7 +38,7 @@ class LoadTest extends ApiTest {
     for (int i = 0; i < 4; i++) {
       shop.deliveredOrder(first);
     }
-    UUID mixed = shop.packed(first, shop.item(1, "Suit", "Dry Clean"), shop.item(4, "Shirt", "Wash+Iron"), shop.item(6, "Pant", "Iron"));
+    UUID mixed = shop.packed(first, shop.item(1, "Suit (coat and trousers)", "Dry Clean"), shop.item(4, "Shirt", "Wash+Iron"), shop.item(6, "Pant", "Iron"));
     var due = shop.seenByOffice(mixed).money("$.money.due");
     shop.handOut(mixed, due).ok();
     shop.handOver(mixed, due, due, null, null).ok();
@@ -83,7 +83,7 @@ class LoadTest extends ApiTest {
   /** From the booking to the money, by the hands of everybody who takes part. */
   private void oneOrder(Shop shop, int n) {
     Person customer = customer();
-    UUID order = n % 3 == 0 ? shop.packed(customer, shop.item(1, "Suit", "Dry Clean"), shop.item(5, "Shirt", "Wash+Iron"))
+    UUID order = n % 3 == 0 ? shop.packed(customer, shop.item(1, "Suit (coat and trousers)", "Dry Clean"), shop.item(5, "Shirt", "Wash+Iron"))
         : shop.packed(customer, shop.item(3 + n % 4, "Shirt", "Iron"), shop.item(2, "Pant", "Wash+Iron"));
     var due = shop.seenBy(customer, order).money("$.money.due");
     shop.handOut(order, due).ok();

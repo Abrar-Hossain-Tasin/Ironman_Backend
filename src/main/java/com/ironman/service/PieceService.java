@@ -95,7 +95,7 @@ public class PieceService {
     var differences = new ArrayList<String>();
     countedLines(order, request).forEach((item, there) -> {
       count.getLines().add(new PieceCount.Line(item, there));
-      List<Piece> fromTheDoor = order.getPieces().stream().filter(piece -> piece.isOf(item)).toList();
+      List<Piece> fromTheDoor = order.getPieces().stream().filter(piece -> piece.isOf(item) && !PieceMark.NEVER_HERE.contains(piece.getMark())).toList();
       fromTheDoor.stream().skip(there).forEach(piece -> piece.isMissing(WITH_THE_BAG, order.visit(StopKind.pickup).getDeliveryMan()));
       for (int extra = fromTheDoor.size(); extra < there; extra++) {
         order.getPieces().add(pieceRepository.save(Piece.foundInTheBag(item)));
@@ -112,14 +112,15 @@ public class PieceService {
     }
     order.getCounts().add(countRepository.save(count));
     orderSteps.opened(order, me);
+    order.getPieces().stream().filter(piece -> piece.getMark() == PieceMark.missing).forEach(piece -> orderSteps.event(order, "missing", nameOf(piece.getItem()), me));
     order.getItems().forEach(item -> order.getPieces().stream().filter(piece -> piece.isOf(item) && piece.isHere())
         .forEach(piece -> piece.setTagNumber(pieceRepository.nextTag())));
     if (!differences.isEmpty()) {
       notificationService.notifyAdmins(MessageKind.pieces, order, count.getId(), "Other count in the shop: " + order.getOrderNumber(),
-          "Door: " + total(order.doorCount()) + ", " + order.doorCount().getCountedBy().getFullName() + ". Shop: " + total(count) + ", "
+          (order.agreedCount() == order.doorCount() ? "Door: " : "Agreed in a call: ") + total(order.agreedCount()) + ", " + order.agreedCount().getCountedBy().getFullName() + ". Shop: " + total(count) + ", "
               + me.getFullName() + ". " + String.join(" ", differences));
       notificationService.notifyUser(order.getCustomer(), MessageKind.pieces, order, count.getId(), "Another count in the shop: " + order.getOrderNumber(),
-          "At the door we counted " + total(order.doorCount()) + ", in the shop " + total(count) + " pieces. " + (tooFew ? "We look for what is missing. " : "")
+          (order.agreedCount() == order.doorCount() ? "At the door we counted " : "In our call we agreed on ") + total(order.agreedCount()) + ", in the shop " + total(count) + ". " + (tooFew ? "We look for what is missing. " : "")
               + (tooMany ? "We ask you about what is too much. " : "") + "You hear from us.");
     }
     return ShopOrderResponse.from(order);
@@ -271,6 +272,9 @@ public class PieceService {
     if (piece.getMark() == PieceMark.again_ironing) {
       tellIroner(piece, reason);
     }
+    if (!principalService.may(Right.LEAD_SHOP)) {
+      notificationService.notifyShiftLeads(MessageKind.stain, order, null, "Sent back by the final check: " + order.getOrderNumber(), nameWithTag(piece) + ": " + reason + ".");
+    }
     return ShopOrderResponse.from(order);
   }
 
@@ -290,7 +294,7 @@ public class PieceService {
   public List<SinglePieceResponse> singlePieces() {
     User me = principalService.currentUser();
     return orderRepository.findWithSinglePieces(PieceMark.ASIDE).stream().sorted(Comparator.comparing(LaundryOrder::dueAt).thenComparing(LaundryOrder::getOrderNumber))
-        .flatMap(order -> order.getPieces().stream().filter(piece -> piece.isInTheShop() && (piece.isAside() || piece.isLate()))
+        .flatMap(order -> order.getPieces().stream().filter(piece -> piece.isInTheShop() && (piece.isAside() || piece.isLate() || piece.isRefusedAlone()))
             .filter(piece -> principalService.may(Right.PACK) || isFor(me, piece))
             .map(piece -> SinglePieceResponse.from(order, piece))).toList();
   }
@@ -430,6 +434,7 @@ public class PieceService {
     // At the final check it is missed by the packer. The one who had it before is the ironer
     piece.isMissing(place.getPlace(), last != null ? last : piece.ironedBy());
     LaundryOrder order = part.getOrder();
+    orderSteps.event(order, "missing", nameOf(piece.getItem()), principalService.currentUser());
     notificationService.notifyAdmins(MessageKind.pieces, order, null, "A piece is missing: " + order.getOrderNumber(),
         nameOf(piece.getItem()) + (piece.getLastPerson() == null ? "." : ", last with " + piece.getLastPerson().getFullName() + "."));
     notificationService.notifyUser(order.getCustomer(), MessageKind.pieces, order, null, "We are looking for a piece: " + order.getOrderNumber(),
@@ -461,6 +466,7 @@ public class PieceService {
     } else if (part.getStep() == PartStep.ready) {
       notReadyAnyMore(part, me);
     }
+    orderSteps.event(order, "found", nameOf(piece.getItem()), me);
     notificationService.notifyAdmins(MessageKind.pieces, order, null, "Found: " + order.getOrderNumber(), nameOf(piece.getItem()) + ", by " + me.getFullName() + ".");
     notificationService.notifyUser(order.getCustomer(), MessageKind.pieces, order, null, "Found: " + order.getOrderNumber(), nameOf(piece.getItem()) + " is here and goes on.");
     return ShopOrderResponse.from(order);
@@ -562,7 +568,7 @@ public class PieceService {
   }
 
   /** What the customer and the office have agreed on in a call counts from now on. */
-  private PieceCount officeCount(LaundryOrder order, String agreedName, BigDecimal total, String reason) {
+  PieceCount officeCount(LaundryOrder order, String agreedName, BigDecimal total, String reason) {
     var count = new PieceCount();
     count.setOrder(order);
     count.setKind(CountKind.office);
@@ -608,7 +614,7 @@ public class PieceService {
     return found;
   }
 
-  private static int total(PieceCount count) {
+  static int total(PieceCount count) {
     return count.getLines().stream().mapToInt(PieceCount.Line::getQuantity).sum();
   }
 

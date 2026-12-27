@@ -1,6 +1,7 @@
 package com.ironman.service;
 
 import com.ironman.config.Right;
+import com.ironman.dto.money.CashOfficeResponse;
 import com.ironman.config.ShopTime;
 import com.ironman.dto.common.ReportSummaryResponse;
 import com.ironman.dto.common.ReportSummaryResponse.CollectorRow;
@@ -38,6 +39,7 @@ public class ReportService {
   private final OrderItemRepository orderItemRepository;
   private final PaymentRepository paymentRepository;
   private final MoneyPlaceRepository placeRepository;
+  private final CashService cashService;
 
   @Transactional(readOnly = true)
   public ReportSummaryResponse summary(int windowDays) {
@@ -69,6 +71,7 @@ public class ReportService {
     var summary = new ReportSummaryResponse(days, all, brought, cancelled, finished == 0 ? null : brought * 100.0 / finished,
         received, refunds, received.subtract(refunds), sum(money, MoneyPlaceRepository.Day::getSpent),
         sum(money, MoneyPlaceRepository.Day::getWages), paymentRepository.sumToCheck(),
+        cashService.men().stream().map(CashOfficeResponse.Man::before).filter(before -> before.signum() > 0).reduce(BigDecimal.ZERO, BigDecimal::add),
         all == cancelled ? BigDecimal.ZERO : booked.divide(BigDecimal.valueOf(all - cancelled), 0, RoundingMode.HALF_UP),
         topServices, collectors, daily);
     return principalService.may(Right.CHECK_PAYMENTS) ? summary : summary.withoutMoney();

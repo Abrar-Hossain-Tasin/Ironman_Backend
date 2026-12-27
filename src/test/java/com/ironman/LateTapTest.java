@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -120,6 +121,27 @@ class LateTapTest extends ApiTest {
     assertThat(waiting(shop, order)).isEmpty();
   }
 
+  /** He has the clothes in his hands. His list names them until the office has looked at it. */
+  @Test
+  void theBagOfAnOrderThatWasCancelledMeanwhileStaysOnHisList() {
+    var shop = shop();
+    var nusrat = customer();
+    UUID order = shop.book(nusrat, shop.item(2, "Shirt", "Iron"));
+    var man = shop.delivery().api();
+    nusrat.api().put("/orders/" + order + "/cancel", "reason", "Not needed").ok();
+    var body = late(shop.count(order, 80, 2), 5);
+    man.post("/delivery/stops/" + shop.pickup(order) + "/count", body).refused(409);
+    String mine = "$.bags[?(@.orderId=='" + order + "')]";
+    var list = man.get("/delivery/stops").ok();
+    assertThat(list.<List<Object>>read(mine + ".bagNumber")).containsExactly(body.get("bagNumber"));
+    assertThat(list.<List<Integer>>read(mine + ".pieces")).containsExactly(2);
+    assertThat(list.<List<Boolean>>read(mine + ".apart")).containsExactly(true);
+
+    var entry = waiting(shop, order).get(0);
+    shop.operations().api().put("/admin/phones/taps/" + entry.get("id") + "/settle", "reason", "Brought back to the customer").ok();
+    assertThat(man.get("/delivery/stops").ok().<List<Object>>read(mine)).isEmpty();
+  }
+
   @Test
   void ifTheOtherManHasBegunTheOfficeDecides() {
     var shop = shop();
@@ -165,14 +187,14 @@ class LateTapTest extends ApiTest {
     var customer = customer();
     UUID paidTwice = shop.packed(customer, shop.item(1, "Shirt", "Iron"));
     shop.handOut(paidTwice, 60).ok();
-    customer.api().post("/orders/" + paidTwice + "/payments/bkash", "transactionId", "LATE" + System.nanoTime() % 10_000_000).ok();
+    customer.api().post("/orders/" + paidTwice + "/payments/bkash", "transactionId", "B" + (100_000_000 + System.nanoTime() % 900_000_000)).ok();
     late(shop, paidTwice, handover(60, 60, 0, null, 20)).ok();
     assertThat(shop.seenByOffice(paidTwice).text("$.status")).isEqualTo("delivered");
     assertThat(waiting(shop, paidTwice)).extracting(entry -> entry.get("why")).containsExactly("total_differs");
     assertThat(count("select count(*) from order_problems where order_id = ? and kind = 'money_to_give_back'", paidTwice)).isEqualTo(1);
 
     // A bKash number that has paid for another order already
-    String used = "USED" + System.nanoTime() % 10_000_000;
+    String used = "U" + (100_000_000 + System.nanoTime() % 900_000_000);
     UUID first = shop.packed(customer(), shop.item(1, "Shirt", "Iron"));
     shop.handOut(first, 60).ok();
     shop.handOver(first, 60, 0, 60, used).ok();
@@ -182,6 +204,7 @@ class LateTapTest extends ApiTest {
     assertThat(db.queryForObject("select less_paid_reason from stops where order_id = ? and kind = 'delivery'", String.class, second)).contains("bKash");
     assertThat(count("select count(*) from order_problems where order_id = ? and kind = 'delivered_not_paid'", second)).isEqualTo(1);
     assertThat(waiting(shop, second)).hasSize(1);
+    assertThat(shop.delivery().api().get("/delivery/stops").ok().<List<String>>read("$..[?(@.orderId=='" + second + "')].lessPaid")).filteredOn(Objects::nonNull).singleElement().asString().contains("bKash");
     // The delivery man thinks that he was paid, so he hears it too
     String number = db.queryForObject("select order_number from orders where id = ?", String.class, second);
     assertThat(shop.delivery().api().get("/notifications").ok().<List<String>>read("$..[?(@.title=='Not paid in full: " + number + "')].body"))

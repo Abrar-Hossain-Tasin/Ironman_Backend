@@ -1,5 +1,7 @@
 package com.ironman.dto.pricing;
 
+import com.ironman.model.PhoneOrderCopy;
+import com.ironman.config.SaysWhy;
 import com.ironman.config.WholeTaka;
 import com.ironman.model.BkashKind;
 import com.ironman.model.DiscountType;
@@ -9,7 +11,6 @@ import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -40,5 +41,6 @@ public record NumbersRequest(
     BkashKind bkashKind,
     @Size(max = 20) String shopPhone,
     @Email @Size(max = 200) String shopEmail,
+    PhoneOrderCopy phoneOrderCopy,
     @NotNull Boolean payCutsAllowed,
-    @NotBlank @Size(max = 500) String reason) {}
+    @SaysWhy @Size(max = 500) String reason) {}

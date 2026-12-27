@@ -1,5 +1,6 @@
 package com.ironman.service;
 
+import com.ironman.dto.shop.JustDoneResponse;
 import com.ironman.config.BadRequestException;
 import com.ironman.config.NotFoundException;
 import com.ironman.config.Right;
@@ -21,6 +22,7 @@ import com.ironman.model.StopKind;
 import com.ironman.model.User;
 import com.ironman.repository.HandoverRepository;
 import com.ironman.repository.LaundryOrderRepository;
+import com.ironman.repository.OrderTrackingRepository;
 import com.ironman.repository.UserRepository;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,6 +32,8 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -48,6 +52,7 @@ public class ShopFloorService {
   private final HandoverRepository handoverRepository;
   private final UserRepository userRepository;
   private final OrderSteps orderSteps;
+  private final OrderTrackingRepository tracking;
   private final NotificationService notificationService;
 
   // ── Bags in ──────────────────────────────────────────────────────────────────
@@ -177,21 +182,24 @@ public class ShopFloorService {
     return ShopOrderResponse.from(part.getOrder());
   }
 
-  /** "Washed" was a wrong tap. Later the shift lead moves it. */
+  /** "Washed" or "Start washing" was a wrong tap. Later the shift lead moves it. */
   @Transactional
   public ShopOrderResponse notWashed(UUID id) {
     OrderPart part = lockWashing(id);
-    if (part.getStep() == PartStep.cleaning && part.getWashedAt() != null && part.getWashedAt().isAfter(Instant.now().minus(WRONG_TAP))) {
+    if (isWashedLately(part)) {
       part.setWashedAt(null);
+      return ShopOrderResponse.from(part.getOrder());
+    }
+    if (isStartedLately(part)) {
+      orderSteps.part(part, PartStep.sorted, principalService.currentUser());
       return ShopOrderResponse.from(part.getOrder());
     }
     return undone(part, PartStep.cleaning);
   }
 
-  /** The packer has not looked at it yet, so it is as if nothing had happened. The history has both taps. */
+  /** As if nothing had happened. The history has both taps. */
   private ShopOrderResponse undone(OrderPart part, PartStep before) {
-    if (part.getStep() != PartStep.final_check || part.stepBefore() != before || part.getStepSince().isBefore(Instant.now().minus(WRONG_TAP))
-        || part.piecesTogether().stream().anyMatch(piece -> piece.getArrivedAt() != null)) {
+    if (!canBeUndone(part, before)) {
       throw new BadRequestException("This cannot be taken back any more. Please tell the shift lead.");
     }
     orderSteps.part(part, before, principalService.currentUser());
@@ -210,7 +218,54 @@ public class ShopFloorService {
 
   @Transactional(readOnly = true)
   public List<ShopOrderResponse> myIroning() {
-    return firstDueFirst(orderRepository.findIronedBy(principalService.currentUser().getId()));
+    UUID me = principalService.currentUser().getId();
+    return firstDueFirst(orderRepository.findIronedBy(me)).stream().map(order -> order.onlyIronedBy(me)).toList();
+  }
+
+  // ── A wrong tap ──────────────────────────────────────────────────────────────
+
+  /** What was washed a moment ago and can still be taken back, the last one first. Also after the page was opened again. */
+  @Transactional(readOnly = true)
+  public List<JustDoneResponse> justWashed() {
+    return justDone(part -> part.getKind() == PartKind.laundry && (isWashedLately(part) || isStartedLately(part) || canBeUndone(part, PartStep.cleaning)),
+        part -> part.getWashedAt() == null ? part.getStepSince() : part.getWashedAt());
+  }
+
+  /** The same for the own ironing. */
+  @Transactional(readOnly = true)
+  public List<JustDoneResponse> justIroned() {
+    UUID me = principalService.currentUser().getId();
+    return justDone(part -> part.getIroner() != null && part.getIroner().getId().equals(me) && canBeUndone(part, PartStep.ironing) && hasTapped(me, part), OrderPart::getStepSince);
+  }
+
+  private List<JustDoneResponse> justDone(Predicate<OrderPart> wanted, Function<OrderPart, Instant> since) {
+    return orderRepository.findPartsDoneSince(Instant.now().minus(WRONG_TAP)).stream().filter(part -> !part.getOrder().waitsForTheYes()).filter(wanted)
+        .sorted(Comparator.comparing(since).reversed()).map(part -> new JustDoneResponse(part.getId(), part.getOrder().getOrderNumber(), part.getOrder().busyParts().size() > 1 ? part.getKind() : null,
+            isStartedLately(part), since.apply(part),
+            since.apply(part).plus(WRONG_TAP))).toList();
+  }
+
+  private static boolean isWashedLately(OrderPart part) {
+    return part.getStep() == PartStep.cleaning && part.getWashedAt() != null && part.getWashedAt().isAfter(Instant.now().minus(WRONG_TAP));
+  }
+
+  /** In the machine for a moment only. Dry cleaning is not on this list. */
+  private static boolean isStartedLately(OrderPart part) {
+    return part.getKind() == PartKind.laundry && part.getStep() == PartStep.cleaning && part.getWashedAt() == null && part.stepBefore() == PartStep.sorted
+        && part.getStepSince().isAfter(Instant.now().minus(WRONG_TAP));
+  }
+
+  /** What the shift lead has moved is no wrong tap of the ironer. */
+  private boolean hasTapped(UUID person, OrderPart part) {
+    return tracking.findByOrderIdOrderByTimestampAscSavedAtAsc(part.getOrder().getId()).stream()
+        .filter(line -> PartStep.final_check.name().equals(line.getStatus()) && (line.getPart() == null || line.getPart() == part.getKind()))
+        .reduce((first, last) -> last).map(line -> line.getUpdatedBy() != null && line.getUpdatedBy().getId().equals(person)).orElse(false);
+  }
+
+  /** The packer has not looked at it yet. */
+  private static boolean canBeUndone(OrderPart part, PartStep before) {
+    return part.getStep() == PartStep.final_check && part.stepBefore() == before && !part.getStepSince().isBefore(Instant.now().minus(WRONG_TAP))
+        && part.piecesTogether().stream().allMatch(piece -> piece.getArrivedAt() == null);
   }
 
   /** Once for the whole order. The clothes go to the final check. */
@@ -232,6 +287,9 @@ public class ShopFloorService {
     OrderPart part = lockPart(id, null);
     if (part.getIroner() == null || !part.getIroner().getId().equals(principalService.currentUser().getId())) {
       throw new NotFoundException("This is not on your list.");
+    }
+    if (!hasTapped(principalService.currentUser().getId(), part)) {
+      throw new BadRequestException("The shift lead has moved this order. Please talk to them.");
     }
     return undone(part, PartStep.ironing);
   }

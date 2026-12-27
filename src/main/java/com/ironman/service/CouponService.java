@@ -15,6 +15,7 @@ import com.ironman.repository.CouponRedemptionRepository;
 import com.ironman.repository.CouponRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,7 +47,7 @@ public class CouponService {
    */
   @Transactional(readOnly = true)
   public Applied check(String code, BigDecimal services, User customer) {
-    return isEmpty(code) ? null : checked(couponRepository.findByCodeIgnoreCase(code.trim()), services, customer);
+    return isEmpty(code) ? null : checked(couponRepository.findByCodeIgnoreCase(plain(code)), services, customer);
   }
 
   /** For a booking: the coupon is locked until the order is saved, so two people cannot take the last use. */
@@ -126,7 +127,7 @@ public class CouponService {
       throw new BadRequestException("Coupon usage limit reached");
     }
     if (services.compareTo(coupon.getMinOrderAmount()) < 0) {
-      throw new BadRequestException("Minimum order amount for this coupon is " + MoneyService.text(coupon.getMinOrderAmount()));
+      throw new BadRequestException("Minimum order amount for this coupon is " + MoneyService.text(coupon.getMinOrderAmount()) + ", and only the price of the work counts.");
     }
     if (redemptionRepository.countUses(coupon.getId(), customer.getId()) >= coupon.getMaxUsesPerUser()) {
       throw new BadRequestException("You have already used this coupon");
@@ -140,7 +141,7 @@ public class CouponService {
 
   @Transactional
   public CouponResponse create(CouponRequest request) {
-    if (couponRepository.findByCodeIgnoreCase(request.code()).isPresent()) {
+    if (couponRepository.findByCodeIgnoreCase(plain(request.code())).isPresent()) {
       throw new BadRequestException("Coupon code already exists");
     }
     Coupon coupon = new Coupon();
@@ -159,11 +160,11 @@ public class CouponService {
       throw new BadRequestException("Please write down why this coupon is changed.");
     }
     var before = whatCanChange(coupon);
-    String description = coupon.getDescription();
+    var description = Arrays.asList(coupon.getDescription(), coupon.getDescriptionBn());
     apply(coupon, request);
     coupon.setUpdatedAt(Instant.now());
     whatCanChange(coupon).forEach((what, value) -> historyService.changedIfOther(HISTORY, id, what, before.get(what), value, request.reason()));
-    if (!Objects.equals(description, coupon.getDescription())) {
+    if (!description.equals(Arrays.asList(coupon.getDescription(), coupon.getDescriptionBn()))) {
       // Somebody's name can stand in it, and the history keeps everything. So it says only that it changed
       historyService.changed(HISTORY, id, "description", null, null, request.reason().trim());
     }
@@ -201,6 +202,12 @@ public class CouponService {
         })
         .map(CouponResponse::from)
         .toList();
+  }
+
+  /** The codes that this customer cannot use any more, so nobody advertises them to them. */
+  @Transactional(readOnly = true)
+  public List<String> usedUpBy(User customer) {
+    return couponRepository.findAll().stream().filter(one -> redemptionRepository.countUses(one.getId(), customer.getId()) >= one.getMaxUsesPerUser()).map(Coupon::getCode).toList();
   }
 
   /** What everybody may know and can use at this moment. */
@@ -248,6 +255,12 @@ public class CouponService {
     return values;
   }
 
+  /** Typed with a Bangla keyboard, "NEW২০" is the same as "NEW20". */
+  private static String plain(String code) {
+    return code.trim().codePoints().map(sign -> sign >= '০' && sign <= '৯' ? sign - '০' + '0' : sign)
+        .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
+  }
+
   /** 10 and 10.00 are the same. */
   private static String number(BigDecimal value) {
     return value.stripTrailingZeros().toPlainString();
@@ -260,8 +273,9 @@ public class CouponService {
     if (request.validFrom() != null && request.validTo() != null && !request.validTo().isAfter(request.validFrom())) {
       throw new BadRequestException("The coupon has to end after it begins.");
     }
-    coupon.setCode(request.code().trim().toUpperCase());
+    coupon.setCode(plain(request.code()).toUpperCase());
     coupon.setDescription(request.description());
+    coupon.setDescriptionBn(isEmpty(request.descriptionBn()) ? null : request.descriptionBn().trim());
     coupon.setDiscountType(request.discountType());
     coupon.setDiscountValue(request.discountValue());
     coupon.setMinOrderAmount(request.minOrderAmount() == null

@@ -99,8 +99,11 @@ public class ReceiptPdfService {
     title.setSpacingAfter(2f);
     document.add(title);
     Paragraph meta = new Paragraph(say.apply("Number " + receipt.number() + ", " + moment(receipt.issuedAt())), metaFont);
-    meta.setSpacingAfter(14f);
     document.add(meta);
+    // The number stays, but a payment can come or fail later. So every copy says how old it is
+    Paragraph copy = new Paragraph(say.apply("This copy is from " + moment(Instant.now()) + ". A newer copy replaces it."), plain(9, Color.GRAY));
+    copy.setSpacingAfter(14f);
+    document.add(copy);
   }
 
   private void addCustomerAndOrderBlock(Document document, Receipt receipt, UnaryOperator<String> say) {
@@ -152,10 +155,15 @@ public class ReceiptPdfService {
     totalRow(table, say.apply("TOTAL (BDT)"), format(receipt.total()), accent);
     receipt.payments().forEach(payment -> summaryRow(table, say.apply((payment.method() == PaidWith.cash ? "Cash" : "bKash " + payment.transactionId())
         + ", " + moment(payment.collectedAt()) + ", from " + payment.paidBy()
-        + (payment.state() == PaymentState.to_check ? ", not checked yet" : "")), format(payment.amount()), cellFont));
+        + switch (payment.state()) {
+          case to_check -> ", not checked yet";
+          case not_found -> ", not found, so it does not count";
+          default -> "";
+        }), format(payment.amount()), cellFont));
     optionalRow(table, say.apply("Given back"), receipt.money().refunded(), "-", cellFont);
-    BigDecimal due = receipt.money().due();
-    totalRow(table, say.apply(due.signum() < 0 ? "YOU GET BACK (BDT)" : "STILL DUE (BDT)"), format(due.abs()), accent);
+    // What nobody has looked up yet is no money that the shop has
+    BigDecimal due = receipt.money().due().add(receipt.money().notChecked());
+    totalRow(table, say.apply(due.signum() < 0 ? "YOU GET BACK (BDT)" : receipt.money().notChecked().signum() > 0 ? "DUE UNTIL BKASH IS CHECKED (BDT)" : "STILL DUE (BDT)"), format(due.abs()), accent);
     document.add(table);
   }
 
@@ -218,7 +226,7 @@ public class ReceiptPdfService {
       drawLogo(cb, page, document);
 
       Font footerFont = plain(8, Color.WHITE);
-      String footer = Stream.of(brand.address(), receipt.shopPhone(), receipt.shopEmail(), brand.website())
+      String footer = Stream.of(brand.address(), receipt.shopPhone(), receipt.shopEmail(), brand.websiteToRead())
           .filter(line -> line != null && !line.isBlank()).collect(Collectors.joining(" • "));
       com.lowagie.text.pdf.ColumnText.showTextAligned(
           cb, Element.ALIGN_CENTER, new Phrase(footer, footerFont),

@@ -50,7 +50,7 @@ class BookingTest extends ApiTest {
     var shop = shop();
     var customer = customer();
     var order = shop.tryToBook(customer, null,
-        shop.item(1, "Suit", "Dry Clean", "hanger", "  Old stain, left sleeve "),
+        shop.item(1, "Suit (coat and trousers)", "Dry Clean", "hanger", "  Old stain, left sleeve "),
         shop.item(2, "Shirt", "Wash+Iron", "hanger", null),
         shop.item(2, "Shirt", "Wash+Iron", "fold", null)).ok();
     assertThat(order.money("$.totalAmount")).isEqualByComparingTo("600");
@@ -255,8 +255,10 @@ class BookingTest extends ApiTest {
     var shirt = shop.item(1, "Shirt", "Iron");
     UUID order = shop.tryToBook(customer, "LASTONE", visits, shirt).ok().id();
     long left = placesLeft(Shop.day(17), 5);
+    assertThat(customer.api().get("/coupons/used").ok().<List<String>>read("$")).containsExactly("LASTONE"); // so its offer is not shown to them
     shop.tryToBook(customer(), "LASTONE", shirt).refused(400);
     customer.api().put("/orders/" + order + "/cancel").ok();
+    assertThat(customer.api().get("/coupons/used").ok().<List<String>>read("$")).isEmpty();
     assertThat(placesLeft(Shop.day(17), 5)).isEqualTo(left + 1);
     assertThat(shop.operations().api().get("/admin/stops?day=" + Shop.day(17)).ok().text()).doesNotContain(order.toString());
     assertThat(shop.tryToBook(customer, "LASTONE", visits, shirt).ok().money("$.discountAmount")).isEqualByComparingTo("10");

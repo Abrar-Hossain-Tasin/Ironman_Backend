@@ -10,6 +10,7 @@ import com.ironman.dto.order.QuoteResponse;
 import com.ironman.dto.user.AddressRequest;
 import com.ironman.dto.user.AddressResponse;
 import com.ironman.dto.user.OpenCustomerRequest;
+import com.ironman.dto.user.RenameRequest;
 import com.ironman.dto.user.CustomerDetailResponse;
 import com.ironman.dto.user.CustomerListResponse;
 import com.ironman.dto.user.CustomerSummary;
@@ -84,6 +85,18 @@ public class CustomerService {
     userRepository.saveAndFlush(customer);
     historyService.accountChanged(customer.getId(), "created", null, UserRole.customer, "Order by phone");
     return detail(customer.getId());
+  }
+
+  /** The new name stands on the page. The history says only that it changed, because an entry stays for ever. */
+  @Transactional
+  public CustomerDetailResponse rename(UUID id, RenameRequest request) {
+    User customer = caller(id);
+    if (!customer.getFullName().equals(request.fullName().trim())) {
+      customer.setFullName(request.fullName().trim());
+      userRepository.saveAndFlush(customer);
+      historyService.accountChanged(id, "name", null, null, request.reason().trim());
+    }
+    return detail(id);
   }
 
   @Transactional
