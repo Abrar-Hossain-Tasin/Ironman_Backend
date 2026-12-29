@@ -53,6 +53,9 @@ public enum MessageKind {
   /** A delivery man's phone has sent something that did not fit any more. */
   late_tap("stop"),
 
+  /** No place comes from a delivery man's phone any more. */
+  no_place("stop"),
+
   // For the people who do the work
   visits("stop"),
   bag("bag"),

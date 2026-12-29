@@ -71,6 +71,10 @@ public class SettingsService {
     NUMBERS.put("shop_email", ShopSettings::getShopEmail);
     NUMBERS.put("phone_order_copy", ShopSettings::getPhoneOrderCopy);
     NUMBERS.put("pay_cuts", numbers -> numbers.isPayCutsAllowed() ? "on" : "off");
+    NUMBERS.put("customers_see", numbers -> numbers.isCustomersSeeDeliveryMan() ? "on" : "off");
+    NUMBERS.put("following", numbers -> numbers.isFollowingDeliveryMen() ? "on" : "off");
+    NUMBERS.put("follow_hours", numbers -> textOf(numbers.getFollowFrom(), numbers.getFollowUntil()));
+    NUMBERS.put("standing_minutes", ShopSettings::getStandingMinutes);
     NUMBERS.put("piece_limit", ShopSettings::getDefaultPieceLimit);
     NUMBERS.put("weekly_day_off", ShopSettings::getWeeklyDayOff);
     NUMBERS.put("same_day_pieces", ShopSettings::getSameDayPieces);

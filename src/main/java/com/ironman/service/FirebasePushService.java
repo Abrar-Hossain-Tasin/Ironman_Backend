@@ -115,6 +115,9 @@ public class FirebasePushService implements PushService {
     if (message.order() != null) {
       data.put("order", message.order().toString());
     }
+    if (message.piece() != null) {
+      data.put("piece", message.piece().toString());
+    }
     var body = Map.of("message", Map.of("token", phone, "notification", Map.of("title", message.title(), "body", message.body()), "data", data,
         "android", Map.of("priority", "HIGH", "notification", Map.of("channel_id", "messages"))));
     var headers = new HttpHeaders();

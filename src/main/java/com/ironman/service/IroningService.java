@@ -22,6 +22,7 @@ import com.ironman.repository.IroningRateRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.PieceCheckRepository;
 import com.ironman.repository.PieceCheckRepository.IronedOnADay;
+import com.ironman.repository.PieceCheckRepository.PaidForAType;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -64,8 +65,8 @@ public class IroningService {
     User me = principalService.currentUser();
     var paid = expenseRepository.findTop12ByTakenByIdAndKindAndStruckAtIsNullOrderByPaidAtDesc(me.getId(), ExpenseKind.WAGE).stream().map(WageResponse.Paid::from).toList();
     return count(from, until, me.getId(), true).stream().findFirst()
-        .map(one -> new IroningCountResponse(one.ironerId(), one.ironer(), one.pieces(), one.sentBack(), one.amount(), one.withoutRate(), one.atThePacker(), one.days(), paid))
-        .orElseGet(() -> new IroningCountResponse(me.getId(), me.getFullName(), 0, 0, BigDecimal.ZERO, 0, atThePacker().getOrDefault(me.getId(), 0L), List.of(), paid));
+        .map(one -> new IroningCountResponse(one.ironerId(), one.ironer(), one.pieces(), one.sentBack(), one.amount(), one.withoutRate(), one.atThePacker(), one.days(), one.lines(), paid))
+        .orElseGet(() -> new IroningCountResponse(me.getId(), me.getFullName(), 0, 0, BigDecimal.ZERO, 0, atThePacker().getOrDefault(me.getId(), 0L), List.of(), List.of(), paid));
   }
 
   private List<IroningCountResponse> count(LocalDate from, LocalDate until, UUID ironer, boolean withPay) {
@@ -75,12 +76,16 @@ public class IroningService {
       throw new BadRequestException("Please choose at most " + MOST_DAYS + " days.");
     }
     var atThePacker = atThePacker();
+    var lines = !withPay ? Map.<UUID, List<IroningCountResponse.Line>>of() : checkRepository.countByType(first, last, ironer).stream().collect(Collectors.groupingBy(PaidForAType::getIroner,
+        Collectors.mapping(type -> new IroningCountResponse.Line(type.getClothing(), type.getPieces(), type.getRate(),
+            type.getRate() == null ? null : type.getRate().multiply(BigDecimal.valueOf(type.getPieces()))), Collectors.toList())));
     return checkRepository.count(first, last, ironer).stream().collect(Collectors.groupingBy(IronedOnADay::getIroner, LinkedHashMap::new, Collectors.toList())).values().stream()
         .map(days -> new IroningCountResponse(days.get(0).getIroner(), days.get(0).getName(), days.stream().mapToLong(IronedOnADay::getCounted).sum(),
             days.stream().mapToLong(IronedOnADay::getSentBack).sum(),
             withPay ? days.stream().map(IronedOnADay::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add) : null,
             days.stream().mapToLong(IronedOnADay::getWithoutRate).sum(), atThePacker.getOrDefault(days.get(0).getIroner(), 0L),
-            days.stream().map(day -> new IroningCountResponse.Day(day.getDay(), day.getCounted(), day.getSentBack(), withPay ? day.getAmount() : null)).toList(), List.of()))
+            days.stream().map(day -> new IroningCountResponse.Day(day.getDay(), day.getCounted(), day.getSentBack(), withPay ? day.getAmount() : null)).toList(),
+            lines.getOrDefault(days.get(0).getIroner(), List.of()), List.of()))
         .sorted(Comparator.comparing(IroningCountResponse::ironer)).toList();
   }
 

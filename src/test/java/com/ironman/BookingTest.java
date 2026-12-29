@@ -264,6 +264,19 @@ class BookingTest extends ApiTest {
     assertThat(shop.tryToBook(customer, "LASTONE", visits, shirt).ok().money("$.discountAmount")).isEqualByComparingTo("10");
   }
 
+  /** The price is shown with it, so the booking has to take it too. */
+  @Test
+  void aCouponTypedWithBanglaDigitsIsTakenAtTheBooking() {
+    var shop = shop();
+    shop.owner().api().post("/admin/coupons", "code", "BANGLA10", "discountType", "fixed", "discountValue", 10, "minOrderAmount", 0,
+        "maxUses", 5, "maxUsesPerUser", 1, "active", true).ok();
+    var customer = customer();
+    var booked = shop.tryToBook(customer, " bangla১০ ", shop.item(1, "Shirt", "Iron")).ok();
+    assertThat(booked.money("$.discountAmount")).isEqualByComparingTo("10");
+    assertThat(booked.text("$.couponCode")).isEqualTo("BANGLA10");
+    shop.tryToBook(customer, "BANGLA১০", shop.item(1, "Shirt", "Iron")).refused(400); // the same coupon, so it is used once
+  }
+
   @Test
   void onAFullTimeADayOffOrAFullDayNobodyCanBook() {
     var shop = shop();

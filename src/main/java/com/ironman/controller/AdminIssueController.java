@@ -12,6 +12,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -28,6 +29,12 @@ public class AdminIssueController {
   @GetMapping
   public List<IssueResponse> all() {
     return issueService.all();
+  }
+
+  @Needs(Right.CLAIMS)
+  @PostMapping("/{id}/question")
+  public IssueResponse ask(@PathVariable UUID id, @Valid @RequestBody TextRequest request) {
+    return issueService.ask(id, request.text());
   }
 
   @Needs(Right.CLAIMS)

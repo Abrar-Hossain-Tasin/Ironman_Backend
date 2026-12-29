@@ -9,6 +9,7 @@ import com.ironman.dto.claim.IssueResponse;
 import com.ironman.dto.claim.SolutionRequest;
 import com.ironman.dto.claim.WorthRequest;
 import com.ironman.model.ClaimSolution;
+import com.ironman.model.IssueQuestion;
 import com.ironman.model.IssueStatus;
 import com.ironman.model.IssueType;
 import com.ironman.model.LaundryOrder;
@@ -25,6 +26,7 @@ import com.ironman.model.StopKind;
 import com.ironman.model.StopState;
 import com.ironman.model.User;
 import com.ironman.model.UserRole;
+import com.ironman.repository.IssueQuestionRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.OrderIssueRepository;
 import com.ironman.repository.PhotoRepository;
@@ -51,6 +53,7 @@ public class IssueService {
   private final PrincipalService principalService;
   private final OrderIssueRepository issueRepository;
   private final LaundryOrderRepository orderRepository;
+  private final IssueQuestionRepository questionRepository;
   private final PhotoRepository photoRepository;
   private final PhotoStore photoStore;
   private final OrderAccess orderAccess;
@@ -95,10 +98,10 @@ public class IssueService {
     issueRepository.saveAndFlush(issue);
     orderSteps.event(order, "reported", issue.getPiece() == null ? null : PieceService.nameOf(issue.getPiece().getItem()), me);
     notificationService.notifyAdmins(MessageKind.complaint, order, issue.getId(), "Report: " + order.getOrderNumber(),
-        nameOf(issue) + ": " + issue.getDescription() + ". The answer has to be written until " + ShopTime.textWithTime(issue.getAnswerDueAt()) + ".");
+        nameOf(issue) + ": " + Bangla.typed(issue.getDescription()) + ". The answer has to be written until " + ShopTime.textWithTime(issue.getAnswerDueAt()) + ".");
     if (me.getRole() != UserRole.customer) {
       notificationService.notifyUser(order.getCustomer(), MessageKind.complaint, order, issue.getId(), "Your report: " + order.getOrderNumber(),
-          "We have written it down: " + issue.getDescription() + ". You get our answer in writing within " + hours(order.getSettings().getAnswerHours()) + ".");
+          "We have written it down: " + Bangla.typed(issue.getDescription()) + ". You get our answer in writing within " + hours(order.getSettings().getAnswerHours()) + ".");
     }
     return shown(issue);
   }
@@ -158,6 +161,20 @@ public class IssueService {
     return shown(issue);
   }
 
+  /** By the customer, or by the office for somebody who calls. */
+  @Transactional
+  public IssueResponse answer(UUID id, String words) {
+    OrderIssue issue = lock(id);
+    mustBeOpen(issue);
+    IssueQuestion question = questionRepository.findByIssueIdAndAnswerIsNull(id).orElseThrow(() -> new BadRequestException("This question has an answer already."));
+    question.answered(words.trim(), principalService.currentUser());
+    questionRepository.saveAndFlush(question);
+    LaundryOrder order = issue.getOrder();
+    notificationService.notifyAdmins(MessageKind.complaint, order, question.getId(), "The customer has answered: " + order.getOrderNumber(),
+        nameOf(issue) + ": " + Bangla.typed(question.getAnswer()));
+    return shown(issue);
+  }
+
   @Transactional(readOnly = true)
   public List<IssueResponse> forOrder(UUID orderId) {
     return issueRepository.findByOrderIdOrderByCreatedAtDesc(orderAccess.load(orderId).getId()).stream().map(this::shown).toList();
@@ -179,6 +196,21 @@ public class IssueService {
   @Transactional(readOnly = true)
   public List<IssueResponse> open() {
     return issueRepository.findOpenOrSince(OPEN, Instant.now().plus(Duration.ofDays(1))).stream().map(this::shown).toList();
+  }
+
+  /** A photo, the price, or whether it is the same piece. The day of our answer stays. One question at a time, because each of them is an SMS. */
+  @Transactional
+  public IssueResponse ask(UUID id, String words) {
+    OrderIssue issue = lock(id);
+    mustBeOpen(issue);
+    if (questionRepository.findByIssueIdAndAnswerIsNull(id).isPresent()) {
+      throw new BadRequestException("The customer has not answered the last question yet. Please call.");
+    }
+    var question = questionRepository.saveAndFlush(new IssueQuestion(issue, words.trim(), principalService.currentUser()));
+    LaundryOrder order = issue.getOrder();
+    notificationService.notifyUser(order.getCustomer(), MessageKind.question, order, question.getId(), "A question about your report: " + order.getOrderNumber(),
+        nameOf(issue) + ": " + Bangla.typed(question.getQuestion()) + ". Please answer on the page of the order, or call us.");
+    return shown(issue);
   }
 
   /** With the draft of the answer. The owner decides. */
@@ -219,7 +251,7 @@ public class IssueService {
       creditService.giveForMistake(order, piece.getItem().getUnitPrice(), "We mixed up a piece: " + PieceService.nameOf(piece.getItem()));
     }
     notificationService.notifyUser(order.getCustomer(), MessageKind.answer, order, issue.getId(), "Our answer: " + order.getOrderNumber(),
-        issue.getResolutionNotes().replaceFirst("(?<![.!?।])$", ".") + (issue.isToPay() ? " You get " + MoneyService.text(issue.getDecidedAmount())
+        Bangla.typed(issue.getResolutionNotes()) + "." + (issue.isToPay() ? " You get " + MoneyService.text(issue.getDecidedAmount())
             + (freeOfCharge ? ", and the work on this piece costs nothing." : ".") : ""));
     if (issue.isToPay()) {
       notificationService.notifyAccounts(MessageKind.give_back, order, issue.getId(), "To pay: " + order.getOrderNumber(),
@@ -267,7 +299,7 @@ public class IssueService {
     issue.withdraw(principalService.currentUser(), reason);
     issueRepository.flush();
     notificationService.notifyUser(issue.getOrder().getCustomer(), MessageKind.answer, issue.getOrder(), null, "News about " + issue.getOrder().getOrderNumber(),
-        "Our answer about " + nameOf(issue) + " does not count any more: " + reason);
+        "Our answer about " + nameOf(issue) + " does not count any more: " + Bangla.typed(reason));
   }
 
   // ── Pieces that nobody finds ─────────────────────────────────────────────────
@@ -341,7 +373,7 @@ public class IssueService {
 
   IssueResponse shown(OrderIssue issue) {
     boolean forOffice = principalService.may(Right.SEE_ALL_ORDERS);
-    return IssueResponse.from(issue, photoRepository.findByIssueIdOrderByTakenAt(issue.getId()), issue.isToPay() ? issueRepository.sumPaid(issue.getId()) : null, forOffice);
+    return IssueResponse.from(issue, photoRepository.findByIssueIdOrderByTakenAt(issue.getId()), questionRepository.findByIssueIdOrderByAskedAt(issue.getId()), issue.isToPay() ? issueRepository.sumPaid(issue.getId()) : null, forOffice);
   }
 
   static String nameOf(OrderIssue issue) {

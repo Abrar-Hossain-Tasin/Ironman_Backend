@@ -11,6 +11,7 @@ import com.ironman.dto.pricing.DayResponse;
 import com.ironman.dto.pricing.PricingResponse;
 import com.ironman.dto.pricing.ServiceCategoryResponse;
 import com.ironman.dto.pricing.ShopNumbersResponse;
+import com.ironman.service.Brand;
 import com.ironman.service.LandingService;
 import com.ironman.service.PricingService;
 import com.ironman.service.SettingsService;
@@ -39,6 +40,7 @@ public class ServicesController {
   private final PricingService pricingService;
   private final SlotService slotService;
   private final SettingsService settingsService;
+  private final Brand brand;
   private final LandingService landingService;
   private final ShopFaceService shopFaceService;
 
@@ -71,7 +73,7 @@ public class ServicesController {
   /** The delivery charge, the bKash number and the phone number of the shop. */
   @GetMapping("/numbers")
   public ShopNumbersResponse numbers() {
-    return ShopNumbersResponse.from(settingsService.numbers());
+    return ShopNumbersResponse.from(settingsService.numbers(), brand.website());
   }
 
   /**

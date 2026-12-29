@@ -42,6 +42,42 @@ class BanglaTest extends ApiTest {
     assertThat(bangla.in("en", english)).isEqualTo(english);
   }
 
+  /** A person's words stand in ~. They have to arrive as they were typed, and the rest has to be Bangla. */
+  @ParameterizedTest
+  @CsvSource(delimiter = '|', textBlock = """
+      ~We pay BDT 150. Sorry for the work.~. You get BDT 150, and the work on this piece costs nothing. | We pay BDT 150. Sorry for the work. আপনি 150 টাকা পাবেন এবং এই কাপড়ের কাজের জন্য কোনো টাকা লাগবে না।
+      BDT 100 in cash, not BDT 140. Corrected by Rashed: ~I took 2 pieces, 5 Jan, BDT 40~ | নগদে 100 টাকা, 140 টাকা নয়। ঠিক করেছেন Rashed: I took 2 pieces, 5 Jan, BDT 40
+      We have written it down: ~I opened it at 4 pm.~. You get our answer in writing within 24 hours. | আপনার অভিযোগ নথিভুক্ত করা হয়েছে: I opened it at 4 pm. 24 ঘণ্টার মধ্যে আমাদের লিখিত উত্তর পাবেন।
+      ~Is it 3 pieces?~ Please say yes or no on the page of the order, or call us. | Is it 3 pieces? অনুগ্রহ করে অর্ডারের পেজে হ্যাঁ বা না জানান, অথবা আমাদের ফোন করুন।
+      Shirt, Iron: ~Please add a photo of the damage.~. Please answer on the page of the order, or call us. | শার্ট, ইস্ত্রি: অনুগ্রহ করে ক্ষতির একটি ছবি দিন। অনুগ্রহ করে অর্ডারের পাতায় উত্তর দিন, অথবা আমাদের ফোন করুন।
+      Shirt, Iron: ~What did it cost, and how old is it?~ | শার্ট, ইস্ত্রি: এটির দাম কত ছিল, আর কতদিনের পুরোনো?
+      Shirt, Iron: ~The stain is old. A stronger cleaner can harm the cloth. Shall we try it?~ | শার্ট, ইস্ত্রি: দাগটি পুরোনো। বেশি কড়া রাসায়নিকে কাপড়ের ক্ষতি হতে পারে। চেষ্টা করব?
+      Nothing comes from the phone. It has no internet, it is off, or the app is closed. Since 5 Jan. | ফোন থেকে কিছু আসছে না। ইন্টারনেট নেই, ফোন বন্ধ, অথবা অ্যাপ বন্ধ। 5 জানুয়ারি থেকে।
+      “Ready” was tapped by mistake. It is at the final check again. | “তৈরি” ভুলে চাপা হয়েছিল। এটা আবার চূড়ান্ত যাচাইয়ে আছে।
+      Karim tapped by mistake. Please give it to the shop. Order IR-1. | Karim ভুলে চাপ দিয়েছিলেন। ব্যাগটা দোকানে জমা দিন। অর্ডার IR-1।
+      Shirt, Iron, tag 61. It was sent back by mistake. | শার্ট, ইস্ত্রি, ট্যাগ 61। ভুলে ফেরত পাঠানো হয়েছিল।
+      BDT 20 too much was paid. The shop pays for this piece, so the work costs nothing. | 20 টাকা বেশি দেওয়া হয়েছে। দোকান এই কাপড়ের ক্ষতিপূরণ দিচ্ছে, তাই কাজের জন্য কোনো টাকা লাগবে না।
+      """)
+  void whatAPersonHasTypedStaysAsItIs(String english, String inBangla) {
+    String message = java.util.regex.Pattern.compile("~([^~]*)~").matcher(english).replaceAll(found -> Bangla.typed(found.group(1)));
+    assertThat(bangla.in("bn", message)).isEqualTo(inBangla);
+    assertThat(bangla.forCustomer("bn", message)).isEqualTo(inBangla);
+    assertThat(bangla.in("en", message)).isEqualTo(english.replace(".~.", ".").replace("~", "")).isEqualTo(bangla.forCustomer("en", message));
+  }
+
+  /** A key of several sentences was never found, because a message was cut into sentences first. */
+  @Test
+  void everySentenceWithoutPlacesIsFound() throws Exception {
+    var all = new tools.jackson.databind.ObjectMapper().readValue(new org.springframework.core.io.ClassPathResource("texts/messages.bn.json").getInputStream(),
+        new tools.jackson.core.type.TypeReference<java.util.Map<String, String>>() {});
+    all.forEach((english, inBangla) -> {
+      assertThat(inBangla).as(english).doesNotContainPattern("[০-৯]"); // numbers are written 0 to 9 everywhere
+      if (!english.contains("{")) {
+        assertThat(bangla.in("bn", english)).isEqualTo(inBangla);
+      }
+    });
+  }
+
   @Test
   void clothesHaveTheirNameFromThePriceList() {
     String shirt = db.queryForObject("select name from clothing_types where name = 'Shirt'", String.class);

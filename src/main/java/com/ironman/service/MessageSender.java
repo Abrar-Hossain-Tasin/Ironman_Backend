@@ -94,7 +94,8 @@ public class MessageSender {
     // Customers see their order without signing in
     String link = own ? brand.website() + "/track?order=" + order.getOrderNumber() : customer ? null : notificationService.linkTo(message.getNotificationId());
     return new Letter(message.getId(), message.getUser().getId(), message.getWay(), message.getSendTo(),
-        new PushService.Message(message.getTitle(), message.getBody(), message.getNotificationId(), message.getKind(), order == null ? null : order.getId()),
+        new PushService.Message(message.getTitle(), message.getBody(), message.getNotificationId(), message.getKind(), order == null ? null : order.getId(),
+            customer ? null : notificationService.pieceOf(message.getNotificationId())),
         link, message.getUser().getLanguage(), message.getDedupeKey());
   }
 

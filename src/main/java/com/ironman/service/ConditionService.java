@@ -90,12 +90,12 @@ public class ConditionService {
     piece.getConditions().add(conditionRepository.save(condition));
     if (condition.isFoundInWork() && condition.saysWhat()) {
       String what = condition.getMarkNames() == null ? "" : condition.getMarkNames();
-      String text = PieceService.nameWithTag(piece) + ": " + what + (condition.getNote() == null ? "" : (what.isEmpty() ? "" : ". ") + "“" + condition.getNote() + "”")
+      String text = PieceService.nameWithTag(piece) + ": " + what + (condition.getNote() == null ? "" : (what.isEmpty() ? "" : ". ") + "“" + Bangla.typed(condition.getNote()) + "”")
           + ". Seen by " + me.getFullName() + " during the work.";
       LaundryOrder order = piece.getOrder();
       notificationService.notifyAdmins(MessageKind.stain, order, null, "Found on a piece: " + order.getOrderNumber(), text);
       if (me.getRole() == UserRole.owner || !principalService.may(Right.LEAD_SHOP)) {
-        notificationService.notifyShop(MessageKind.stain, order, null, "Found on a piece: " + order.getOrderNumber(), text);
+        notificationService.notifyShop(MessageKind.stain, piece, null, "Found on a piece: " + order.getOrderNumber(), text);
       }
     }
     return ShopOrderResponse.from(piece.getOrder());
@@ -194,7 +194,7 @@ public class ConditionService {
     piece.getFindingDecisions().add(findingRepository.save(decision));
     if (request.told()) {
       notificationService.notifyUser(order.getCustomer(), MessageKind.condition, order, piece.getId(), "What we told you on the phone: " + order.getOrderNumber(),
-          PieceService.nameOf(piece.getItem()) + ": " + decision.getWords());
+          PieceService.nameOf(piece.getItem()) + ": " + Bangla.typed(decision.getWords()));
     }
     return moneyService.shown(order);
   }
@@ -218,9 +218,9 @@ public class ConditionService {
     piece.setMark(PieceMark.waiting);
     LaundryOrder order = piece.getOrder();
     notificationService.notifyUser(order.getCustomer(), MessageKind.question, order, asked.getId(), "A question about " + order.getOrderNumber(),
-        PieceService.nameOf(piece.getItem()) + ": " + asked.getQuestion() + " Please say yes or no on the page of the order, or call us. Without an answer until the end of " + ShopTime.text(ShopTime.today().plusDays(1)) + " we clean it gently, and the stain can stay.");
+        PieceService.nameOf(piece.getItem()) + ": " + Bangla.typed(asked.getQuestion()) + " Please say yes or no on the page of the order, or call us. Without an answer until the end of " + ShopTime.text(ShopTime.today().plusDays(1)) + " we clean it gently, and the stain can stay.");
     notificationService.notifyAdmins(MessageKind.stain, order, asked.getId(), "Question to the customer: " + order.getOrderNumber(),
-        PieceService.nameWithTag(piece) + ": " + asked.getQuestion());
+        PieceService.nameWithTag(piece) + ": " + Bangla.typed(asked.getQuestion()));
     return ShopOrderResponse.from(order);
   }
 
@@ -237,7 +237,7 @@ public class ConditionService {
     question.answered(yes ? StainAnswer.yes : StainAnswer.no, me);
     goOn(question.getPiece());
     orderSteps.event(order, yes ? "answer_yes" : "answer_no", PieceService.nameOf(question.getPiece().getItem()), me);
-    notificationService.notifyShop(MessageKind.stain, order, questionId, (yes ? "Yes: " : "No: ") + order.getOrderNumber(),
+    notificationService.notifyShop(MessageKind.stain, question.getPiece(), questionId, (yes ? "Yes: " : "No: ") + order.getOrderNumber(),
         PieceService.nameWithTag(question.getPiece()) + ". " + (yes ? "The customer says yes." : "The customer says no. Please clean it gently and leave the stain."));
     return moneyService.shown(order);
   }
@@ -271,7 +271,7 @@ public class ConditionService {
     goOn(question.getPiece());
     notificationService.notifyUser(order.getCustomer(), MessageKind.condition, order, id, "We go on with " + order.getOrderNumber(),
         "We had no answer about " + PieceService.nameOf(question.getPiece().getItem()) + ", so we clean it gently. The stain can stay.");
-    notificationService.notifyShop(MessageKind.stain, order, id, "No answer: " + order.getOrderNumber(),
+    notificationService.notifyShop(MessageKind.stain, question.getPiece(), id, "No answer: " + order.getOrderNumber(),
         PieceService.nameWithTag(question.getPiece()) + ". Please clean it gently and leave the stain.");
   }
 
@@ -302,7 +302,7 @@ public class ConditionService {
     bill.writeInto(order);
     BigDecimal tooMuch = moneyService.of(order).due().negate();
     notificationService.notifyUser(order.getCustomer(), MessageKind.pieces, order, piece.getId(), "We cannot do one piece: " + order.getOrderNumber(),
-        PieceService.nameOf(piece.getItem()) + ": " + reason.trim() + ". It comes back untouched and costs nothing. The total is now " + MoneyService.text(bill.total()) + "."
+        PieceService.nameOf(piece.getItem()) + ": " + Bangla.typed(reason) + ". It comes back untouched and costs nothing. The total is now " + MoneyService.text(bill.total()) + "."
             + (tooMuch.signum() > 0 ? " You get " + MoneyService.text(tooMuch) + " back." : ""));
     if (tooMuch.signum() > 0) {
       notificationService.notifyAccounts(MessageKind.give_back, order, null, "Money to give back: " + order.getOrderNumber(),

@@ -53,6 +53,16 @@ class LiveLocationTest extends ApiTest {
       send(delivery, order, 23.79).ok();
       assertThat(next(reader)).contains("23.79");
     }
+
+    try (var lines = stream(customer, order).body()) {
+      var reader = lines.iterator();
+      assertThat(next(reader)).contains("23.79");
+      delivery.api().post("/delivery/stops/" + stop + "/arrived", "tap", Shop.tap(0)).ok();
+      send(delivery, order, 23.801).ok(); // at the door: not for the customer any more
+      delivery.api().post("/delivery/stops/" + stop + "/one-step-back", "tap", Shop.tap(0)).ok();
+      send(delivery, order, 23.802).ok();
+      assertThat(next(reader)).contains("23.802");
+    }
   }
 
   /** No page is open then, only a key that is good for nothing else. */
@@ -94,6 +104,28 @@ class LiveLocationTest extends ApiTest {
     assertThat(customer.api().get("/location/orders/" + order).ok().money("$.latitude")).isEqualByComparingTo("23.74");
   }
 
+  /** The map of the office shows who is out there now, not where somebody was an hour ago, nor somebody who has left. */
+  @Test
+  void theOfficeMapShowsOnlyFreshPlacesOfMenWhoStillWorkHere() throws Exception {
+    var shop = shop();
+    var stays = staff(UserRole.delivery_man);
+    var leaves = staff(UserRole.delivery_man);
+    var quiet = staff(UserRole.delivery_man);
+    for (var man : List.of(stays, leaves, quiet)) {
+      UUID order = shop.book(customer(), shop.item(1, "Shirt", "Iron"));
+      shop.give(shop.pickup(order), man).ok();
+      onTheWay(shop, man, order, 1);
+      send(man, order, 23.78).ok();
+      assertThat(seenByOffice(shop, man).<List<?>>read("$")).hasSize(1);
+    }
+    shop.owner().api().put("/auth/admin/staff/" + leaves.id() + "/deactivate", "reason", "Test").ok();
+    db.update("update delivery_locations set updated_at = now() - interval '6 minutes' where delivery_man_id = ?", quiet.id());
+
+    assertThat(seenByOffice(shop, stays).<List<?>>read("$")).hasSize(1);
+    assertThat(seenByOffice(shop, leaves).<List<?>>read("$")).isEmpty();
+    assertThat(seenByOffice(shop, quiet).<List<?>>read("$")).isEmpty();
+  }
+
   @Test
   void whenTheVisitIsWithSomebodyElseOrTheAccountIsOffTheKeyIsWorthNothing() {
     var shop = shop();
@@ -122,6 +154,15 @@ class LiveLocationTest extends ApiTest {
     onTheWay(shop, man, order, 1);
     send(man, order, 23.78).ok();
     assertThat(seenByOffice(shop, man).text("$[0].orderId")).isEqualTo(order.toString());
+    assertThat(customer.api().get("/location/orders/" + order).ok().money("$.latitude")).isEqualByComparingTo("23.78");
+
+    // At the door the customer sees him himself. The office still sees where he is, until the count
+    man.api().post("/delivery/stops/" + shop.pickup(order) + "/arrived", "tap", Shop.tap(0)).ok();
+    customer.api().get("/location/orders/" + order).refused(404);
+    assertThat(shop.operations().api().get("/location/orders/" + order).ok().money("$.latitude")).isEqualByComparingTo("23.78");
+    send(man, order, 23.781).ok();
+    customer.api().get("/location/orders/" + order).refused(404);
+    assertThat(seenByOffice(shop, man).text("$[0].orderId")).isEqualTo(order.toString());
 
     man.api().post("/delivery/stops/" + shop.pickup(order) + "/count", shop.count(order, 60, 1)).ok();
     customer.api().get("/location/orders/" + order).refused(404);
@@ -129,7 +170,7 @@ class LiveLocationTest extends ApiTest {
     man.api().post("/delivery/location", "latitude", 23.79, "longitude", 90.41).refused(400); // and never without a visit
     var last = seenByOffice(shop, man);
     assertThat(last.text("$[0].orderId")).isNull();
-    assertThat(last.money("$[0].latitude")).isEqualByComparingTo("23.78");
+    assertThat(last.money("$[0].latitude")).isEqualByComparingTo("23.781");
 
     db.update("update delivery_locations set updated_at = now() - interval '4 hours' where delivery_man_id = ?", man.id());
     nightlyCleanup.run();

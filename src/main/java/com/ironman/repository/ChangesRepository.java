@@ -10,7 +10,10 @@ import org.springframework.data.jpa.repository.NativeQuery;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
-/** Who changed what, from the view "all_changes". It puts change_log and the tables that are their own history together. */
+/**
+ * Who changed what, from the view "all_changes". It puts change_log and the tables that are their own history together. For the numbers
+ * of the shop it knows only the version, so they come from "settings_changes".
+ */
 public interface ChangesRepository extends Repository<ChangeLogEntry, Long> {
   interface Change {
     Instant getAt();
@@ -38,7 +41,7 @@ public interface ChangesRepository extends Repository<ChangeLogEntry, Long> {
       select a.changed_at as at, u.full_name as person, a.subject, a.about, a.what, a.order_id as "orderId", o.order_number as "orderNumber",
         a.old_value as "oldValue", a.new_value as "newValue", a.reason
       """;
-  String FROM = "from all_changes a left join users u on u.id = a.changed_by left join orders o on o.id = a.order_id ";
+  String FROM = "from (select * from all_changes where subject <> 'settings' union all select * from settings_changes) a left join users u on u.id = a.changed_by left join orders o on o.id = a.order_id ";
   String WHERE = """
       where a.changed_at >= :from and a.changed_at < :until and (:accounts or a.subject not in ('account', 'role')) and (:subject = '' or a.subject = :subject)
         and (:text = '' or concat_ws(' ', u.full_name, a.subject, a.about, a.what, o.order_number, a.old_value, a.new_value, a.reason,

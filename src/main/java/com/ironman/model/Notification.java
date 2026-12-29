@@ -54,6 +54,10 @@ public class Notification {
   @Column(name = "reference_id")
   private UUID referenceId;
 
+  /** The single piece of this order that it is about. Nothing: the whole order. */
+  @Column(name = "piece_id")
+  private UUID pieceId;
+
   @Column(name = "is_read", nullable = false)
   private boolean read;
 

@@ -97,10 +97,10 @@ public class CreditService {
     credit.setExpiresOn(ShopTime.today().plusDays(settingsService.numbers().getCreditDays()));
     creditRepository.saveAndFlush(credit);
     notificationService.notifyUser(order.getCustomer(), MessageKind.credit, order, credit.getId(), "A credit for you: " + MoneyService.text(credit.getAmount()),
-        credit.getReason() + ". It is taken off your next order, until " + ShopTime.text(credit.getExpiresOn()) + ".");
+        Bangla.typed(credit.getReason()) + ". It is taken off your next order, until " + ShopTime.text(credit.getExpiresOn()) + ".");
     if (!principalService.may(Right.ALL_CREDITS)) {
       notificationService.notifyAccounts(MessageKind.credit, order, credit.getId(), "Credit of " + MoneyService.text(credit.getAmount()) + ": " + order.getOrderNumber(),
-          "Given by " + me.getFullName() + ": " + credit.getReason());
+          "Given by " + me.getFullName() + ": " + Bangla.typed(credit.getReason()));
     }
     return credit;
   }

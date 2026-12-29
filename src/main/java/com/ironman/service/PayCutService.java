@@ -100,7 +100,7 @@ public class PayCutService {
     cut.setWorkerAnswer(answer.trim());
     cut.setAnsweredAt(Instant.now());
     payCutRepository.flush();
-    notificationService.notifyOwner(MessageKind.decide, null, null, me.getFullName() + " has answered", PayCutResponse.from(cut).about() + ": " + cut.getWorkerAnswer());
+    notificationService.notifyOwner(MessageKind.decide, null, null, me.getFullName() + " has answered", PayCutResponse.from(cut).about() + ": " + Bangla.typed(cut.getWorkerAnswer()));
     return mine();
   }
 
@@ -127,9 +127,9 @@ public class PayCutService {
     payCutRepository.flush();
     String about = PayCutResponse.from(cut).about();
     notificationService.notifyUser(cut.getWorker(), MessageKind.wage, null, null, request.amount().signum() > 0 ? MoneyService.text(request.amount()) + " less at the next pay" : "Nothing is cut",
-        about + ": " + cut.getDecisionText());
+        about + ": " + Bangla.typed(cut.getDecisionText()));
     if (request.amount().signum() > 0) {
-      notificationService.notifyAccounts(MessageKind.staff_pay, null, null, "Less pay for " + cut.getWorker().getFullName() + ": " + MoneyService.text(request.amount()), about + ": " + cut.getDecisionText());
+      notificationService.notifyAccounts(MessageKind.staff_pay, null, null, "Less pay for " + cut.getWorker().getFullName() + ": " + MoneyService.text(request.amount()), about + ": " + Bangla.typed(cut.getDecisionText()));
     }
     return PayCutResponse.from(cut);
   }

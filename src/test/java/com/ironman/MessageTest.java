@@ -26,6 +26,34 @@ class MessageTest extends ApiTest {
   @Autowired
   private DeliveryNews deliveryNews;
 
+  /** The office always hears it. What nobody else hears comes to the owner in any case. */
+  @Test
+  void theOwnerChoosesWhichMessagesCome() {
+    var shop = shop();
+    var customer = customer();
+    var owner = shop.owner().api();
+    String first = numberOf(shop, shop.book(customer, shop.item(5, "Shirt", "Iron")));
+    assertThat(shop.operations().api().get("/notifications").ok().text()).contains("New order " + first);
+    assertThat(owner.get("/notifications").ok().text()).doesNotContain(first);
+    assertThat(owner.get("/notifications/choices").ok().<List<String>>read("$[?(@.wanted==false)].kind")).containsExactly("booked");
+
+    owner.put("/notifications/choices", "kind", "booked", "wanted", true).ok();
+    owner.put("/notifications/choices", "kind", "cancelled", "wanted", false).ok();
+    UUID order = shop.book(customer, shop.item(5, "Shirt", "Iron"));
+    String second = numberOf(shop, order);
+    customer.api().put("/orders/" + order + "/cancel", "reason", "Not needed").ok();
+    assertThat(shop.operations().api().get("/notifications").ok().text()).contains("New order " + second, "Cancelled: " + second);
+    assertThat(owner.get("/notifications").ok().text()).contains("New order " + second).doesNotContain("Cancelled: " + second);
+
+    owner.put("/notifications/choices", "kind", "decide", "wanted", false).refused(400);
+    shop.operations().api().get("/notifications/choices").refused(403);
+    shop.operations().api().put("/notifications/choices", "kind", "booked", "wanted", false).refused(403);
+  }
+
+  private static String numberOf(Shop shop, UUID order) {
+    return shop.operations().api().get("/orders/" + order).ok().text("$.orderNumber");
+  }
+
   @Test
   void everyStepIsToldOnceAndOnOneWay() {
     var shop = shop();

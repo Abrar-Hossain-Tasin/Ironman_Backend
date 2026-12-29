@@ -179,7 +179,7 @@ public class PaymentService {
     }
     if (wrong.getCashHolder() != null) {
       notificationService.notifyUser(wrong.getCashHolder(), MessageKind.cash, order, null, "Cash on your name corrected: " + order.getOrderNumber(),
-          what + " Corrected by " + me.getFullName() + ": " + reason);
+          what + " Corrected by " + me.getFullName() + ": " + Bangla.typed(reason));
     }
     if (due.signum() > 0) {
       order.parcelIsWith().ifPresent(man -> notificationService.notifyUser(man, MessageKind.payment, order, null, "Please take money: " + order.getOrderNumber(),
@@ -192,7 +192,7 @@ public class PaymentService {
     if (me.getRole() != UserRole.owner) {
       LaundryOrder order = wrong.getOrder();
       notificationService.notifyOwner(MessageKind.payment, order, null, "Payment made smaller: " + order.getOrderNumber(),
-          what + " Corrected by " + me.getFullName() + ": " + reason);
+          what + " Corrected by " + me.getFullName() + ": " + Bangla.typed(reason));
     }
   }
 
@@ -243,7 +243,7 @@ public class PaymentService {
     order.setPayLaterAt(null);
     order.setPayLaterReason(null);
     notificationService.notifyOwner(MessageKind.pay_later, order, null, "May " + order.getCustomer().getFullName() + " pay later? " + order.getOrderNumber(),
-        MoneyService.text(moneyService.of(order).due().max(BigDecimal.ZERO)) + " are open. " + me.getFullName() + ": " + order.getPayLaterQuestion());
+        MoneyService.text(moneyService.of(order).due().max(BigDecimal.ZERO)) + " are open. " + me.getFullName() + ": " + Bangla.typed(order.getPayLaterQuestion()));
     return moneyService.shown(order);
   }
 

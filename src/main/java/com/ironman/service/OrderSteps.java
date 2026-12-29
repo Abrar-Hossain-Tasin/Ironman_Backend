@@ -82,6 +82,12 @@ public class OrderSteps {
     write(order, next.name(), who, when, why);
   }
 
+  /** The wrong bag was taken in. It is with the delivery man again, and the moment of the pickup stays as it was. */
+  void bagIsNotIn(LaundryOrder order, User who) {
+    order.setStatus(picked_up);
+    write(order, picked_up.name(), who, Instant.now(), null);
+  }
+
   /** The bag was opened: every part begins. A part without a piece has nothing to do. */
   void opened(LaundryOrder order, User who) {
     order.getParts().forEach(part -> {

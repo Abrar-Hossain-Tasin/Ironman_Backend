@@ -91,12 +91,12 @@ public class LimitsService {
     long visits = stopRepository.findTakenPlaces(day, day).stream().mapToLong(StopRepository.TakenPlaces::getTaken).sum();
     if (closes && visits > 0) {
       notificationService.notifyAdmins(MessageKind.visits, null, null, ShopTime.text(day) + " is closed now",
-          visits + (visits == 1 ? " visit is" : " visits are") + " planned on this day. Please move " + (visits == 1 ? "it" : "them") + " on the page Plan visits. Reason: " + request.reason().trim());
+          visits + (visits == 1 ? " visit is" : " visits are") + " planned on this day. Please move " + (visits == 1 ? "it" : "them") + " on the page Plan visits. Reason: " + Bangla.typed(request.reason()));
     }
     long promised = dayRepository.findBookedPieces(day, day).stream().mapToLong(PiecesOfADay::getPieces).sum();
     if (less && promised > request.limit()) {
       notificationService.notifyAdmins(MessageKind.visits, null, null, (promised - request.limit()) + " too many on " + ShopTime.text(day),
-          promised + " pieces are promised, and the shop can finish " + request.limit() + ". Please ask customers whether their clothes can come later. Reason: " + request.reason().trim());
+          promised + " pieces are promised, and the shop can finish " + request.limit() + ". Please ask customers whether their clothes can come later. Reason: " + Bangla.typed(request.reason()));
     }
     return limits();
   }
@@ -117,7 +117,7 @@ public class LimitsService {
     if (!waiting.isEmpty()) {
       notificationService.notifyAdmins(MessageKind.visits, null, null, service.getName() + " needs " + days + " days now",
           "These orders with it are not ready yet and keep their day. Please look whether they can: " + String.join(", ", waiting.stream().limit(20).toList())
-              + (waiting.size() > 20 ? " and " + (waiting.size() - 20) + " more" : "") + ". Reason: " + reason.trim());
+              + (waiting.size() > 20 ? " and " + (waiting.size() - 20) + " more" : "") + ". Reason: " + Bangla.typed(reason));
     }
     service.setServiceDays(days);
     serviceRepository.flush();

@@ -38,7 +38,15 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 public class Bangla {
   /** The end of a sentence, but not the dot of "Md. Karim". */
-  private static final Pattern SENTENCES = Pattern.compile("(?<=[.!?])(?<!\\b(?:Md|Mr|Mrs|Ms|Dr|Mst)\\.) (?=\\S)");
+  private static final Pattern SENTENCES = Pattern.compile("(?<=[.!?\uE400-\uE4FF])(?<!\\b(?:Md|Mr|Mrs|Ms|Mst|Dr|Mohd|Prof|Engr|Sk|Jr|Sr|St)\\.) (?=\\S)");
+  /** Around the words of a person inside a message, see {@link #typed}. Nobody can see or type these signs. */
+  private static final char TYPED = '\uE000';
+  private static final char TYPED_END = '\uE001';
+  private static final Pattern TYPED_WORDS = Pattern.compile(TYPED + "([^" + TYPED_END + "]*)" + TYPED_END);
+  /** Stands for such words while the rest is translated: the second kind for words with an end of their own, like "Shall we try it?" */
+  private static final char HELD = '\uE300';
+  private static final char HELD_WITH_END = '\uE400';
+  private static final int MOST_HELD = 256;
   private static final Pattern ENGLISH = Pattern.compile("[a-z]{2,} [a-z]{2,}");
   private static final Pattern PLACE = Pattern.compile("\\{(\\d)}");
   private static final Pattern MONEY = Pattern.compile("BDT (-?[\\d.,]*\\d)");
@@ -56,10 +64,17 @@ public class Bangla {
   static final String OWN_WORDS = "message.";
 
   /** @param key the English sentence with its places */
-  private record Sentence(String key, Pattern english, List<Integer> places, String bangla, boolean stop, int letters) {}
+  private record Sentence(String key, Pattern english, List<Integer> places, String bangla, boolean stop, int letters) {
+    /** "{0}টি" counts something, so "The shop pays for this piece" is not "{0} piece". */
+    boolean counts(int place) {
+      return bangla.contains("{" + places.get(place - 1) + "}টি");
+    }
+  }
 
   private final Map<String, String> exact = new HashMap<>();
   private final List<Sentence> withPlaces = new ArrayList<>();
+  /** Those of {@link #withPlaces} that are more than one sentence. */
+  private final List<Sentence> several = new ArrayList<>();
   private final ClothingTypeRepository clothes;
   private final ServiceCategoryRepository services;
   private final AreaRepository areas;
@@ -80,6 +95,7 @@ public class Bangla {
     }
     // The most exact one first: "{0} is on the way to you" before "{0} is {1}"
     withPlaces.sort(Comparator.comparingInt(Sentence::letters).reversed());
+    withPlaces.stream().filter(sentence -> SENTENCES.split(sentence.key()).length > 1).forEach(several::add);
   }
 
   private void add(String english, String bangla) {
@@ -100,9 +116,18 @@ public class Bangla {
     }
   }
 
+  /**
+   * The words that a person has typed, for a place inside a message. They reach the reader as they are: "BDT 150" stays "BDT 150".
+   * Only a reason that the pages offer, or a word of the lists, has its Bangla. Every message has to go through {@link #in} or
+   * {@link #forCustomer} afterwards, in English too.
+   */
+  public static String typed(String words) {
+    return words == null || words.isBlank() ? "" : TYPED + words.trim() + TYPED_END;
+  }
+
   /** In the language of the person. */
   public String in(String language, String english) {
-    return "en".equals(language) ? english : say(english, Map.of());
+    return "en".equals(language) ? aroundTyped(english, UnaryOperator.identity(), UnaryOperator.identity()) : say(english, Map.of());
   }
 
   /** The same for a customer: a sentence that the office has written itself comes in its words, in English too. */
@@ -118,7 +143,7 @@ public class Bangla {
     if (!inEnglish) {
       return say(english, own);
     }
-    return own.isEmpty() || english == null ? english : bySentence(english, sentence -> inOwnEnglish(sentence, own));
+    return aroundTyped(english, text -> own.isEmpty() ? text : bySentence(text, sentence -> inOwnEnglish(sentence, own)), UnaryOperator.identity());
   }
 
   /** The Bangla of a sentence with its places, as the system brings it. */
@@ -139,6 +164,46 @@ public class Bangla {
     return filled(own.get(found.get().getKey().key()), found.get().getKey().places(), place -> values.group(place));
   }
 
+  /**
+   * Takes the typed words out, so that nothing changes them, and puts them back into what has become of the rest.
+   *
+   * @param how   what happens to the rest
+   * @param known what the typed words are called, if they are known
+   */
+  private static String aroundTyped(String text, UnaryOperator<String> how, UnaryOperator<String> known) {
+    if (text == null || text.indexOf(TYPED) < 0) {
+      return text == null ? null : how.apply(text);
+    }
+    var held = new ArrayList<String>();
+    String rest = TYPED_WORDS.matcher(text).replaceAll(found -> {
+      if (held.size() == MOST_HELD) {
+        return Matcher.quoteReplacement(found.group(1));
+      }
+      held.add(found.group(1));
+      return String.valueOf((char) ((endsItself(found.group(1)) ? HELD_WITH_END : HELD) + held.size() - 1));
+    });
+    String around = how.apply(rest);
+    var answer = new StringBuilder();
+    for (int i = 0; i < around.length(); i++) {
+      char sign = around.charAt(i);
+      if (sign < HELD || sign >= HELD_WITH_END + MOST_HELD) {
+        answer.append(sign);
+        continue;
+      }
+      String words = held.get(sign - (sign >= HELD_WITH_END ? HELD_WITH_END : HELD));
+      answer.append(known.apply(words));
+      // "I opened it at 4 pm." and the full stop of the message are one
+      if (sign >= HELD_WITH_END && i + 1 < around.length() && (around.charAt(i + 1) == '.' || around.charAt(i + 1) == '।')) {
+        i++;
+      }
+    }
+    return answer.toString();
+  }
+
+  private static boolean endsItself(String words) {
+    return words.endsWith(".") || words.endsWith("!") || words.endsWith("?") || words.endsWith("।");
+  }
+
   private static String bySentence(String text, UnaryOperator<String> how) {
     return text.lines().map(line -> Arrays.stream(SENTENCES.split(line)).map(how).collect(Collectors.joining(" "))).collect(Collectors.joining("\n"));
   }
@@ -149,11 +214,56 @@ public class Bangla {
       return english;
     }
     var names = new Names(own);
-    String bangla = bySentence(english, sentence -> part(sentence, names));
+    String bangla = aroundTyped(english, text -> text.lines().map(line -> line(line, names)).collect(Collectors.joining("\n")), words -> offered(words, names));
     if (ENGLISH.matcher(bangla).find()) {
       log.debug("Still English: {}", bangla); // switch it on in a test to find messages without Bangla
     }
     return bangla;
+  }
+
+  /** A reason or a question that the pages offer has its Bangla. As soon as one part of it is unknown, somebody has typed it. */
+  private String offered(String words, Names names) {
+    var all = new ArrayList<String>();
+    for (String one : SENTENCES.split(words)) {
+      String without = one.endsWith(".") ? one.substring(0, one.length() - 1) : one;
+      String known = exact.containsKey(one) ? exact.get(one) : exact.containsKey(without) ? exact.get(without) : names.get(without);
+      if (known == null) {
+        return words;
+      }
+      all.add(exact.containsKey(one) || without.equals(one) ? known : known + "।");
+    }
+    return String.join(" ", all);
+  }
+
+  /** One sentence after the other. Some have their Bangla only together with the next ones. */
+  private String line(String english, Names names) {
+    String[] each = SENTENCES.split(english);
+    var answer = new ArrayList<String>();
+    int first = 0;
+    while (first < each.length) {
+      String together = each[first];
+      String known = null;
+      int next = first + 1;
+      while (known == null && next < each.length) {
+        together += " " + each[next++];
+        known = severalTogether(together, names);
+      }
+      answer.add(known == null ? part(each[first], names) : known);
+      first = known == null ? first + 1 : next;
+    }
+    return String.join(" ", answer);
+  }
+
+  private String severalTogether(String english, Names names) {
+    if (exact.containsKey(english)) {
+      return names.own.getOrDefault(english, exact.get(english));
+    }
+    return find(english, several).map(found -> filled(found, names)).orElse(null);
+  }
+
+  private String filled(Map.Entry<Sentence, Matcher> found, Names names) {
+    Sentence sentence = found.getKey();
+    return filled(names.own.getOrDefault(sentence.key(), sentence.bangla()), sentence.places(), place -> part(found.getValue().group(place), names));
   }
 
   private String part(String english, Names names) {
@@ -161,12 +271,13 @@ public class Bangla {
     if (known != null) {
       return known;
     }
+    if (english.endsWith(".") && exact.containsKey(english.substring(0, english.length() - 1))) {
+      return part(english.substring(0, english.length() - 1), names) + "।";
+    }
     // "Pickup {0}." before "Pickup {0}, {1}", if there is a full stop
     var found = find(english);
     if (found.isPresent()) {
-      Sentence sentence = found.get().getKey();
-      Matcher values = found.get().getValue();
-      return filled(names.own.getOrDefault(sentence.key(), sentence.bangla()), sentence.places(), place -> part(values.group(place), names));
+      return filled(found.get(), names);
     }
     // "Shirt, Wash and iron: what somebody has typed"
     int typed = english.indexOf(": ");
@@ -214,15 +325,28 @@ public class Bangla {
 
   /** The sentence that fits. With a full stop one that has it too comes first. */
   private Optional<Map.Entry<Sentence, Matcher>> find(String english) {
+    return find(english, withPlaces);
+  }
+
+  private static Optional<Map.Entry<Sentence, Matcher>> find(String english, List<Sentence> among) {
     for (boolean sameEnd : new boolean[] {true, false}) {
-      for (Sentence candidate : withPlaces) {
+      for (Sentence candidate : among) {
         Matcher found = candidate.english().matcher(english);
-        if (sameEnd == (candidate.stop() == english.endsWith(".")) && found.matches()) {
+        if (sameEnd == (candidate.stop() == english.endsWith(".")) && found.matches() && fits(candidate, found)) {
           return Optional.of(Map.entry(candidate, found));
         }
       }
     }
     return Optional.empty();
+  }
+
+  private static boolean fits(Sentence sentence, Matcher values) {
+    for (int place = 1; place <= values.groupCount(); place++) {
+      if (sentence.counts(place) && !values.group(place).matches(".*\\d")) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /** @param value of the first, second … place in the English sentence */

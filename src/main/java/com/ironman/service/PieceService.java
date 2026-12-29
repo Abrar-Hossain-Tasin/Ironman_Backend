@@ -8,6 +8,7 @@ import com.ironman.dto.order.ExtraPiecesResponse;
 import com.ironman.dto.order.NeverCameRequest;
 import com.ironman.dto.order.OrderResponse;
 import com.ironman.dto.shop.CheckRequest;
+import com.ironman.dto.shop.JustDoneResponse;
 import com.ironman.dto.shop.OpenBagRequest;
 import com.ironman.dto.shop.PieceDoneRequest;
 import com.ironman.dto.shop.PlacesResponse;
@@ -15,7 +16,9 @@ import com.ironman.dto.shop.SendBackRequest;
 import com.ironman.dto.shop.ShopOrderResponse;
 import com.ironman.dto.shop.SinglePieceResponse;
 import com.ironman.dto.shop.TaggedPieceResponse;
+import com.ironman.dto.shop.WrongTapResponse;
 import com.ironman.model.AgreedHow;
+import com.ironman.model.ChangeLogEntry;
 import com.ironman.model.CheckResult;
 import com.ironman.model.CountKind;
 import com.ironman.model.LaundryOrder;
@@ -31,6 +34,7 @@ import com.ironman.model.PieceCount;
 import com.ironman.model.PieceMark;
 import com.ironman.model.StopKind;
 import com.ironman.model.User;
+import com.ironman.repository.ChangeLogRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.PieceCheckRepository;
 import com.ironman.repository.PieceCountRepository;
@@ -45,6 +49,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -57,6 +62,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class PieceService {
   /** It was in the count at the door, and not in the bag. */
   private static final String WITH_THE_BAG = "with_delivery_man_to_shop";
+  /** As long as the ironer and the washer have for a wrong tap. */
+  private static final Duration WRONG_TAP = WrongTapResponse.WRONG_TAP;
+  /** The pieces are accepted a moment before the part is ready, in the same tap. */
+  private static final Duration SAME_TAP = Duration.ofSeconds(5);
+  static final String WRONG_READY = "“Ready” was a wrong tap";
+  private static final String WRONG_SENT_BACK = "It was sent back by mistake";
 
   private final PrincipalService principalService;
   private final LaundryOrderRepository orderRepository;
@@ -74,6 +85,7 @@ public class PieceService {
   private final OrderAccess orderAccess;
   private final OrderSteps orderSteps;
   private final HistoryService historyService;
+  private final ChangeLogRepository changeLogRepository;
   private final NotificationService notificationService;
 
   // ── The bag is opened ────────────────────────────────────────────────────────
@@ -205,6 +217,77 @@ public class PieceService {
     return ShopOrderResponse.from(piece.getOrder());
   }
 
+  /**
+   * The packer has put these pieces on the table. Sent at once with every tap, so the ironer can no longer take the order away
+   * as a wrong tap. Nothing is taken off here: that is saved with "Not ready" or "Ready", so two packers do not undo each other.
+   */
+  @Transactional
+  public ShopOrderResponse here(UUID partId, CheckRequest request) {
+    LaundryOrder order = lock(orderRepository.findIdOfPart(partId).orElseThrow(PieceService::notFound));
+    OrderPart part = order.getParts().stream().filter(one -> one.getId().equals(partId)).findFirst().orElseThrow();
+    if (part.getStep() != PartStep.final_check) {
+      throw new BadRequestException("This is not at the final check any more.");
+    }
+    var now = Instant.now();
+    part.piecesTogether().stream().filter(piece -> request.arrived().contains(piece.getId()) && piece.getArrivedAt() == null)
+        .forEach(piece -> piece.setArrivedAt(now));
+    return ShopOrderResponse.from(order);
+  }
+
+  /** What this packer made ready a moment ago, so a wrong tap can be taken back, also after the page was opened again. */
+  @Transactional(readOnly = true)
+  public List<JustDoneResponse> justReady() {
+    UUID me = principalService.currentUser().getId();
+    return orderRepository.findPartsReadySince(Instant.now().minus(WRONG_TAP)).stream().filter(part -> isOwnReady(part, me))
+        .sorted(Comparator.comparing(OrderPart::getStepSince).reversed())
+        .map(part -> new JustDoneResponse(part.getId(), part.getOrder().getOrderNumber(), part.getOrder().busyParts().size() > 1 ? part.getKind() : null,
+            false, part.getStepSince(), part.getStepSince().plus(WRONG_TAP))).toList();
+  }
+
+  /** "Ready" was a wrong tap. Back to the final check, as long as nobody has taken the parcel. The history has both taps. */
+  @Transactional
+  public ShopOrderResponse notReady(UUID partId) {
+    LaundryOrder order = lock(orderRepository.findIdOfPart(partId).orElseThrow(PieceService::notFound));
+    OrderPart part = order.getParts().stream().filter(one -> one.getId().equals(partId)).findFirst().orElseThrow();
+    User me = principalService.currentUser();
+    if (part.getStep() != PartStep.ready || !isOwnReady(part, me.getId())) {
+      throw new BadRequestException("This cannot be taken back any more. Please tell the shift lead.");
+    }
+    if (order.getStatus() != OrderStatus.ready && order.getStatus() != OrderStatus.delivery_planned && !OrderStatus.IN_THE_SHOP.contains(order.getStatus())) {
+      throw new BadRequestException("This parcel has left already.");
+    }
+    order.mustNotBeStopped();
+    boolean wasReady = order.getStatus() == OrderStatus.ready || order.getStatus() == OrderStatus.delivery_planned;
+    justAccepted(part).forEach(piece -> {
+      checkRepository.findByPieceIdAndRoundAndResultAndStruckAtIsNull(piece.getId(), piece.getRound(), CheckResult.accepted)
+          .ifPresent(check -> check.strike(me, WRONG_READY));
+      piece.setAcceptedAt(null);
+      piece.setAcceptedBy(null);
+    });
+    checkRepository.flush();
+    if (order.getStatus() == OrderStatus.delivery_planned) {
+      // The return visit stays planned. It is only shown in the order again when the parcel is ready
+      order.setStatus(OrderStatus.ready);
+    }
+    orderSteps.part(part, PartStep.final_check, me);
+    if (wasReady) {
+      notificationService.notifyAdmins(MessageKind.ready, order, null, "Not ready yet: " + order.getOrderNumber(), "“Ready” was tapped by mistake. It is at the final check again.");
+    }
+    return ShopOrderResponse.from(order);
+  }
+
+  /** Accepted with the tap on "Ready", by this packer. A piece that was good already before stays good. */
+  private boolean isOwnReady(OrderPart part, UUID me) {
+    List<Piece> pieces = justAccepted(part);
+    return !part.getStepSince().isBefore(Instant.now().minus(WRONG_TAP)) && !pieces.isEmpty()
+        && pieces.stream().allMatch(piece -> piece.getAcceptedBy() != null && piece.getAcceptedBy().getId().equals(me) && piece.getDeliveryStop() == null);
+  }
+
+  private static List<Piece> justAccepted(OrderPart part) {
+    Instant tapped = part.getStepSince().minus(SAME_TAP);
+    return part.piecesTogether().stream().filter(piece -> piece.getAcceptedAt() != null && !piece.getAcceptedAt().isBefore(tapped)).toList();
+  }
+
   /** A piece that was good already, before another one of the same order came back, is not counted twice. */
   private void accept(Piece piece, User me, Instant when) {
     if (piece.getAcceptedAt() == null) {
@@ -273,7 +356,51 @@ public class PieceService {
       tellIroner(piece, reason);
     }
     if (!principalService.may(Right.LEAD_SHOP)) {
-      notificationService.notifyShiftLeads(MessageKind.stain, order, null, "Sent back by the final check: " + order.getOrderNumber(), nameWithTag(piece) + ": " + reason + ".");
+      notificationService.notifyShiftLeads(MessageKind.stain, piece, null, "Sent back by the final check: " + order.getOrderNumber(), nameWithTag(piece) + ": " + Bangla.typed(reason) + ".");
+    }
+    return ShopOrderResponse.from(order);
+  }
+
+  /** What this packer has just sent back, and nobody has begun with. */
+  @Transactional(readOnly = true)
+  public List<WrongTapResponse> justSentBack() {
+    return checkRepository.findSentBack(principalService.currentUser().getId(), Instant.now().minus(WRONG_TAP)).stream().filter(PieceService::liesStill)
+        .map(check -> WrongTapResponse.of(check.getPiece(), check.getCheckedAt())).toList();
+  }
+
+  /** Still where the packer has sent it, and this was the last word about it. */
+  private static boolean liesStill(PieceCheck check) {
+    Piece piece = check.getPiece();
+    return piece.getMark() == (check.getSendTo() == PartStep.cleaning ? PieceMark.again_cleaning : PieceMark.again_ironing) && piece.getOrder().getStoppedAt() == null
+        && piece.isInTheShop() && piece.getChecks().stream().filter(one -> one.getStruckAt() == null).allMatch(one -> one.getId() <= check.getId());
+  }
+
+  /**
+   * It was sent back by mistake, or the wrong one was. It lies at the final check again, also if it was packed before: "Ready" counts
+   * it once more. Whatever was written down about the ironer's pay is struck out, so the ironing is paid once.
+   */
+  @Transactional
+  public ShopOrderResponse notSentBack(UUID pieceId) {
+    Piece piece = lockPieceInWork(pieceId);
+    User me = principalService.currentUser();
+    PieceCheck check = checkRepository.findSentBack(me.getId(), Instant.now().minus(WRONG_TAP)).stream()
+        .filter(one -> one.getPiece().getId().equals(pieceId) && liesStill(one)).findFirst()
+        .orElseThrow(() -> new BadRequestException("This cannot be taken back any more. Please tell the shift lead."));
+    User sentTo = piece.getMark() == PieceMark.again_ironing ? piece.ironedBy() : null;
+    check.strike(me, WRONG_SENT_BACK);
+    if (check.getRound() < piece.getRound()) { // it was packed
+      checkRepository.findByPieceIdAndRoundAndResultAndStruckAtIsNull(pieceId, check.getRound(), CheckResult.accepted).ifPresent(accepted -> accepted.strike(me, WRONG_SENT_BACK));
+      piece.setRound(check.getRound());
+    }
+    checkRepository.flush();
+    piece.setMark(null);
+    piece.setArrivedAt(Instant.now());
+    LaundryOrder order = piece.getOrder();
+    if (sentTo != null) {
+      notificationService.notifyUserOfPiece(sentTo, MessageKind.ironing, piece, null, "Not yours any more: " + order.getOrderNumber(), nameWithTag(piece) + ". It was sent back by mistake.");
+    }
+    if (!principalService.may(Right.LEAD_SHOP)) {
+      notificationService.notifyShiftLeads(MessageKind.stain, piece, null, "Not sent back after all: " + order.getOrderNumber(), nameWithTag(piece) + ". It was sent back by mistake.");
     }
     return ShopOrderResponse.from(order);
   }
@@ -319,7 +446,10 @@ public class PieceService {
     if (piece.getMark() != request.from() || piece.getMark() == PieceMark.waiting) {
       throw new BadRequestException("Somebody was faster. This piece is already at another step.");
     }
-    piece.goesOnFrom(piece.getMark() == PieceMark.again_cleaning ? PartStep.ironing : PartStep.final_check);
+    PieceMark before = piece.getMark();
+    piece.goesOnFrom(before == PieceMark.again_cleaning ? PartStep.ironing : PartStep.final_check);
+    // Also what a wrong tap is taken back with: who it was, when, and where the piece was before
+    historyService.orderChanged(piece.getOrder().getId(), "piece", pieceId, "mark", before, piece.getMark(), "The single piece goes on");
     if (piece.getMark() == PieceMark.again_ironing) {
       if (request.ironerId() != null) {
         piece.setIroner(shopFloorService.ironer(request.ironerId()));
@@ -330,6 +460,40 @@ public class PieceService {
       tellIroner(piece, "It was cleaned again");
     }
     return ShopOrderResponse.from(piece.getOrder());
+  }
+
+  /** The single pieces that this person has just finished, and that nobody has touched since. */
+  @Transactional(readOnly = true)
+  public List<WrongTapResponse> justDone() {
+    return changeLogRepository.findBySubjectAndWhatAndChangedByAndChangedAtAfterOrderByIdDesc("piece", "mark", principalService.currentUser().getId(), Instant.now().minus(WRONG_TAP)).stream()
+        .flatMap(tap -> pieceRepository.findById(UUID.fromString(tap.getSubjectId())).filter(piece -> canBeUndone(piece, tap)).map(piece -> WrongTapResponse.of(piece, tap.getChangedAt())).stream()).toList();
+  }
+
+  /** "Ironed" or "Cleaned" was a wrong tap on a single piece. It is on the same list again. */
+  @Transactional
+  public ShopOrderResponse notDone(UUID pieceId) {
+    Piece piece = lockPieceInWork(pieceId);
+    User me = principalService.currentUser();
+    ChangeLogEntry tap = changeLogRepository.findFirstBySubjectAndSubjectIdAndWhatOrderByIdDesc("piece", pieceId.toString(), "mark")
+        .filter(last -> me.getId().equals(last.getChangedBy()) && last.getChangedAt().isAfter(Instant.now().minus(WRONG_TAP)) && canBeUndone(piece, last))
+        .orElseThrow(() -> new BadRequestException("This cannot be taken back any more. Please tell the shift lead."));
+    if (piece.getMark() == PieceMark.again_ironing && piece.ironedBy() != null) {
+      notificationService.notifyUserOfPiece(piece.ironedBy(), MessageKind.ironing, piece, null, "Not yours any more: " + piece.getOrder().getOrderNumber(),
+          nameWithTag(piece) + ". It is not clean yet.");
+    }
+    PieceMark now = piece.getMark();
+    piece.setMark(PieceMark.valueOf(tap.getOldValue()));
+    historyService.orderChanged(piece.getOrder().getId(), "piece", pieceId, "mark", now, piece.getMark(), "It was a wrong tap");
+    return ShopOrderResponse.from(piece.getOrder());
+  }
+
+  /** It is the last thing that happened with the piece: the packer has not looked at it, and the others have not gone on together with it. */
+  private boolean canBeUndone(Piece piece, ChangeLogEntry tap) {
+    var again = List.of(PieceMark.again_cleaning.name(), PieceMark.again_ironing.name());
+    OrderPart part = piece.getItem().getPart();
+    return tap.getOldValue() != null && again.contains(tap.getOldValue()) && Objects.equals(tap.getNewValue(), piece.getMark() == null ? null : piece.getMark().name())
+        && piece.getOrder().getStoppedAt() == null && piece.isInTheShop() && piece.getArrivedAt() == null && piece.getAcceptedAt() == null && part.getStepSince().isBefore(tap.getChangedAt())
+        && changeLogRepository.findFirstBySubjectAndSubjectIdAndWhatOrderByIdDesc("piece", piece.getId().toString(), "mark").filter(last -> last.getId().equals(tap.getId())).isPresent();
   }
 
   /** Ironers have to do only with their own pieces, and washers with what is washed again. */
@@ -345,8 +509,8 @@ public class PieceService {
 
   private void tellIroner(Piece piece, String why) {
     if (piece.ironedBy() != null) {
-      notificationService.notifyUser(piece.ironedBy(), MessageKind.ironing, piece.getOrder(), null, "One piece again: " + piece.getOrder().getOrderNumber(),
-          nameWithTag(piece) + ": " + why + ".");
+      notificationService.notifyUserOfPiece(piece.ironedBy(), MessageKind.ironing, piece, null, "One piece again: " + piece.getOrder().getOrderNumber(),
+          nameWithTag(piece) + ": " + Bangla.typed(why) + ".");
     }
   }
 
@@ -402,6 +566,20 @@ public class PieceService {
     UUID id = pieceRepository.findIdByTag(number).orElseThrow(() -> new NotFoundException(pieceRepository.findLastWithTag(number).flatMap(pieceRepository::findById)
         .map(last -> "No piece in work has the tag " + number + ". The last one was: " + nameOf(last.getItem()) + ", " + last.getOrder().getOrderNumber() + ". It is packed.")
         .orElse("No piece in work has the tag " + number + ".")));
+    return withPlace(id);
+  }
+
+  /** One piece by itself, for example because a message is about it. Whatever list it is on now. */
+  @Transactional(readOnly = true)
+  public TaggedPieceResponse one(UUID id) {
+    Piece piece = pieceRepository.findById(id).filter(one -> isFor(principalService.currentUser(), one)).orElseThrow(PieceService::pieceNotFound);
+    if (!piece.isInTheShop()) {
+      throw new NotFoundException("This piece is not in the shop any more: " + nameOf(piece.getItem()) + ", " + piece.getOrder().getOrderNumber() + ".");
+    }
+    return withPlace(id);
+  }
+
+  private TaggedPieceResponse withPlace(UUID id) {
     var place = pieceRepository.findPlace(id);
     return new TaggedPieceResponse(ShopOrderResponse.from(pieceRepository.findById(id).orElseThrow().getOrder()), id, place.getPlace(),
         place.getPerson() == null ? null : userRepository.findById(place.getPerson()).map(User::getFullName).orElse(null));
@@ -421,10 +599,14 @@ public class PieceService {
 
   // ── Missing and found ────────────────────────────────────────────────────────
 
-  /** The office and the owner know it at once. The other pieces go on. */
+  /** The office and the owner know it at once. The other pieces go on. Who finds it brings it to the packer or the shift lead. */
   @Transactional
   public ShopOrderResponse missing(UUID pieceId) {
     Piece piece = lockPiece(pieceId);
+    User me = principalService.currentUser();
+    if (!principalService.may(Right.PACK) && !isInTheHandsOf(me, piece)) {
+      throw new NotFoundException("This is not on your list.");
+    }
     if (!piece.isHere() || piece.isTooMuch() || piece.getAcceptedAt() != null || piece.getItem().getPart().getStep().compareTo(PartStep.sorted) < 0) {
       throw new BadRequestException("Only a piece that is in work can be missed.");
     }
@@ -434,13 +616,31 @@ public class PieceService {
     // At the final check it is missed by the packer. The one who had it before is the ironer
     piece.isMissing(place.getPlace(), last != null ? last : piece.ironedBy());
     LaundryOrder order = part.getOrder();
-    orderSteps.event(order, "missing", nameOf(piece.getItem()), principalService.currentUser());
-    notificationService.notifyAdmins(MessageKind.pieces, order, null, "A piece is missing: " + order.getOrderNumber(),
-        nameOf(piece.getItem()) + (piece.getLastPerson() == null ? "." : ", last with " + piece.getLastPerson().getFullName() + "."));
+    orderSteps.event(order, "missing", nameOf(piece.getItem()), me);
+    String title = "A piece is missing: " + order.getOrderNumber();
+    if (principalService.may(Right.PACK)) {
+      notificationService.notifyAdmins(MessageKind.pieces, order, null, title,
+          nameOf(piece.getItem()) + (piece.getLastPerson() == null ? "." : ", last with " + piece.getLastPerson().getFullName() + "."));
+    } else {
+      // The shift lead does not stand beside the washer, and has to look too. The same words, so that nobody gets them twice
+      String who = nameWithTag(piece) + ". Reported by " + me.getFullName() + ". Please look for it.";
+      notificationService.notifyShiftLeads(MessageKind.pieces, order, null, title, who);
+      notificationService.notifyAdmins(MessageKind.pieces, order, null, title, who);
+    }
     notificationService.notifyUser(order.getCustomer(), MessageKind.pieces, order, null, "We are looking for a piece: " + order.getOrderNumber(),
         nameOf(piece.getItem()) + " is not where it should be. The other pieces go on, and you hear from us.");
-    parcelService.offerRest(order, principalService.currentUser());
+    parcelService.offerRest(order, me);
     return ShopOrderResponse.from(order);
+  }
+
+  /** On the list of a washer or an ironer, with its order or alone. */
+  private boolean isInTheHandsOf(User me, Piece piece) {
+    if (piece.isAside()) {
+      return !hasToDoWithAll() && isFor(me, piece);
+    }
+    OrderPart part = piece.getItem().getPart();
+    return principalService.may(Right.WASH) && part.isInTheWash()
+        || principalService.may(Right.IRON) && part.getStep() == PartStep.ironing && part.getIroner() != null && part.getIroner().getId().equals(me.getId());
   }
 
   /** It goes on with the others. If they were ready already, they wait for it. If they have left already, it follows them. */

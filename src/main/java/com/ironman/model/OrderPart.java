@@ -69,6 +69,11 @@ public class OrderPart {
     return piecesHere().stream().filter(piece -> !piece.isAside() && !piece.isLate()).toList();
   }
 
+  /** So many of them are ironed. The others only lie with them: they are washed only, may not be ironed, or go back untouched. */
+  public int piecesToIron() {
+    return (int) piecesTogether().stream().filter(Piece::needsIroning).count();
+  }
+
   /** There is nothing to do yet: the pieces wait for the customer's answer, and what does not wait goes back untouched. */
   public boolean isHeldUp() {
     List<Piece> here = piecesHere();

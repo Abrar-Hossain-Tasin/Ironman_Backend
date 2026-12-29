@@ -66,6 +66,25 @@ class ParcelTest extends ApiTest {
     assertThat(shop.seenBy(imran, order).text("$.status")).isEqualTo("closed");
   }
 
+  /** T8: the packer and the delivery man hear before the door that a piece is not in the parcel. */
+  @Test
+  void theParcelSaysWhichPieceIsMissing() {
+    var shop = shop();
+    UUID order = shop.inTheShop(customer(), shop.item(2, "Shirt", "Iron"));
+    shop.open(order, 2).ok();
+    UUID part = shop.part(order, "laundry");
+    shop.next(part, "sorted").ok();
+    shop.next(part, "ironing").ok();
+    List<String> pieces = shop.seenOnBoard(order).read("$.parts[*].lines[*].pieces[*].id");
+    List<Integer> tags = shop.seenOnBoard(order).read("$.parts[*].lines[*].pieces[*].tag");
+    shop.packer().api().post("/shop/pieces/" + pieces.get(1) + "/missing").ok();
+    shop.ready(part).ok();
+    String mine = "$[?(@.orderId=='" + order + "')]";
+    assertThat(parcel(order).<List<Integer>>read(mine + ".missing[*].tag")).containsExactly(tags.get(1));
+    assertThat(parcel(order).<List<String>>read(mine + ".missing[*].clothing")).containsExactly("Shirt");
+    assertThat(parcel(order).<List<Integer>>read(mine + ".pieces")).containsExactly(1);
+  }
+
   @Test
   void aParcelLeavesOnlyWhenItIsReadyAndSomebodyHasIt() {
     var shop = shop();

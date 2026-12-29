@@ -37,7 +37,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** Talks to a small server on this computer that answers like Google. */
 class FirebasePushServiceTest {
   private static final UUID PERSON = UUID.randomUUID();
-  private static final PushService.Message MESSAGE = new PushService.Message("Title", "Body", UUID.randomUUID(), MessageKind.news, null);
+  private static final PushService.Message MESSAGE = new PushService.Message("Title", "Body", UUID.randomUUID(), MessageKind.news, null, null);
 
   @TempDir
   Path folder;
@@ -89,14 +89,15 @@ class FirebasePushServiceTest {
     var push = sender();
     UUID order = UUID.randomUUID();
     UUID atTheBell = UUID.randomUUID();
-    push.send(PERSON, new PushService.Message("He is near", "Sohel comes in 15 minutes.", atTheBell, MessageKind.on_the_way, order));
-    push.send(PERSON, new PushService.Message("News", "Closed on Friday", null, MessageKind.news, null));
+    UUID piece = UUID.randomUUID();
+    push.send(PERSON, new PushService.Message("He is near", "Sohel comes in 15 minutes.", atTheBell, MessageKind.on_the_way, order, piece));
+    push.send(PERSON, new PushService.Message("News", "Closed on Friday", null, MessageKind.news, null, null));
     assertThat(signIns).hasSize(1);
     assertThat(messages).hasSize(4).allMatch(message -> message.startsWith("/v1/projects/test-shop/messages:send Bearer short-1 "));
     assertThat(messages.get(0)).contains("\"token\":\"one\"", "\"title\":\"He is near\"", "\"channel_id\":\"messages\"");
     // With these the app opens the right page, also if it was closed
-    assertThat(messages.get(0)).contains("\"id\":\"" + atTheBell + "\"", "\"kind\":\"on_the_way\"", "\"order\":\"" + order + "\"");
-    assertThat(messages.get(2)).contains("\"kind\":\"news\"").doesNotContain("\"order\"", "\"id\"", "null");
+    assertThat(messages.get(0)).contains("\"id\":\"" + atTheBell + "\"", "\"kind\":\"on_the_way\"", "\"order\":\"" + order + "\"", "\"piece\":\"" + piece + "\"");
+    assertThat(messages.get(2)).contains("\"kind\":\"news\"").doesNotContain("\"order\"", "\"piece\"", "\"id\"", "null");
 
     // Google can check who has signed it
     var form = URLDecoder.decode(signIns.get(0), StandardCharsets.UTF_8);

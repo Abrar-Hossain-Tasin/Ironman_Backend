@@ -56,18 +56,18 @@ public class JwtService {
     return claims(accessToken, FOR_EVERYTHING).map(claims -> UUID.fromString(claims.getSubject()));
   }
 
-  /** The sign-in on this phone, and the visit that he is on the way to. */
+  /** The sign-in on this phone, and the visit that he is on the way to. Without a visit it is for the working hours of a day. */
   public record PlaceKey(UUID sessionId, UUID stopId) {}
 
   /**
    * The app of a delivery man goes on while his phone is in the pocket, and there it only has this. Whoever finds it can say
-   * where he is, on the way to this one visit, and nothing else.
+   * where he is, on the way to this one visit or until the evening, and nothing else.
    */
   public String generatePlaceKey(PlaceKey key, Instant until) {
     return Jwts.builder()
         .subject(key.sessionId().toString())
         .claim("token_use", FOR_THE_PLACE)
-        .claim("stop", key.stopId().toString())
+        .claim("stop", key.stopId() == null ? null : key.stopId().toString())
         .issuedAt(Date.from(Instant.now()))
         .expiration(Date.from(until))
         .signWith(signingKey())
@@ -76,7 +76,8 @@ public class JwtService {
 
   public Optional<PlaceKey> placeKey(String key) {
     return claims(key, FOR_THE_PLACE)
-        .map(claims -> new PlaceKey(UUID.fromString(claims.getSubject()), UUID.fromString(claims.get("stop", String.class))));
+        .map(claims -> new PlaceKey(UUID.fromString(claims.getSubject()),
+            Optional.ofNullable(claims.get("stop", String.class)).map(UUID::fromString).orElse(null)));
   }
 
   private Optional<Claims> claims(String token, String use) {

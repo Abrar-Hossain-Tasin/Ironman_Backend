@@ -45,6 +45,9 @@ public interface LaundryOrderRepository
   @Query("select p from OrderPart p join fetch p.order where p.washedAt > ?1 or p.step in (com.ironman.model.PartStep.cleaning, com.ironman.model.PartStep.final_check) and p.stepSince > ?1")
   List<OrderPart> findPartsDoneSince(Instant since);
 
+  @Query("select p from OrderPart p join fetch p.order where p.step = com.ironman.model.PartStep.ready and p.stepSince > ?1")
+  List<OrderPart> findPartsReadySince(Instant since);
+
   @Query("select distinct p.order from OrderPart p where p.step = com.ironman.model.PartStep.ironing and p.ironer.id = ?1")
   List<LaundryOrder> findIronedBy(UUID ironer);
 

@@ -7,6 +7,8 @@ import com.ironman.service.LostPieces;
 import com.ironman.support.Api;
 import com.ironman.support.Person;
 import com.ironman.support.Shop;
+import com.lowagie.text.pdf.PdfReader;
+import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -97,6 +99,13 @@ class ClaimTest extends ApiTest {
     assertThat(answer.money("$[0].amount")).isEqualByComparingTo("3500");
     // The work on the suit costs nothing now, and the shirt and the delivery stay
     assertThat(shop.seenByOffice(order).money("$.money.due")).isEqualByComparingTo("-400");
+    // The receipt adds up: the full price, and in a line of its own what the shop does not charge
+    var lines = shop.seenBy(imran, order);
+    assertThat(lines.<List<Integer>>read("$.items[?(@.clothingTypeName == 'Suit (coat and trousers)')].lessPieces")).containsExactly(1);
+    assertThat(lines.<List<String>>read("$.items[?(@.clothingTypeName == 'Suit (coat and trousers)')].lessReason")).containsExactly("The shop pays for this piece, so the work costs nothing");
+    assertThat(lines.<List<Integer>>read("$.items[?(@.clothingTypeName == 'Shirt')].lessPieces")).containsExactly(0);
+    String receipt = new PdfTextExtractor(new PdfReader(imran.api().get("/orders/" + order + "/receipt").ok().body())).getTextFromPage(1);
+    assertThat(receipt).contains("1 of them", "-400.00");
     assertThat(problems(shop, order)).contains("compensation_to_pay", "money_to_give_back").doesNotContain("claim");
     assertThat(kindOf(shop.accounts(), "To pay: " + before.text("$.orderNumber"))).isEqualTo("give_back");
 
@@ -107,6 +116,40 @@ class ClaimTest extends ApiTest {
     assertThatThrownBy(() -> db.update("insert into refunds (order_id, kind, issue_id, amount, reason, method, requested_by, status, processed_by, processed_at, business_day, transaction_reference) "
         + "values (?, 'compensation', ?, 3501, 'Too much', 'bkash', ?, 'processed', ?, now(), shop_day(now()), 'TOOMUCH1')", order, claim, shop.accounts().id(), shop.accounts().id()))
         .isInstanceOf(DataAccessException.class).hasMessageContaining("Decided 3500.00");
+  }
+
+  /** T22: the office asks, the customer answers below the report. One question at a time, and only the office sees who has asked. */
+  @Test
+  void theOfficeAsksTheCustomerAboutAReport() {
+    var shop = shop();
+    var imran = customer();
+    UUID order = shop.packed(imran, shop.item(1, "Shirt", "Iron"));
+    shop.handOut(order, 60).ok();
+    shop.handOver(order, 60, 60, null, null).ok();
+    UUID claim = imran.api().post("/orders/" + order + "/issues", "type", "damage", "description", "A hole", "itemId", item(shop, order, 0)).ok().id();
+    var office = shop.operations().api();
+    imran.api().post("/admin/issues/" + claim + "/question", "text", "May I ask myself?").refused(403);
+    imran.api().put("/orders/issues/" + claim + "/answer", "text", "Nobody has asked").refused(400);
+
+    var asked = office.post("/admin/issues/" + claim + "/question", "text", "What did the shirt cost?").ok();
+    assertThat(asked.text("$.questions[0].askedBy")).isEqualTo(shop.operations().name());
+    office.post("/admin/issues/" + claim + "/question", "text", "And how old is it?").refused(400); // the first one is open
+    assertThat(imran.api().get("/notifications").ok().text()).contains("A question about your report", "What did the shirt cost?");
+    var seen = imran.api().get("/orders/" + order + "/issues").ok();
+    assertThat(seen.text("$[0].questions[0].question")).isEqualTo("What did the shirt cost?");
+    assertThat(seen.text("$[0].questions[0].askedBy")).isNull();
+
+    customer().api().put("/orders/issues/" + claim + "/answer", "text", "1500").refused(404); // somebody else's report
+    imran.api().put("/orders/issues/" + claim + "/answer", "text", " ").refused(400);
+    imran.api().put("/orders/issues/" + claim + "/answer", "text", "1500").ok();
+    imran.api().put("/orders/issues/" + claim + "/answer", "text", "1600").refused(400);
+    assertThat(office.get("/admin/issues").ok().<List<String>>read("$[?(@.id=='" + claim + "')].questions[*].answer")).containsExactly("1500");
+    assertThat(office.get("/notifications").ok().text()).contains("The customer has answered");
+    office.post("/admin/issues/" + claim + "/question", "text", "And how old is it?").ok();
+
+    shop.owner().api().put("/admin/issues/" + claim + "/decision", "solution", "nothing", "answer", "The hole was there before").ok();
+    imran.api().put("/orders/issues/" + claim + "/answer", "text", "Two years").refused(400);
+    office.post("/admin/issues/" + claim + "/question", "text", "One more thing?").refused(400);
   }
 
   /** A piece that nobody finds for 48 hours counts as lost. The shop pays, and does not wait for a report. */

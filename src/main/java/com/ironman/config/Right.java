@@ -87,6 +87,8 @@ public enum Right {
   SEE_ALL_ORDERS(operations_admin, accounts_admin, owner),
   /** Confirm orders, give out work, see where everybody is. */
   PLAN_WORK(operations_admin, owner),
+  /** Where every delivery man was on a working day, and how long he stood there. */
+  SEE_WAYS(owner),
   /** Where the shop goes to and when, and who goes there. */
   AREAS(operations_admin, owner),
   CUSTOMERS(operations_admin, owner),

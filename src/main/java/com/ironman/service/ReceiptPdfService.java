@@ -144,7 +144,15 @@ public class ReceiptPdfService {
       addBodyCell(table, say.apply(line.clothingTypeName() + ", " + line.serviceCategoryName()), cellFont, Element.ALIGN_LEFT);
       addBodyCell(table, String.valueOf(line.pieces() == null ? line.quantity() : line.pieces()), cellFont, Element.ALIGN_CENTER);
       addBodyCell(table, format(line.unitPrice()), cellFont, Element.ALIGN_RIGHT);
-      addBodyCell(table, format(line.subtotal()), cellFont, Element.ALIGN_RIGHT);
+      // "5 x 20 = 80" adds up for nobody: the full price, and in a line of its own what the shop does not charge
+      boolean isLess = line.lessPieces() != null && line.lessPieces() > 0;
+      addBodyCell(table, format(isLess ? line.fullPrice() : line.subtotal()), cellFont, Element.ALIGN_RIGHT);
+      if (isLess) {
+        addBodyCell(table, say.apply(lessText(line)), plain(9, Color.DARK_GRAY), Element.ALIGN_LEFT);
+        addBodyCell(table, String.valueOf(line.lessPieces()), cellFont, Element.ALIGN_CENTER);
+        addBodyCell(table, "", cellFont, Element.ALIGN_RIGHT);
+        addBodyCell(table, "-" + format(line.fullPrice().subtract(line.subtotal())), cellFont, Element.ALIGN_RIGHT);
+      }
     }
     summaryRow(table, say.apply("Work"), format(receipt.services()), cellFont);
     summaryRow(table, say.apply("Pickup and return"), format(receipt.deliveryCharge()), cellFont);
@@ -165,6 +173,11 @@ public class ReceiptPdfService {
     BigDecimal due = receipt.money().due().add(receipt.money().notChecked());
     totalRow(table, say.apply(due.signum() < 0 ? "YOU GET BACK (BDT)" : receipt.money().notChecked().signum() > 0 ? "DUE UNTIL BKASH IS CHECKED (BDT)" : "STILL DUE (BDT)"), format(due.abs()), accent);
     document.add(table);
+  }
+
+  /** "1 of them: The shop pays for this piece, so the work costs nothing" */
+  static String lessText(OrderItemResponse line) {
+    return line.lessReason() == null ? line.lessPieces() + " of them cost less" : line.lessPieces() + " of them: " + line.lessReason();
   }
 
   private void addThankYouBlock(Document document, Receipt receipt, UnaryOperator<String> say) {

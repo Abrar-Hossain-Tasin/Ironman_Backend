@@ -5,6 +5,7 @@ import com.ironman.config.Right;
 import com.ironman.dto.order.AnswerRequest;
 import com.ironman.dto.order.CancelRequest;
 import com.ironman.dto.claim.CreateIssueRequest;
+import com.ironman.dto.claim.IssueAnswerRequest;
 import com.ironman.dto.claim.IssueResponse;
 import com.ironman.dto.claim.WorthRequest;
 import com.ironman.dto.order.StopAnswerRequest;
@@ -165,6 +166,12 @@ public class OrderController {
   @PutMapping("/issues/{id}/worth")
   public IssueResponse tellWorth(@PathVariable UUID id, @Valid @RequestBody WorthRequest request) {
     return issueService.tellWorth(id, request);
+  }
+
+  @Needs(Right.REPORT)
+  @PutMapping("/issues/{id}/answer")
+  public IssueResponse answerIssueQuestion(@PathVariable UUID id, @Valid @RequestBody IssueAnswerRequest request) {
+    return issueService.answer(id, request.text());
   }
 
   @Needs(Right.REPORT)

@@ -62,7 +62,7 @@ public class SecurityConfig {
                             "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password", "/api/v1/auth/app/**").permitAll()
                     .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/payment-webhooks/**").permitAll()
                     // The phone of a delivery man in his pocket. It has a key of its own, see LocationService
-                    .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/location/by-key").permitAll()
+                    .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/location/by-key", "/api/v1/location/by-key/later", "/api/v1/location/by-key/blocked").permitAll()
                     // Allow preflight OPTIONS requests
                     .requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()
                     .anyRequest().authenticated()

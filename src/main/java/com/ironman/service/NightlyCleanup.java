@@ -25,6 +25,7 @@ public class NightlyCleanup {
   private final PhoneActionRepository phoneActions;
   private final LandingPictureRepository landingPictures;
   private final DeliveryLocationRepository places;
+  private final WayService wayService;
 
   @Scheduled(cron = "0 30 3 * * *", zone = "${app.timezone}")
   @Transactional
@@ -36,5 +37,6 @@ public class NightlyCleanup {
     phoneActions.deleteOld(Instant.now().minus(Duration.ofDays(60)), Instant.now().minus(Duration.ofDays(30)));
     landingPictures.deleteUnused(Instant.now().minus(Duration.ofDays(1)));
     places.deleteOld(Instant.now().minus(Duration.ofHours(3)));
+    wayService.deleteOld();
   }
 }

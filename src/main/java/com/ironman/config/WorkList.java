@@ -75,6 +75,7 @@ public final class WorkList {
     add(Area.money, FORGIVE_SHORTAGE, CASH);
 
     add(Area.team, STAFF_ACCOUNTS);
+    add(Area.team, SEE_WAYS);
     add(Area.team, HISTORY);
     add(Area.team, ACCOUNT_HISTORY, HISTORY);
   }

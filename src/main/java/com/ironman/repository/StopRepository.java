@@ -67,6 +67,16 @@ public interface StopRepository extends JpaRepository<Stop, UUID> {
       order by s.day, s.window.startsAt, s.area.displayOrder, s.area.name, s.order.orderNumber, s.kind""")
   List<Stop> findOfDeliveryMan(UUID deliveryMan, LocalDate from, LocalDate to, Collection<StopState> notFinished, Instant since);
 
+  /** The one that he went to last. */
+  Optional<Stop> findFirstByDeliveryManIdAndStateInOrderByOnTheWayAtDesc(UUID deliveryMan, Collection<StopState> states);
+
+  /** What he had to do on a day, and what he did on it. */
+  @EntityGraph(attributePaths = {"order", "area", "window"})
+  @Query("""
+      select s from Stop s where s.deliveryMan.id = ?1 and s.state <> com.ironman.model.StopState.cancelled
+      and (s.day = ?2 or s.arrivedAt >= ?3 and s.arrivedAt < ?4) order by s.arrivedAt, s.window.startsAt""")
+  List<Stop> findDayOf(UUID deliveryMan, LocalDate day, Instant from, Instant until);
+
   @Query("select s.id from Stop s where s.deliveryMan.id = ?1 and s.state = ?2 order by s.order.id")
   List<UUID> findIdsByDeliveryManIdAndState(UUID deliveryMan, StopState state);
 

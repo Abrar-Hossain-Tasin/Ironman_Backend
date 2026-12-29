@@ -8,6 +8,8 @@ import com.ironman.dto.delivery.HandoverRequest;
 import com.ironman.dto.delivery.MyDayResponse;
 import com.ironman.dto.delivery.NobodyHomeRequest;
 import com.ironman.dto.delivery.TapRequest;
+import com.ironman.dto.location.BlockedRequest;
+import com.ironman.dto.location.DayKeyResponse;
 import com.ironman.dto.location.LocationResponse;
 import com.ironman.dto.location.LocationUpdateRequest;
 import com.ironman.dto.location.PlaceKeyRequest;
@@ -20,12 +22,14 @@ import java.time.LocalDate;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -88,6 +92,19 @@ public class DeliveryController {
   @PostMapping("/location")
   public LocationResponse updateLocation(@Valid @RequestBody LocationUpdateRequest request) {
     return locationService.updateMyLocation(request);
+  }
+
+  /** What the owner has decided for the whole day, with the key for the phone during the working hours. */
+  @PostMapping("/location/day-key")
+  public DayKeyResponse dayKey() {
+    return locationService.dayKeyForMyPhone();
+  }
+
+  /** The browser or the phone gives no place. */
+  @PostMapping("/location/blocked")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void blocked(@Valid @RequestBody BlockedRequest request) {
+    locationService.blocked(request.reason());
   }
 
   /** For the app, which goes on while the phone is in his pocket. */

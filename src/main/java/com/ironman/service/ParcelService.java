@@ -12,6 +12,7 @@ import com.ironman.model.LaundryOrder;
 import com.ironman.model.MessageKind;
 import com.ironman.model.OrderStatus;
 import com.ironman.model.Piece;
+import com.ironman.model.PieceMark;
 import com.ironman.model.Stop;
 import com.ironman.model.StopKind;
 import com.ironman.model.StopState;
@@ -143,7 +144,8 @@ public class ParcelService {
     return new ParcelResponse(order.getId(), order.getOrderNumber(), out, StopState.MISSED.contains(visit.getState()) || order.restNeedsTime(),
         order.restNeedsTime() ? (int) order.getPieces().stream().filter(Piece::isInTheShop).count() : order.piecesOf(visit).size(), visit.getDay(), visit.getWindow().getStartsAt().toString(),
         visit.getWindow().getEndsAt().toString(), man == null ? null : man.getFullName(), money.dueNow().max(BigDecimal.ZERO), order.isPayLater(),
-        out ? bagCount : null, order.sameDayIsOpen());
+        out ? bagCount : null, order.sameDayIsOpen(), order.getPieces().stream().filter(piece -> piece.getMark() == PieceMark.missing)
+            .map(piece -> new ParcelResponse.Missing(piece.getTagNumber(), piece.getItem().getClothingType().getName())).toList());
   }
 
   private LaundryOrder lock(UUID id) {

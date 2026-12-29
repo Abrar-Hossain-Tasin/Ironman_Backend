@@ -197,6 +197,27 @@ class DoorTest extends ApiTest {
     customer.api().post(path + "/one-step-back", "tap", Shop.tap(0)).refused(403);
   }
 
+  /** He goes to somebody else first. Who has read "on the way" does not wait at the door for nothing. */
+  @Test
+  void theFirstCustomerHearsThatHeGoesToAnotherOneFirst() {
+    var shop = shop();
+    var first = customer();
+    var second = customer();
+    var sohel = staff(UserRole.delivery_man);
+    UUID one = pickup(shop.book(first, shop.item(1, "Shirt", "Iron")));
+    UUID other = pickup(shop.book(second, shop.item(1, "Shirt", "Iron")));
+    shop.give(one, sohel).ok();
+    shop.give(other, sohel).ok();
+    var man = sohel.api();
+    man.post("/delivery/stops/" + one + "/on-my-way", "tap", Shop.tap(4)).ok();
+    Map<String, Object> goes = Map.of("tap", Shop.tap(2));
+    man.send("POST", "/delivery/stops/" + other + "/on-my-way", goes).ok();
+    man.send("POST", "/delivery/stops/" + other + "/on-my-way", goes).ok(); // the phone sends it again
+    assertThat(titles(first)).filteredOn(title -> title.startsWith("Not on the way yet")).hasSize(1);
+    assertThat(first.api().get("/notifications").ok().text()).contains(sohel.name() + " goes to another customer first.", "Your time stays as it was: ");
+    assertThat(titles(second)).contains(sohel.name() + " is on the way to you").noneMatch(title -> title.startsWith("Not on the way yet"));
+  }
+
   private static List<String> titles(Person person) {
     return person.api().get("/notifications").ok().read("$[*].title");
   }

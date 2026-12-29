@@ -21,6 +21,7 @@
   {"name": "Not on the way yet", "kind": "on_the_way", "lines": [
     {"title": "Not on the way yet: {0}", "places": ["order number"]},
     {"text": "{0} tapped by mistake and is not on the way to you yet.", "places": ["delivery man"]},
+    {"text": "{0} goes to another customer first.", "places": ["delivery man"]},
     {"text": "Your time stays as it was: {0}.", "places": ["day and time"]}]},
   {"name": "Nobody was home", "kind": "nobody_home", "lines": [
     {"title": "Nobody was home"},
@@ -156,6 +157,9 @@
     {"title": "Your report: {0}", "places": ["order number"]},
     {"text": "We have written it down: {0}", "places": ["what is wrong"]},
     {"text": "You get our answer in writing within {0}.", "places": ["hours"]}]},
+  {"name": "Question about a report", "kind": "question", "lines": [
+    {"title": "A question about your report: {0}", "places": ["order number"]},
+    {"text": "Please answer on the page of the order, or call us."}]},
   {"name": "Answer to a report", "kind": "answer", "lines": [
     {"title": "Our answer: {0}", "places": ["order number"]},
     {"text": "You get {0}, and the work on this piece costs nothing.", "places": ["amount"]},

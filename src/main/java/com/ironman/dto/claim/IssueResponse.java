@@ -3,6 +3,7 @@ package com.ironman.dto.claim;
 import com.ironman.dto.shop.PhotoResponse;
 import com.ironman.dto.shop.PieceNoteResponse;
 import com.ironman.model.ClaimSolution;
+import com.ironman.model.IssueQuestion;
 import com.ironman.model.IssueStatus;
 import com.ironman.model.IssueType;
 import com.ironman.model.OrderIssue;
@@ -26,11 +27,16 @@ import java.util.UUID;
  * @param answer       the written answer. Only after the decision
  * @param paid         of the amount that the owner has decided
  * @param withdrawn    why the decision does not count any more, for example because the piece was found
+ * @param questions    what the office has asked about it, the first one first
  * @param office       only for the office
  */
 public record IssueResponse(UUID id, UUID orderId, String orderNumber, String reportedBy, IssueType type, String piece, String description, List<PhotoResponse> photos,
                             IssueStatus status, BigDecimal limit, BigDecimal work, BigDecimal customerPrice, Integer ageMonths, Instant createdAt, Instant answerDueAt,
-                            ClaimSolution solution, BigDecimal amount, String answer, Instant answeredAt, BigDecimal paid, String withdrawn, Office office) {
+                            ClaimSolution solution, BigDecimal amount, String answer, Instant answeredAt, BigDecimal paid, String withdrawn,
+                            List<Question> questions, Office office) {
+
+  /** @param askedBy only for the office */
+  public record Question(UUID id, String question, String askedBy, Instant askedAt, String answer, Instant answeredAt) {}
 
   /**
    * @param pieces every piece of this line: the photos and marks from before the work, and who had it. Which one of five shirts it is, only the customer knows
@@ -43,13 +49,14 @@ public record IssueResponse(UUID id, UUID orderId, String orderNumber, String re
 
   public record Person(UUID id, String name, String what) {}
 
-  public static IssueResponse from(OrderIssue issue, List<Photo> photos, BigDecimal paid, boolean forOffice) {
+  public static IssueResponse from(OrderIssue issue, List<Photo> photos, List<IssueQuestion> questions, BigDecimal paid, boolean forOffice) {
     Piece piece = issue.getPiece();
     return new IssueResponse(issue.getId(), issue.getOrder().getId(), issue.getOrder().getOrderNumber(), name(issue.getReportedBy()), issue.getType(),
         piece == null ? null : piece.getItem().getClothingType().getName() + ", " + piece.getItem().getServiceCategory().getName(),
         issue.getDescription(), photos.stream().map(photo -> PhotoResponse.from(photo, forOffice)).toList(), issue.getStatus(), issue.getLimitAmount(),
         piece == null ? null : piece.getItem().getUnitPrice(), issue.getCustomerPrice(), issue.getPieceAgeMonths(), issue.getCreatedAt(), issue.getAnswerDueAt(),
         issue.getSolution(), issue.getDecidedAmount(), issue.isOpen() ? null : issue.getResolutionNotes(), issue.getResolvedAt(), paid, issue.getWithdrawnReason(),
+        questions.stream().map(one -> new Question(one.getId(), one.getQuestion(), forOffice ? name(one.getAskedBy()) : null, one.getAskedAt(), one.getAnswer(), one.getAnsweredAt())).toList(),
         forOffice ? office(issue) : null);
   }
 

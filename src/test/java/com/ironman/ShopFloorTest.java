@@ -85,6 +85,63 @@ class ShopFloorTest extends ApiTest {
     assertThat(washer.post("/shop/parts/" + wash + "/washed").ok().text("$.parts[0].step")).isEqualTo("final_check");
   }
 
+  /** The shift lead can do it on the board, and the stain expert on the own list. */
+  @Test
+  void theStainExpertMarksTheDryCleaning() {
+    var shop = shop();
+    var expert = shop.stainExpert().api();
+    UUID order = shop.inTheShop(customer(), shop.item(1, "Suit (coat and trousers)", "Dry Clean"), shop.item(2, "Shirt", "Wash+Iron"));
+    shop.open(order, 1, 2).ok();
+    UUID suit = shop.part(order, "dry_cleaning");
+    expert.post("/shop/parts/" + suit + "/cleaned").refused(400); // not begun
+    expert.post("/shop/parts/" + shop.part(order, "laundry") + "/cleaned").refused(404); // the washer's
+    shop.next(suit, "sorted").ok();
+    staff(UserRole.washer).api().post("/shop/parts/" + suit + "/cleaned").refused(403);
+
+    expert.post("/shop/parts/" + suit + "/cleaned").ok();
+    expert.post("/shop/parts/" + suit + "/cleaned").ok(); // a second tap
+    String cleanedAt = "$.parts[?(@.kind=='dry_cleaning')].washedAt";
+    assertThat(shop.seenOnBoard(order).<List<String>>read(cleanedAt)).doesNotContainNull();
+    assertThat(justDone(expert, "stains")).contains(suit.toString());
+    assertThat(justDone(staff(UserRole.washer).api(), "washing")).doesNotContain(suit.toString());
+    expert.post("/shop/parts/" + suit + "/cleaned/undo").ok();
+    assertThat(shop.seenOnBoard(order).<List<String>>read(cleanedAt)).containsOnlyNulls();
+    expert.post("/shop/parts/" + suit + "/cleaned/undo").refused(400);
+
+    expert.post("/shop/parts/" + suit + "/cleaned").ok();
+    shop.next(suit, "cleaning").ok(); // the shift lead chooses the ironer
+    assertThat(places(order)).contains("1 ironing " + shop.ironer().name());
+    assertThat(justDone(expert, "stains")).doesNotContain(suit.toString());
+    expert.post("/shop/parts/" + suit + "/cleaned/undo").refused(400);
+  }
+
+  /** T24: the bag still lies on the motorbike. */
+  @Test
+  void aBagThatWasTakenInByMistakeGoesBackToTheDeliveryMan() {
+    var shop = shop();
+    var lead = shop.shiftLead().api();
+    UUID order = shop.inTheShop(customer(), shop.item(2, "Shirt", "Iron"));
+    var collected = db.queryForObject("select picked_up_at from orders where id = ?", java.sql.Timestamp.class, order);
+    String mine = "$[?(@.id=='" + order + "')].bag";
+    assertThat(lead.get("/shop/bags/just-received").ok().<List<String>>read(mine)).hasSize(1);
+    var other = staff(UserRole.shift_lead).api();
+    assertThat(other.get("/shop/bags/just-received").ok().<List<String>>read(mine)).isEmpty();
+    other.post("/shop/orders/" + order + "/received/undo").refused(400); // not that person's tap
+
+    lead.post("/shop/orders/" + order + "/received/undo").ok();
+    lead.post("/shop/orders/" + order + "/received/undo").refused(400); // a second tap
+    assertThat(status(shop, order)).isEqualTo("picked_up");
+    assertThat(places(order)).containsExactly("2 with_delivery_man_to_shop " + shop.delivery().name());
+    assertThat(db.queryForObject("select picked_up_at from orders where id = ?", java.sql.Timestamp.class, order)).isEqualTo(collected);
+    assertThat(shop.delivery().api().get("/notifications").ok().text()).contains("is not in the shop yet");
+
+    shop.receive(order).ok();
+    assertThat(db.queryForObject("select count(*) from handovers where order_id = ? and struck_at is null", Integer.class, order)).isEqualTo(1);
+    shop.open(order, 2).ok();
+    lead.post("/shop/orders/" + order + "/received/undo").refused(400); // it is open
+    assertThat(lead.get("/shop/bags/just-received").ok().<List<String>>read(mine)).isEmpty();
+  }
+
   @Test
   void aWrongTapIsTakenBackUntilThePackerBegins() {
     var shop = shop();
@@ -187,6 +244,27 @@ class ShopFloorTest extends ApiTest {
     assertThat(shop.next(part, "cleaning").ok().text("$.parts[0].step")).isEqualTo("final_check");
     // One part only: the customer reads about the order, not about a part
     assertThat(shop.operations().api().get("/orders/" + wash + "/tracking").ok().<List<String>>read("$[?(@.part != null)].status")).isEmpty();
+  }
+
+  /** One order with a shirt that is only ironed and towels that are only washed: each card says which clothes are not for it, and the ironer is told the right number. */
+  @Test
+  void whatIsNotWashedOrNotIronedIsMarkedAndNotCounted() {
+    var shop = shop();
+    UUID order = shop.inTheShop(customer(), shop.item(1, "Shirt", "Iron"), shop.item(2, "Shirt", "Wash"), shop.item(3, "Shirt", "Wash+Iron"));
+    shop.open(order, 1, 2, 3).ok();
+    UUID part = shop.part(order, "laundry");
+    String line = "$[?(@.orderId=='" + order + "')].parts[*].lines[?(@.service=='%s')].%s";
+    var washing = staff(UserRole.washer).api().get("/shop/washing").ok();
+    assertThat(washing.<List<Boolean>>read(line.formatted("Iron", "cleaned"))).containsExactly(false);
+    assertThat(washing.<List<Boolean>>read(line.formatted("Wash+Iron", "cleaned"))).containsExactly(true);
+    shop.next(part, "sorted").ok();
+    var ironer = staff(UserRole.ironer); // the ironer of the shop has work from other tests at the same time
+    shop.shiftLead().api().post("/shop/parts/" + part + "/next", "from", "cleaning", "ironerId", ironer.id()).ok();
+    var ironing = ironer.api().get("/shop/my-work").ok();
+    assertThat(ironing.<List<Boolean>>read(line.formatted("Wash", "ironed"))).containsExactly(false);
+    assertThat(ironing.<List<Boolean>>read(line.formatted("Iron", "ironed"))).containsExactly(true);
+    assertThat(ironer.api().get("/notifications").ok().text()).contains("4 pieces to iron.").doesNotContain("6 pieces to iron.");
+    assertThat(shop.shiftLead().api().get("/shop/board").ok().<List<Integer>>read("$.ironers[?(@.id=='" + ironer.id() + "')].pieces")).containsExactly(4);
   }
 
   @Test

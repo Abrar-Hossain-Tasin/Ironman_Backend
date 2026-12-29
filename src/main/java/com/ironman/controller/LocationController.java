@@ -2,6 +2,8 @@ package com.ironman.controller;
 
 import com.ironman.config.Needs;
 import com.ironman.config.Right;
+import com.ironman.dto.location.BlockedRequest;
+import com.ironman.dto.location.LaterPlacesRequest;
 import com.ironman.dto.location.LocationResponse;
 import com.ironman.dto.location.LocationUpdateRequest;
 import com.ironman.dto.location.PlaceRequest;
@@ -39,6 +41,22 @@ public class LocationController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void updateWithKey(@RequestHeader(HttpHeaders.AUTHORIZATION) String key, @Valid @RequestBody PlaceRequest place) {
         locationService.updateWithKey(key.replaceFirst("^Bearer ", ""), place);
+    }
+
+    // Where he was while the phone had no internet
+    @PostMapping("/by-key/later")
+    @Needs(Right.OPEN)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void laterWithKey(@RequestHeader(HttpHeaders.AUTHORIZATION) String key, @Valid @RequestBody LaterPlacesRequest request) {
+        locationService.laterWithKey(key.replaceFirst("^Bearer ", ""), request.places());
+    }
+
+    // The location of the phone was switched off while it was in his pocket
+    @PostMapping("/by-key/blocked")
+    @Needs(Right.OPEN)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void blockedWithKey(@RequestHeader(HttpHeaders.AUTHORIZATION) String key, @Valid @RequestBody BlockedRequest request) {
+        locationService.blockedWithKey(key.replaceFirst("^Bearer ", ""), request.reason());
     }
 
     // Admin sees all delivery agents on a map

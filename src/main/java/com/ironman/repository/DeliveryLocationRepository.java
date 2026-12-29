@@ -24,6 +24,12 @@ public interface DeliveryLocationRepository
     @Query("select l from DeliveryLocation l where l.order.id = ?1 and " + ON_THE_ROAD)
     Optional<DeliveryLocation> findOnTheRoad(UUID orderId);
 
+    /** What the customer sees: only until he has arrived. */
+    @Query("""
+            select l from DeliveryLocation l where l.order.id = ?1 and exists (select 1 from Stop s where s.order = l.order
+            and s.deliveryMan = l.deliveryMan and s.state = com.ironman.model.StopState.on_the_way)""")
+    Optional<DeliveryLocation> findOnTheWay(UUID orderId);
+
     @Query("select l.id from DeliveryLocation l where " + ON_THE_ROAD)
     Set<UUID> findIdsOnTheRoad();
 

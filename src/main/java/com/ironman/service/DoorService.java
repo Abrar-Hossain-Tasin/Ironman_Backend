@@ -104,11 +104,13 @@ public class DoorService {
         if (before.getState() != StopState.on_the_way || !isWith(me, before)) {
           continue; // finished in this moment, or given to somebody else
         }
+        Instant leftAt = before.getOnTheWayAt();
         before.setState(StopState.planned);
         before.setOnTheWayAt(null);
         if (before.getKind() == StopKind.pickup) {
           orderSteps.to(before.getOrder(), OrderStatus.pickup_planned, me, Instant.now(), null);
         }
+        tellNotYet(before, leftAt, me.getFullName() + " goes to another customer first.");
       }
       Instant when = request.tap().when();
       stop.setState(StopState.on_the_way);
@@ -159,12 +161,17 @@ public class DoorService {
     if (stop.getKind() == StopKind.pickup) {
       orderSteps.to(order, OrderStatus.pickup_planned, me, when, "Tapped by mistake. Nobody was on the way yet");
     }
+    tellNotYet(stop, leftAt, me.getFullName() + " tapped by mistake and is not on the way to you yet.");
+    return shown(stop);
+  }
+
+  /** Who has read that he is on the way does not wait at the door for nothing. */
+  private void tellNotYet(Stop stop, Instant leftAt, String why) {
+    LaundryOrder order = stop.getOrder();
     if (leftAt != null && notificationService.wasTold(order, MessageKind.on_the_way, leftAt)) {
       notificationService.notifyUser(order.getCustomer(), MessageKind.on_the_way, order, null, "Not on the way yet: " + order.getOrderNumber(),
-          me.getFullName() + " tapped by mistake and is not on the way to you yet."
-              + (stop.getDay().isBefore(ShopTime.today()) ? "" : " Your time stays as it was: " + StopService.timeOf(stop) + "."));
+          why + (stop.getDay().isBefore(ShopTime.today()) ? "" : " Your time stays as it was: " + StopService.timeOf(stop) + "."));
     }
-    return shown(stop);
   }
 
   /** The time, the place and both calls stay with the visit. The customer chooses a new time. */

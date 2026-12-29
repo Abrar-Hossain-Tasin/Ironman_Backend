@@ -203,7 +203,7 @@ public class ExpenseService {
       wage.setNotReceived(note == null || note.isBlank() ? "I did not get it" : note.trim());
       notificationService.notifyAccounts(MessageKind.staff_pay, null, null, me.getFullName() + " did not get the pay",
           MoneyService.text(wage.getAmount()) + " for " + ShopTime.text(wage.getPeriodFrom()) + " to " + ShopTime.text(wage.getPeriodTo()) + ", written down by "
-              + wage.getPaidBy().getFullName() + ": " + wage.getNotReceived());
+              + wage.getPaidBy().getFullName() + ": " + Bangla.typed(wage.getNotReceived()));
     }
     expenseRepository.flush();
     return myWages();

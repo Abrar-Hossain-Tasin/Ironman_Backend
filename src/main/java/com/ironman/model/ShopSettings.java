@@ -1,5 +1,6 @@
 package com.ironman.model;
 
+import com.ironman.config.ShopTime;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -12,6 +13,7 @@ import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -123,6 +125,28 @@ public class ShopSettings {
   @Column(name = "pay_cuts_allowed", nullable = false)
   private boolean payCutsAllowed;
 
+  /** Whether a customer sees on the map how the delivery man comes to the own door. */
+  @Column(name = "customer_sees_delivery_man", nullable = false)
+  private boolean customersSeeDeliveryMan = true;
+
+  /** Whether the shop knows during the working hours where the delivery men are, also without a visit. They cannot switch it off. */
+  @Column(name = "follow_delivery_men", nullable = false)
+  private boolean followingDeliveryMen;
+
+  /** Before this moment nobody was followed, so nothing is missing there. Empty: nobody is followed. */
+  @Column(name = "following_since")
+  private Instant followingSince;
+
+  @Column(name = "follow_from", nullable = false)
+  private LocalTime followFrom = LocalTime.of(9, 0);
+
+  @Column(name = "follow_until", nullable = false)
+  private LocalTime followUntil = LocalTime.of(22, 0);
+
+  /** Who stays in one place for so long stands in the list of the day. */
+  @Column(name = "standing_minutes", nullable = false)
+  private int standingMinutes = 20;
+
   @Column(name = "changed_at", nullable = false)
   private Instant changedAt;
 
@@ -163,6 +187,12 @@ public class ShopSettings {
     next.shopEmail = shopEmail;
     next.phoneOrderCopy = phoneOrderCopy;
     next.payCutsAllowed = payCutsAllowed;
+    next.customersSeeDeliveryMan = customersSeeDeliveryMan;
+    next.followingDeliveryMen = followingDeliveryMen;
+    next.followingSince = followingSince;
+    next.followFrom = followFrom;
+    next.followUntil = followUntil;
+    next.standingMinutes = standingMinutes;
     next.changedAt = Instant.now();
     next.changedBy = who;
     next.reason = why;
@@ -172,6 +202,12 @@ public class ShopSettings {
   /** What pickup and return cost together below the border. Nothing while the owner has switched it off. */
   public BigDecimal deliveryChargeNow() {
     return deliveryChargeOn ? deliveryCharge : BigDecimal.ZERO;
+  }
+
+  /** Before and after the working hours a delivery man is nobody's business. */
+  public boolean isFollowedAt(Instant moment) {
+    LocalTime time = LocalTime.ofInstant(moment, ShopTime.ZONE);
+    return followingDeliveryMen && !time.isBefore(followFrom) && time.isBefore(followUntil);
   }
 
   /** A day that nobody has changed on its own. */

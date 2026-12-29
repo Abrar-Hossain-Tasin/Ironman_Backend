@@ -135,7 +135,7 @@ public class CashService {
     }
     envelope.answer(words.trim());
     envelopeRepository.flush();
-    notificationService.notifyAccounts(MessageKind.cash, null, null, me.getFullName() + " about the envelope of " + ShopTime.text(envelope.getBusinessDay()), words.trim());
+    notificationService.notifyAccounts(MessageKind.cash, null, null, me.getFullName() + " about the envelope of " + ShopTime.text(envelope.getBusinessDay()), Bangla.typed(words));
     return mine();
   }
 
@@ -234,7 +234,7 @@ public class CashService {
     envelope.countAgain(found, reason, me);
     envelopeRepository.flush();
     historyService.changed("envelope", id, "counted", before, found, reason);
-    String text = MoneyService.text(found) + " instead of " + MoneyService.text(before) + ", by " + me.getFullName() + ": " + reason;
+    String text = MoneyService.text(found) + " instead of " + MoneyService.text(before) + ", by " + me.getFullName() + ": " + Bangla.typed(reason);
     notificationService.notifyUser(man, MessageKind.cash, null, null, "The count of your envelope was corrected", text);
     if (me.getRole() != UserRole.owner) {
       notificationService.notifyOwner(MessageKind.cash, null, null, "Count corrected: envelope of " + man.getFullName(), text);
@@ -255,7 +255,7 @@ public class CashService {
     }
     envelope.explain(explanation.trim(), principalService.currentUser());
     envelopeRepository.flush();
-    notificationService.notifyUser(envelope.getDeliveryMan(), MessageKind.cash, null, null, "Your envelope: explained", explanation.trim());
+    notificationService.notifyUser(envelope.getDeliveryMan(), MessageKind.cash, null, null, "Your envelope: explained", Bangla.typed(explanation));
     return office();
   }
 
@@ -318,7 +318,7 @@ public class CashService {
     } else {
       transfer(MoneyPlace.surplus, MoneyPlace.delivery_man, man, before.negate(), reason.trim());
     }
-    notificationService.notifyUser(man, MessageKind.cash, null, null, "Taken off your name: " + MoneyService.text(before.abs()), reason.trim() + ". Nothing is cut from your pay.");
+    notificationService.notifyUser(man, MessageKind.cash, null, null, "Taken off your name: " + MoneyService.text(before.abs()), Bangla.typed(reason) + ". Nothing is cut from your pay.");
     return office();
   }
 

@@ -82,10 +82,15 @@ public record ShopOrderResponse(
     }
   }
 
-  /** @param canBeWashedOnly it is washed and ironed, so a cancelled order can stop in between */
-  public record Line(UUID itemId, String clothing, String service, Finish finish, String notes, boolean canBeWashedOnly, List<Piece> pieces) {
+  /**
+   * @param cleaned         it is washed or dry cleaned. If not, the washer leaves it alone, though it lies with the others
+   * @param ironed          the same for the ironer
+   * @param canBeWashedOnly it is washed and ironed, so a cancelled order can stop in between
+   */
+  public record Line(UUID itemId, String clothing, String service, Finish finish, String notes, boolean cleaned, boolean ironed, boolean canBeWashedOnly, List<Piece> pieces) {
     static Line from(OrderItem item) {
       return new Line(item.getId(), item.getClothingType().getName(), item.getServiceCategory().getName(), item.getFinish(), item.getNotes(),
+          item.getServiceCategory().isNeedsCleaning(), item.getServiceCategory().isNeedsIroning(),
           item.getPart().getKind() == PartKind.laundry && item.getServiceCategory().isNeedsCleaning() && item.getServiceCategory().isNeedsIroning(),
           item.getOrder().getPieces().stream()
               .filter(piece -> piece.isOf(item) && !PieceMark.NEVER_HERE.contains(piece.getMark()))
@@ -96,10 +101,15 @@ public record ShopOrderResponse(
     }
   }
 
-  /** Why the packer sent it back. */
-  public record SentBack(String reason, String by, Instant at) {
+  /**
+   * Why the packer sent it back.
+   *
+   * @param paid whether the ironing before counts for the pay all the same, because it was not the ironer's fault. Empty: nobody had ironed it
+   */
+  public record SentBack(String reason, String by, Instant at, Boolean paid) {
     static SentBack from(PieceCheck check) {
-      return new SentBack(check.getReason(), check.getCheckedBy().getFullName(), check.getCheckedAt());
+      return new SentBack(check.getReason(), check.getCheckedBy().getFullName(), check.getCheckedAt(),
+          check.getIroner() == null ? null : !Boolean.TRUE.equals(check.getIronerAtFault()));
     }
   }
 

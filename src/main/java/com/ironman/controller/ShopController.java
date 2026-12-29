@@ -18,6 +18,7 @@ import com.ironman.dto.shop.ShopOrderResponse;
 import com.ironman.dto.shop.SinglePieceResponse;
 import com.ironman.dto.shop.StepRequest;
 import com.ironman.dto.shop.TagRequest;
+import com.ironman.dto.shop.WrongTapResponse;
 import com.ironman.dto.shop.TaggedPieceResponse;
 import com.ironman.dto.shop.TakeBackRequest;
 import com.ironman.dto.shop.TextRequest;
@@ -69,6 +70,19 @@ public class ShopController {
   @PostMapping("/bags/{number}/receive")
   public BagResponse receive(@PathVariable String number) {
     return shopFloorService.receive(number);
+  }
+
+  /** For a moment after a wrong tap on "Received". */
+  @Needs(Right.LEAD_SHOP)
+  @GetMapping("/bags/just-received")
+  public List<WrongTapResponse> justReceived() {
+    return shopFloorService.justReceived();
+  }
+
+  @Needs(Right.LEAD_SHOP)
+  @PostMapping("/orders/{id}/received/undo")
+  public BagResponse notReceived(@PathVariable UUID id) {
+    return shopFloorService.notReceived(id);
   }
 
   @Needs(Right.LEAD_SHOP)
@@ -123,11 +137,31 @@ public class ShopController {
     return pieceService.done(id, request);
   }
 
+  /** For a moment after a wrong tap on a single piece. */
+  @Needs(Right.FINISH_PIECE)
+  @GetMapping("/single-pieces/just-done")
+  public List<WrongTapResponse> justDone() {
+    return pieceService.justDone();
+  }
+
+  @Needs(Right.FINISH_PIECE)
+  @PostMapping("/pieces/{id}/done/undo")
+  public ShopOrderResponse notDone(@PathVariable UUID id) {
+    return pieceService.notDone(id);
+  }
+
   /** Whose is this? The number stands on the tag. */
   @Needs(Right.SHOP_WORK)
   @GetMapping("/tags/{number}")
   public TaggedPieceResponse findByTag(@PathVariable int number) {
     return pieceService.findByTag(number);
+  }
+
+  /** One piece by itself. Ironers and washers only what is on their own list. */
+  @Needs(Right.SHOP_WORK)
+  @GetMapping("/pieces/{id}")
+  public TaggedPieceResponse piece(@PathVariable UUID id) {
+    return pieceService.one(id);
   }
 
   /** Where is order 14? The last digits are enough. */
@@ -234,6 +268,27 @@ public class ShopController {
     return shopFloorService.notWashed(id);
   }
 
+  // ── The dry cleaning ─────────────────────────────────────────────────────────
+
+  @Needs(Right.CONDITION)
+  @PostMapping("/parts/{id}/cleaned")
+  public ShopOrderResponse dryCleaned(@PathVariable UUID id) {
+    return shopFloorService.dryCleaned(id);
+  }
+
+  @Needs(Right.CONDITION)
+  @GetMapping("/stains/just-done")
+  public List<JustDoneResponse> justDryCleaned() {
+    return shopFloorService.justDryCleaned();
+  }
+
+  /** For a moment after a wrong tap. */
+  @Needs(Right.CONDITION)
+  @PostMapping("/parts/{id}/cleaned/undo")
+  public ShopOrderResponse notDryCleaned(@PathVariable UUID id) {
+    return shopFloorService.notDryCleaned(id);
+  }
+
   // ── The ironer ───────────────────────────────────────────────────────────────
 
   @Needs(Right.IRON)
@@ -276,6 +331,26 @@ public class ShopController {
     return pieceService.check(id, request);
   }
 
+  /** With every tap on a piece: it lies on the table. */
+  @Needs(Right.PACK)
+  @PostMapping("/parts/{id}/here")
+  public ShopOrderResponse here(@PathVariable UUID id, @Valid @RequestBody CheckRequest request) {
+    return pieceService.here(id, request);
+  }
+
+  @Needs(Right.PACK)
+  @GetMapping("/checks/just-done")
+  public List<JustDoneResponse> justReady() {
+    return pieceService.justReady();
+  }
+
+  /** For a moment after a wrong tap on "Ready". */
+  @Needs(Right.PACK)
+  @PostMapping("/parts/{id}/ready/undo")
+  public ShopOrderResponse notReady(@PathVariable UUID id) {
+    return pieceService.notReady(id);
+  }
+
   @Needs(Right.PACK)
   @GetMapping("/orders/{id}")
   public ShopOrderResponse order(@PathVariable UUID id) {
@@ -295,7 +370,21 @@ public class ShopController {
     return pieceService.sendBack(id, request);
   }
 
+  /** For a moment after the wrong piece was sent back. */
   @Needs(Right.PACK)
+  @GetMapping("/checks/just-sent-back")
+  public List<WrongTapResponse> justSentBack() {
+    return pieceService.justSentBack();
+  }
+
+  @Needs(Right.PACK)
+  @PostMapping("/pieces/{id}/send-back/undo")
+  public ShopOrderResponse notSentBack(@PathVariable UUID id) {
+    return pieceService.notSentBack(id);
+  }
+
+  /** Washers and ironers only what is on their list. */
+  @Needs(Right.SHOP_WORK)
   @PostMapping("/pieces/{id}/missing")
   public ShopOrderResponse missing(@PathVariable UUID id) {
     return pieceService.missing(id);

@@ -338,12 +338,29 @@ class PieceTest extends ApiTest {
     packer.post("/shop/pieces/" + jackets.get(1) + "/send-back", "to", "ironing", "reason", "Again", "ironerAtFault", false).refused(400);
     assertThat(shafiq.api().get("/notifications").ok().text()).contains("A crease");
     assertThat(shafiq.api().get("/shop/single-pieces").ok().<List<String>>read("$[*].piece.sentBack.reason")).containsExactlyInAnyOrder("A crease", "Hanger, not fold");
+    // T14: on the card stands whether the first ironing is paid
+    assertThat(shafiq.api().get("/shop/single-pieces").ok().<List<Boolean>>read("$[?(@.piece.id=='" + jackets.get(0) + "')].piece.sentBack.paid")).containsExactly(false);
+    assertThat(shafiq.api().get("/shop/single-pieces").ok().<List<Boolean>>read("$[?(@.piece.id=='" + jackets.get(1) + "')].piece.sentBack.paid")).containsExactly(true);
+    // T26: the message knows the piece, and the piece opens by itself. Nobody else's ironer sees it
+    assertThat(shafiq.api().get("/notifications").ok().<List<String>>read("$..pieceId")).contains(jackets.get(0), jackets.get(1));
+    var opened = shafiq.api().get("/shop/pieces/" + jackets.get(0)).ok();
+    assertThat(opened.text("$.pieceId")).isEqualTo(jackets.get(0));
+    assertThat(opened.text("$.order.orderId")).isEqualTo(order.toString());
+    staff(UserRole.ironer).api().get("/shop/pieces/" + jackets.get(0)).refused(404);
+    customer().api().get("/shop/pieces/" + jackets.get(0)).refused(403);
+    shop.packer().api().get("/shop/pieces/" + jackets.get(0)).ok();
     jackets.subList(0, 2).forEach(id -> shafiq.api().post("/shop/pieces/" + id + "/done", "from", "again_ironing").ok());
     shop.ready(part).ok();
 
     var count = shafiq.api().get("/shop/my-count").ok();
     assertThat(count.<Integer>read("$.pieces")).isEqualTo(4); // three good ones, and one that was not his fault
     assertThat(count.<Integer>read("$.sentBack")).isEqualTo(1);
+    // T14: cloth, pieces, rate and taka. The lines add up to the total
+    assertThat(count.<List<String>>read("$.lines[*].clothing")).containsOnly("Jacket");
+    assertThat(count.<List<Integer>>read("$.lines[*].pieces").stream().mapToInt(Integer::intValue).sum()).isEqualTo(4);
+    assertThat(count.<List<Number>>read("$.lines[*].amount").stream().filter(java.util.Objects::nonNull).mapToDouble(Number::doubleValue).sum())
+        .isEqualTo(count.money("$.amount").doubleValue());
+    assertThat(shop.packer().api().get("/shop/ironing").ok().<List<Object>>read("$[?(@.ironerId=='" + shafiq.id() + "')].lines[*]")).isEmpty(); // no pay of others
     assertThat(shafiq.api().get("/shop/my-count/day").ok().<List<Object>>read("$[*]")).hasSize(5);
     assertThat(shop.packer().api().get("/shop/ironing").ok().<List<Integer>>read("$[?(@.ironerId=='" + shafiq.id() + "')].pieces")).containsExactly(4);
     assertThat(shop.packer().api().get("/shop/ironing").ok().<List<Object>>read("$[?(@.ironerId=='" + shafiq.id() + "')].amount")).containsOnlyNulls();
@@ -357,6 +374,69 @@ class PieceTest extends ApiTest {
     shop.ready(part).ok();
     assertThat(shafiq.api().get("/shop/my-count").ok().<Integer>read("$.pieces")).isEqualTo(4);
     assertThat(shop.seenByOffice(order).text("$.status")).isEqualTo("delivery_planned");
+  }
+
+  /** T24: three taps on single pieces that had no way back. The pay is the same as if nothing had happened. */
+  @Test
+  void aWrongTapOnASinglePieceIsTakenBack() {
+    var shop = shop();
+    var shafiq = staff(UserRole.ironer);
+    UUID order = shop.inTheShop(customer(), shop.item(2, "Jacket", "Wash+Iron"));
+    shop.open(order, 2).ok();
+    UUID part = shop.part(order, "laundry");
+    shop.next(part, "sorted").ok();
+    shop.shiftLead().api().post("/shop/parts/" + part + "/next", "from", "cleaning", "ironerId", shafiq.id()).ok();
+    shafiq.api().post("/shop/parts/" + part + "/ironed").ok();
+    String jacket = pieces(shop, order, "Jacket").get(0);
+    var packer = shop.packer().api();
+
+    // The packer took the wrong one
+    packer.post("/shop/pieces/" + jacket + "/send-back", "to", "ironing", "reason", "A crease", "ironerAtFault", true).ok();
+    assertThat(justTapped(packer, "checks/just-sent-back")).containsExactly(jacket);
+    staff(UserRole.packer).api().post("/shop/pieces/" + jacket + "/send-back/undo").refused(400); // not that person's tap
+    packer.post("/shop/pieces/" + jacket + "/send-back/undo").ok();
+    packer.post("/shop/pieces/" + jacket + "/send-back/undo").refused(400);
+    assertThat(shafiq.api().get("/shop/single-pieces").ok().<List<Object>>read("$[*]")).isEmpty();
+    assertThat(shafiq.api().get("/notifications").ok().text()).contains("Not yours any more", "sent back by mistake");
+    assertThat(shafiq.api().get("/shop/my-count").ok().<Integer>read("$.sentBack")).isZero();
+
+    // The ironer tapped "Ironed" on a piece that still lies there
+    packer.post("/shop/pieces/" + jacket + "/send-back", "to", "ironing", "reason", "A crease", "ironerAtFault", false).ok();
+    shafiq.api().post("/shop/pieces/" + jacket + "/done", "from", "again_ironing").ok();
+    packer.post("/shop/pieces/" + jacket + "/send-back/undo").refused(400); // the ironer has done it already
+    assertThat(justTapped(packer, "checks/just-sent-back")).isEmpty();
+    assertThat(justTapped(shafiq.api(), "single-pieces/just-done")).containsExactly(jacket);
+    staff(UserRole.ironer).api().post("/shop/pieces/" + jacket + "/done/undo").refused(400);
+    shafiq.api().post("/shop/pieces/" + jacket + "/done/undo").ok();
+    shafiq.api().post("/shop/pieces/" + jacket + "/done/undo").refused(400);
+    assertThat(shafiq.api().get("/shop/single-pieces").ok().<List<String>>read("$[*].piece.mark")).containsExactly("again_ironing");
+    shafiq.api().post("/shop/pieces/" + jacket + "/done", "from", "again_ironing").ok();
+    shop.check(shop.packer(), part, false, 0).ok(); // it lies on the table of the packer
+    assertThat(justTapped(shafiq.api(), "single-pieces/just-done")).isEmpty();
+    shafiq.api().post("/shop/pieces/" + jacket + "/done/undo").refused(400);
+    shop.ready(part).ok();
+    assertThat(shafiq.api().get("/shop/my-count").ok().<Integer>read("$.pieces")).isEqualTo(3); // two, and one that was not his fault
+
+    // Out of the parcel, with and without the ironer's fault: "Ready" pays each ironing once
+    for (boolean fault : new boolean[] {true, false}) {
+      packer.post("/shop/pieces/" + jacket + "/send-back", "to", "cleaning", "reason", "It smells", "ironerAtFault", fault).ok();
+      packer.post("/shop/pieces/" + jacket + "/send-back/undo").ok();
+      assertThat(shop.seenByOffice(order).text("$.status")).isEqualTo("final_check");
+      shop.ready(part).ok();
+      assertThat(shafiq.api().get("/shop/my-count").ok().<Integer>read("$.pieces")).as("fault: " + fault).isEqualTo(3);
+      assertThat(shafiq.api().get("/shop/my-count").ok().<Integer>read("$.sentBack")).isZero();
+      assertThat(shop.seenByOffice(order).text("$.status")).isEqualTo("delivery_planned");
+    }
+
+    // "Cleaned" on a single piece gave it to the ironer
+    packer.post("/shop/pieces/" + jacket + "/send-back", "to", "cleaning", "reason", "It smells", "ironerAtFault", false).ok();
+    shop.shiftLead().api().post("/shop/pieces/" + jacket + "/done", "from", "again_cleaning").ok();
+    shop.shiftLead().api().post("/shop/pieces/" + jacket + "/done/undo").ok();
+    assertThat(shop.seenOnBoard(order).<List<String>>read("$.parts[*].lines[*].pieces[?(@.id=='" + jacket + "')].mark")).containsExactly("again_cleaning");
+  }
+
+  private static List<String> justTapped(Api who, String list) {
+    return who.get("/shop/" + list).ok().read("$[*].id");
   }
 
   @Test
@@ -440,6 +520,38 @@ class PieceTest extends ApiTest {
     assertThat(end.text("$.status")).isEqualTo("delivered");
     assertThat(end.money("$.money.due")).isEqualByComparingTo("0");
     assertThat(places(order)).containsExactly("4 with_customer");
+  }
+
+  /** Washer and ironer say it themselves, but only for what is on their list. */
+  @Test
+  void theWasherAndTheIronerReportAMissingPiece() {
+    var shop = shop();
+    var customer = customer();
+    var washer = staff(UserRole.washer);
+    UUID order = shop.inTheShop(customer, shop.item(3, "Shirt", "Wash+Iron"), shop.item(1, "Suit (coat and trousers)", "Dry Clean"));
+    shop.open(order, 3, 1).ok();
+    UUID part = shop.part(order, "laundry");
+    String suit = piece(shop, order, "Suit (coat and trousers)");
+    washer.api().post("/shop/pieces/" + suit + "/missing").refused(404); // dry cleaning
+    String first = piece(shop, order, "Shirt");
+    shop.ironer().api().post("/shop/pieces/" + first + "/missing").refused(404); // not ironed yet
+    washer.api().post("/shop/pieces/" + first + "/missing").ok();
+    washer.api().post("/shop/pieces/" + first + "/missing").refused(400); // a second tap
+    assertThat(db.queryForObject("select mark::text from pieces where id = ?::uuid", String.class, first)).isEqualTo("missing");
+    for (var reader : List.of(shop.shiftLead(), shop.operations())) {
+      assertThat(reader.api().get("/notifications").ok().text()).contains("Reported by " + washer.name() + ". Please look for it.");
+    }
+    assertThat(customer.api().get("/notifications").ok().text()).contains("We are looking for a piece");
+    washer.api().post("/shop/pieces/" + first + "/found").refused(403); // it goes to the packer or the shift lead
+    shop.shiftLead().api().post("/shop/pieces/" + first + "/found").ok();
+
+    shop.next(part, "sorted").ok();
+    shop.next(part, "cleaning").ok();
+    washer.api().post("/shop/pieces/" + first + "/missing").refused(404); // it is with the ironer now
+    staff(UserRole.ironer).api().post("/shop/pieces/" + first + "/missing").refused(404); // another ironer
+    shop.ironer().api().post("/shop/pieces/" + first + "/missing").ok();
+    assertThat(db.queryForObject("select mark::text from pieces where id = ?::uuid", String.class, first)).isEqualTo("missing");
+    shop.ironer().api().post("/shop/parts/" + part + "/ironed").ok(); // the others go on
   }
 
   @Test
@@ -533,6 +645,57 @@ class PieceTest extends ApiTest {
   private static Answer answer(Person who, Shop shop, UUID order, boolean yes) {
     String question = shop.seenByOffice(order).text("$.pieceNotes[0].question.id");
     return who.api().post("/orders/" + order + "/questions/" + question + "/answer", "yes", yes).ok();
+  }
+
+  /** The packer's first tap is saved at once, and "Ready" can be taken back for a moment, as the ironer can take back "done". */
+  @Test
+  void aWrongReadyIsTakenBackUntilTheParcelLeaves() {
+    var shop = shop();
+    var shafiq = staff(UserRole.ironer);
+    UUID order = shop.inTheShop(customer(), shop.item(2, "Jacket", "Iron"));
+    shop.open(order, 2).ok();
+    UUID part = shop.part(order, "laundry");
+    shop.shiftLead().api().post("/shop/parts/" + part + "/next", "from", "sorted", "ironerId", shafiq.id()).ok();
+    shafiq.api().post("/shop/parts/" + part + "/ironed").ok();
+    List<String> jackets = pieces(shop, order, "Jacket");
+    var harun = shop.packer().api();
+    harun.post("/shop/parts/" + part + "/here", "arrived", List.of(jackets.get(0)), "ready", false).ok();
+    shafiq.api().post("/shop/parts/" + part + "/ironed/undo").refused(400); // the packer holds it already
+    harun.post("/shop/parts/" + part + "/here", "arrived", List.of(jackets.get(1)), "ready", false).ok();
+    assertThat(harun.get("/shop/checks").ok().<List<Boolean>>read("$[?(@.orderId=='" + order + "')].parts[*].lines[*].pieces[*].arrived")).containsExactly(true, true);
+    harun.post("/shop/parts/" + part + "/ready/undo").refused(400); // not ready yet
+
+    shop.ready(part).ok();
+    assertThat(shafiq.api().get("/shop/my-count").ok().<Integer>read("$.pieces")).isEqualTo(2);
+    assertThat(harun.get("/shop/checks/just-done").ok().<List<String>>read("$[*].partId")).contains(part.toString());
+    assertThat(staff(UserRole.packer).api().get("/shop/checks/just-done").ok().<List<String>>read("$[*].partId")).doesNotContain(part.toString());
+    staff(UserRole.packer).api().post("/shop/parts/" + part + "/ready/undo").refused(400); // not his tap
+    harun.post("/shop/parts/" + part + "/ready/undo").ok();
+    assertThat(shop.seenByOffice(order).text("$.status")).isEqualTo("final_check");
+    assertThat(shafiq.api().get("/shop/my-count").ok().<Integer>read("$.pieces")).isZero();
+    assertThat(harun.get("/shop/checks").ok().<List<String>>read("$[*].orderId")).contains(order.toString());
+    assertThat(shop.operations().api().get("/notifications").ok().text()).contains("Not ready yet");
+    harun.post("/shop/parts/" + part + "/ready/undo").refused(400); // once is enough
+
+    shop.ready(part).ok();
+    assertThat(shafiq.api().get("/shop/my-count").ok().<Integer>read("$.pieces")).isEqualTo(2); // counted once, not twice
+    assertThat(shop.seenByOffice(order).text("$.status")).isEqualTo("delivery_planned");
+    Number due = shop.packer().api().get("/shop/parcels").ok().<List<Number>>read("$[?(@.orderId=='" + order + "')].due").get(0);
+    shop.handOut(order, due).ok();
+    harun.post("/shop/parts/" + part + "/ready/undo").refused(400); // the parcel has left
+    assertThat(harun.get("/shop/checks/just-done").ok().<List<String>>read("$[*].partId")).doesNotContain(part.toString());
+  }
+
+  @Test
+  void aWrongReadyCanBeTakenBackOnlyForTenMinutes() {
+    var shop = shop();
+    UUID order = shop.inTheShop(customer(), shop.item(1, "Shirt", "Iron"));
+    shop.open(order, 1).ok();
+    shop.pack(order);
+    UUID part = shop.part(order, "laundry");
+    db.update("update order_parts set step_since = now() - interval '11 minutes' where id = ?", part);
+    shop.packer().api().post("/shop/parts/" + part + "/ready/undo").refused(400);
+    assertThat(shop.packer().api().get("/shop/checks/just-done").ok().<List<String>>read("$[*].partId")).doesNotContain(part.toString());
   }
 
   private static List<String> pieces(Shop shop, UUID order, String clothing) {

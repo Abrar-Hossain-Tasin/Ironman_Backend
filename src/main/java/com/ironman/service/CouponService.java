@@ -56,7 +56,7 @@ public class CouponService {
     if (isEmpty(code)) {
       return null;
     }
-    Applied applied = checked(couponRepository.findForUpdate(code.trim()), services, customer);
+    Applied applied = checked(couponRepository.findForUpdate(plain(code)), services, customer);
     applied.coupon().setCurrentUses(applied.coupon().getCurrentUses() + 1);
     return applied;
   }

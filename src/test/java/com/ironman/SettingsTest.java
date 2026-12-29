@@ -206,6 +206,14 @@ class SettingsTest extends ApiTest {
     assertThat(visitor().get("/services/pricing").ok().<List<String>>read("$[*].clothingTypeName")).doesNotContain(name);
   }
 
+  /** A number that is added later must not be forgotten in the history. */
+  @Test
+  void theHistoryKnowsEveryNumberOfTheShop() {
+    String view = db.queryForObject("select pg_get_viewdef('settings_changes'::regclass)", String.class);
+    assertThat(db.queryForList("select column_name from information_schema.columns where table_schema = current_schema() and table_name = 'shop_settings'", String.class))
+        .isNotEmpty().filteredOn(column -> !column.equals("following_since")).allSatisfy(column -> assertThat(view).contains("n." + column));
+  }
+
   /** Rashed changes the charge, only Hasan the bKash number, and an order keeps the numbers it was booked with. */
   @Test
   void theNumbersOfTheShop() {
@@ -220,6 +228,10 @@ class SettingsTest extends ApiTest {
       var changed = rashed.put("/admin/numbers", numbers(before, "deliveryCharge", 60)).ok();
       assertThat(changed.text("$.changes[0].what") + " " + changed.text("$.changes[0].oldValue") + " " + changed.text("$.changes[0].newValue")).isEqualTo("delivery_charge 40 60");
       assertThat(visitor().get("/services/numbers").ok().money("$.deliveryCharge")).isEqualByComparingTo("60");
+      // The history of the shop says which number, and what it was before
+      var line = rashed.get("/admin/history?from=" + Shop.day(0) + "&to=" + Shop.day(0) + "&subject=settings").ok();
+      assertThat(line.text("$.entries[0].what") + " " + line.text("$.entries[0].oldValue") + " " + line.text("$.entries[0].newValue"))
+          .isEqualTo("delivery_charge " + before.money("$.deliveryCharge").stripTrailingZeros().toPlainString() + " 60");
       assertThat(shop.tryToBook(rafi, null, visits, shop.item(1, "Shirt", "Iron")).ok().money("$.totalAmount")).isEqualByComparingTo("80");
       assertThat(rafi.api().get("/orders/" + old.text("$.id")).ok().money("$.totalAmount")).isEqualByComparingTo("60");
 

@@ -9,6 +9,7 @@ import com.ironman.dto.shop.BoardResponse;
 import com.ironman.dto.shop.IronerRequest;
 import com.ironman.dto.shop.ShopOrderResponse;
 import com.ironman.dto.shop.StepRequest;
+import com.ironman.dto.shop.WrongTapResponse;
 import com.ironman.model.Handover;
 import com.ironman.model.HandoverDirection;
 import com.ironman.model.LaundryOrder;
@@ -44,7 +45,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ShopFloorService {
   /** So long the washer and the ironer take a wrong tap back themselves. */
-  private static final Duration WRONG_TAP = Duration.ofMinutes(10);
+  private static final Duration WRONG_TAP = WrongTapResponse.WRONG_TAP;
 
   private final PrincipalService principalService;
   private final RightsService rightsService;
@@ -81,8 +82,31 @@ public class ShopFloorService {
     handover.setBagCount(order.getBagCount());
     handoverRepository.save(handover);
     orderSteps.to(order, OrderStatus.in_shop, me, handover.getHandedAt(), null);
-    notificationService.notifyUser(pickup.getDeliveryMan(), MessageKind.bag, order, pickup.getId(), "Bag " + order.getBagNumber() + " received",
+    notificationService.notifyUser(pickup.getDeliveryMan(), MessageKind.bag, order, null, "Bag " + order.getBagNumber() + " received",
         me.getFullName() + " has it now. Order " + order.getOrderNumber() + ".");
+    return BagResponse.from(order);
+  }
+
+  /** The bags that this person has just taken in, and nobody has opened. Also after the page was opened again. */
+  @Transactional(readOnly = true)
+  public List<WrongTapResponse> justReceived() {
+    return handoverRepository.findTakenIn(principalService.currentUser().getId(), Instant.now().minus(WRONG_TAP)).stream()
+        .filter(handover -> handover.getOrder().getStatus() == OrderStatus.in_shop)
+        .map(handover -> WrongTapResponse.of(handover.getOrder(), handover.getHandedAt())).toList();
+  }
+
+  /** "Received" was a wrong tap: the delivery man still has the bag, and he hears it. */
+  @Transactional
+  public BagResponse notReceived(UUID orderId) {
+    User me = principalService.currentUser();
+    LaundryOrder order = orderRepository.findForUpdate(orderId).orElseThrow(() -> new NotFoundException("Order not found"));
+    Handover handover = handoverRepository.findTakenIn(me.getId(), Instant.now().minus(WRONG_TAP)).stream()
+        .filter(one -> one.getOrder().getId().equals(orderId) && order.getStatus() == OrderStatus.in_shop).findFirst()
+        .orElseThrow(() -> new BadRequestException("This cannot be taken back any more. Please tell the office."));
+    handover.strike(me, "“Received” was a wrong tap");
+    orderSteps.bagIsNotIn(order, me);
+    notificationService.notifyUser(handover.getDeliveryMan(), MessageKind.bag, order, null, "Bag " + order.getBagNumber() + " is not in the shop yet",
+        me.getFullName() + " tapped by mistake. Please give it to the shop. Order " + order.getOrderNumber() + ".");
     return BagResponse.from(order);
   }
 
@@ -97,7 +121,7 @@ public class ShopFloorService {
   @Transactional(readOnly = true)
   public List<BoardResponse.Ironer> ironers() {
     var inWork = orderRepository.findWithPartAt(PartStep.ironing).stream().flatMap(order -> order.getParts().stream()).filter(part -> part.getStep() == PartStep.ironing)
-        .collect(Collectors.groupingBy(part -> part.getIroner().getId(), Collectors.summingInt(part -> part.piecesTogether().size())));
+        .collect(Collectors.groupingBy(part -> part.getIroner().getId(), Collectors.summingInt(OrderPart::piecesToIron)));
     return rightsService.whoDo(Right.IRON).stream()
         .map(ironer -> new BoardResponse.Ironer(ironer.getId(), ironer.getFullName(), inWork.getOrDefault(ironer.getId(), 0))).toList();
   }
@@ -165,16 +189,32 @@ public class ShopFloorService {
   /** Into the machine. A second tap changes nothing. */
   @Transactional
   public ShopOrderResponse wash(UUID id) {
-    OrderPart part = lockWashing(id);
+    OrderPart part = lockPart(id, PartKind.laundry);
     return part.getStep() == PartStep.sorted ? next(id, new StepRequest(PartStep.sorted, null)) : ShopOrderResponse.from(part.getOrder());
   }
 
   /** Clean. The shift lead gives it to an ironer. What needs no ironing goes to the final check at once. */
   @Transactional
   public ShopOrderResponse washed(UUID id) {
-    OrderPart part = lockWashing(id);
+    return clean(lockPart(id, PartKind.laundry));
+  }
+
+  /** The same for dry cleaning, by the stain expert. The shift lead can do it on the board too. */
+  @Transactional
+  public ShopOrderResponse dryCleaned(UUID id) {
+    OrderPart part = lockPart(id, PartKind.dry_cleaning);
+    if (part.getStep() == PartStep.sorted) {
+      throw new BadRequestException("The cleaning has not begun yet.");
+    }
+    if (part.isHeldUp()) {
+      throw new BadRequestException("There is nothing to do yet. It waits for the customer's answer.");
+    }
+    return clean(part);
+  }
+
+  private ShopOrderResponse clean(OrderPart part) {
     if (part.getStep() == PartStep.cleaning && part.nextStep() != PartStep.ironing) {
-      return next(id, new StepRequest(PartStep.cleaning, null));
+      return next(part.getId(), new StepRequest(PartStep.cleaning, null));
     }
     if (part.getStep() == PartStep.cleaning && part.getWashedAt() == null) {
       part.setWashedAt(Instant.now());
@@ -185,7 +225,7 @@ public class ShopFloorService {
   /** "Washed" or "Start washing" was a wrong tap. Later the shift lead moves it. */
   @Transactional
   public ShopOrderResponse notWashed(UUID id) {
-    OrderPart part = lockWashing(id);
+    OrderPart part = lockPart(id, PartKind.laundry);
     if (isWashedLately(part)) {
       part.setWashedAt(null);
       return ShopOrderResponse.from(part.getOrder());
@@ -193,6 +233,20 @@ public class ShopFloorService {
     if (isStartedLately(part)) {
       orderSteps.part(part, PartStep.sorted, principalService.currentUser());
       return ShopOrderResponse.from(part.getOrder());
+    }
+    return undone(part, PartStep.cleaning);
+  }
+
+  /** "Cleaned" was a wrong tap. What the shift lead has moved, the shift lead moves back. */
+  @Transactional
+  public ShopOrderResponse notDryCleaned(UUID id) {
+    OrderPart part = lockPart(id, PartKind.dry_cleaning);
+    if (isWashedLately(part)) {
+      part.setWashedAt(null);
+      return ShopOrderResponse.from(part.getOrder());
+    }
+    if (part.getStep() == PartStep.final_check && !hasTapped(principalService.currentUser().getId(), part)) {
+      throw new BadRequestException("The shift lead has moved this order. Please talk to them.");
     }
     return undone(part, PartStep.cleaning);
   }
@@ -206,9 +260,9 @@ public class ShopFloorService {
     return ShopOrderResponse.from(part.getOrder());
   }
 
-  private OrderPart lockWashing(UUID id) {
-    OrderPart part = lockPart(id, null);
-    if (part.getKind() != PartKind.laundry) {
+  private OrderPart lockPart(UUID id, PartKind kind) {
+    OrderPart part = lockPart(id, (PartStep) null);
+    if (part.getKind() != kind) {
       throw new NotFoundException("This is not on your list.");
     }
     return part;
@@ -228,6 +282,14 @@ public class ShopFloorService {
   @Transactional(readOnly = true)
   public List<JustDoneResponse> justWashed() {
     return justDone(part -> part.getKind() == PartKind.laundry && (isWashedLately(part) || isStartedLately(part) || canBeUndone(part, PartStep.cleaning)),
+        part -> part.getWashedAt() == null ? part.getStepSince() : part.getWashedAt());
+  }
+
+  /** The same for the dry cleaning. */
+  @Transactional(readOnly = true)
+  public List<JustDoneResponse> justDryCleaned() {
+    UUID me = principalService.currentUser().getId();
+    return justDone(part -> part.getKind() == PartKind.dry_cleaning && (isWashedLately(part) || canBeUndone(part, PartStep.cleaning) && hasTapped(me, part)),
         part -> part.getWashedAt() == null ? part.getStepSince() : part.getWashedAt());
   }
 
@@ -271,7 +333,7 @@ public class ShopFloorService {
   /** Once for the whole order. The clothes go to the final check. */
   @Transactional
   public ShopOrderResponse ironed(UUID id) {
-    OrderPart part = lockPart(id, null);
+    OrderPart part = lockPart(id, (PartStep) null);
     if (part.getIroner() == null || !part.getIroner().getId().equals(principalService.currentUser().getId())) {
       throw new NotFoundException("This is not on your list.");
     }
@@ -284,7 +346,7 @@ public class ShopFloorService {
   /** "Done" was a wrong tap. */
   @Transactional
   public ShopOrderResponse notIroned(UUID id) {
-    OrderPart part = lockPart(id, null);
+    OrderPart part = lockPart(id, (PartStep) null);
     if (part.getIroner() == null || !part.getIroner().getId().equals(principalService.currentUser().getId())) {
       throw new NotFoundException("This is not on your list.");
     }
@@ -324,7 +386,7 @@ public class ShopFloorService {
   }
 
   private void tellIroner(OrderPart part) {
-    int pieces = part.piecesTogether().size();
+    int pieces = part.piecesToIron();
     notificationService.notifyUser(part.getIroner(), MessageKind.ironing, part.getOrder(), null, "New work: " + part.getOrder().getOrderNumber(),
         pieces + (pieces == 1 ? " piece" : " pieces") + " to iron.");
   }

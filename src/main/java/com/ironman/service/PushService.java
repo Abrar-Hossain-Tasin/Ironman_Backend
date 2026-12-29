@@ -13,12 +13,13 @@ public interface PushService {
   }
 
   /**
-   * The last three tell the app which page a tap opens.
+   * The last four tell the app which page a tap opens.
    *
    * @param id    the same message at the bell, or nothing
    * @param order what it is about, or nothing
+   * @param piece the single piece of this order, or nothing
    */
-  record Message(String title, String body, UUID id, MessageKind kind, UUID order) {}
+  record Message(String title, String body, UUID id, MessageKind kind, UUID order, UUID piece) {}
 
   /** Whether a message would arrive. */
   boolean works();
