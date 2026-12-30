@@ -21,6 +21,7 @@ import java.util.UUID;
  * A report about an order, with its answer.
  *
  * @param reportedBy   empty: nobody found the piece for 48 hours, so it counts as lost
+ * @param itemId       the line of the order with this piece
  * @param piece        "Suit, Dry Clean", if it is about one piece
  * @param limit        the most that is paid for this piece
  * @param work         the price of the work, which comes back on top
@@ -30,7 +31,7 @@ import java.util.UUID;
  * @param questions    what the office has asked about it, the first one first
  * @param office       only for the office
  */
-public record IssueResponse(UUID id, UUID orderId, String orderNumber, String reportedBy, IssueType type, String piece, String description, List<PhotoResponse> photos,
+public record IssueResponse(UUID id, UUID orderId, String orderNumber, String reportedBy, IssueType type, UUID itemId, String piece, String description, List<PhotoResponse> photos,
                             IssueStatus status, BigDecimal limit, BigDecimal work, BigDecimal customerPrice, Integer ageMonths, Instant createdAt, Instant answerDueAt,
                             ClaimSolution solution, BigDecimal amount, String answer, Instant answeredAt, BigDecimal paid, String withdrawn,
                             List<Question> questions, Office office) {
@@ -52,6 +53,7 @@ public record IssueResponse(UUID id, UUID orderId, String orderNumber, String re
   public static IssueResponse from(OrderIssue issue, List<Photo> photos, List<IssueQuestion> questions, BigDecimal paid, boolean forOffice) {
     Piece piece = issue.getPiece();
     return new IssueResponse(issue.getId(), issue.getOrder().getId(), issue.getOrder().getOrderNumber(), name(issue.getReportedBy()), issue.getType(),
+        piece == null ? null : piece.getItem().getId(),
         piece == null ? null : piece.getItem().getClothingType().getName() + ", " + piece.getItem().getServiceCategory().getName(),
         issue.getDescription(), photos.stream().map(photo -> PhotoResponse.from(photo, forOffice)).toList(), issue.getStatus(), issue.getLimitAmount(),
         piece == null ? null : piece.getItem().getUnitPrice(), issue.getCustomerPrice(), issue.getPieceAgeMonths(), issue.getCreatedAt(), issue.getAnswerDueAt(),

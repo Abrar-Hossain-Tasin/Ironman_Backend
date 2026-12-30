@@ -53,7 +53,9 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                     // The error answer belongs to a request that was already checked. Without this
                     // line every 403 and 500 turned into a 401, and the website signed people out.
-                    .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                    // The same for the end of a live map (ASYNC): it only finishes a stream that was allowed. Nobody can
+                    // ask for it from outside. Refused, it broke the connection and wrote an error into the log.
+                    .dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.ASYNC).permitAll()
                     // The addresses that work without a sign-in. Permitted here, so CORS headers are still
                     // applied. Who may use which of the others is said by @Needs, see RightsCheck.
                     .requestMatchers("/api/v1/health", "/api/v1/services/**", "/api/v1/tracking/**").permitAll()

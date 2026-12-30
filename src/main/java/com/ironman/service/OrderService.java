@@ -29,7 +29,6 @@ import java.util.Locale;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,7 +48,8 @@ public class OrderService {
   private final MoneyService moneyService;
 
   /**
-   * Customers find their own orders, the office all of them. The newest first.
+   * Customers find their own orders, the office all of them. The newest first, but before them the ones whose number ends like the digits that
+   * somebody typed: "0001" is also in many phone numbers.
    *
    * @param words part of the order number, or for the office of the customer's name, phone number or e-mail
    */
@@ -65,10 +65,12 @@ public class OrderService {
       if (words != null && !words.isBlank()) {
         String part = "%" + words.trim().toLowerCase(Locale.ROOT).replaceAll("([\\\\%_])", "\\\\$1") + "%";
         var customer = root.join("customer");
+        // With the spaces and hyphens that people write into a phone number, and with +880 or without
+        String phone = PhoneNumbers.partOf(words);
         rules.add(cb.or(
             cb.like(cb.lower(root.get("orderNumber")), part, '\\'),
             cb.like(cb.lower(customer.get("fullName")), part, '\\'),
-            cb.like(customer.get("phone"), part, '\\'),
+            cb.like(customer.get("phone"), phone == null ? part : "%" + phone + "%", '\\'),
             cb.like(cb.lower(customer.get("email")), part, '\\')));
       }
       if (statuses != null && !statuses.isEmpty()) {
@@ -86,10 +88,16 @@ public class OrderService {
       if (maxAmount != null) {
         rules.add(cb.lessThanOrEqualTo(root.get("totalAmount"), maxAmount));
       }
+      if (words != null && words.trim().matches("[0-9]{1,4}")) {
+        String end = "%-" + "0".repeat(4 - words.trim().length()) + words.trim();
+        query.orderBy(cb.asc(cb.<Integer>selectCase().when(cb.like(root.get("orderNumber"), end), 0).otherwise(1)), cb.desc(root.get("createdAt")));
+      } else {
+        query.orderBy(cb.desc(root.get("createdAt")));
+      }
       return cb.and(rules.toArray(new Predicate[0]));
     };
     var found = orderRepository.findAll(wanted,
-        PageRequest.of(Math.max(0, page), Math.max(1, Math.min(100, size)), Sort.by("createdAt").descending()));
+        PageRequest.of(Math.max(0, page), Math.max(1, Math.min(100, size))));
     return new OrderSearchResponse(moneyService.shown(found.getContent()), found.getNumber(), found.getSize(), found.getTotalElements(),
         found.getTotalPages());
   }

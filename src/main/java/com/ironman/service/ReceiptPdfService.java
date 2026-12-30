@@ -52,6 +52,8 @@ public class ReceiptPdfService {
   @PostConstruct
   void loadFonts() throws IOException {
     LayoutProcessor.enableKernLiga();
+    // The letters lie in the file as they are drawn. With this the words behind them are in it too, for whoever copies or searches them
+    LayoutProcessor.setWriteActualText();
     plain = font("NotoSansBengali_400Regular.ttf");
     bold = font("NotoSansBengali_700Bold.ttf");
   }

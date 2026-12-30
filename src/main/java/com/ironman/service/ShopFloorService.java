@@ -6,6 +6,7 @@ import com.ironman.config.NotFoundException;
 import com.ironman.config.Right;
 import com.ironman.dto.shop.BagResponse;
 import com.ironman.dto.shop.BoardResponse;
+import com.ironman.dto.shop.FoundOrderResponse;
 import com.ironman.dto.shop.IronerRequest;
 import com.ironman.dto.shop.ShopOrderResponse;
 import com.ironman.dto.shop.StepRequest;
@@ -24,6 +25,7 @@ import com.ironman.model.User;
 import com.ironman.repository.HandoverRepository;
 import com.ironman.repository.LaundryOrderRepository;
 import com.ironman.repository.OrderTrackingRepository;
+import com.ironman.repository.PieceRepository;
 import com.ironman.repository.UserRepository;
 import java.time.Duration;
 import java.time.Instant;
@@ -51,6 +53,7 @@ public class ShopFloorService {
   private final RightsService rightsService;
   private final LaundryOrderRepository orderRepository;
   private final HandoverRepository handoverRepository;
+  private final PieceRepository pieceRepository;
   private final UserRepository userRepository;
   private final OrderSteps orderSteps;
   private final OrderTrackingRepository tracking;
@@ -161,7 +164,10 @@ public class ShopFloorService {
     if (before == PartStep.ironing && part.getIroner() == null) {
       throw new BadRequestException("Nobody has ironed it yet.");
     }
+    // From the ironing back to the cleaning it is still clean: the washer does not get it a second time
+    Instant cleanSince = part.getStep() == PartStep.ironing && before == PartStep.cleaning ? part.getStepSince() : null;
     orderSteps.part(part, before, principalService.currentUser());
+    part.setWashedAt(cleanSince);
     return ShopOrderResponse.from(part.getOrder());
   }
 
@@ -218,6 +224,7 @@ public class ShopFloorService {
     }
     if (part.getStep() == PartStep.cleaning && part.getWashedAt() == null) {
       part.setWashedAt(Instant.now());
+      part.setWashedBy(principalService.currentUser());
     }
     return ShopOrderResponse.from(part.getOrder());
   }
@@ -278,10 +285,12 @@ public class ShopFloorService {
 
   // ── A wrong tap ──────────────────────────────────────────────────────────────
 
-  /** What was washed a moment ago and can still be taken back, the last one first. Also after the page was opened again. */
+  /** What this person has washed a moment ago and can still take back, the last one first. Also after the page was opened again. */
   @Transactional(readOnly = true)
   public List<JustDoneResponse> justWashed() {
-    return justDone(part -> part.getKind() == PartKind.laundry && (isWashedLately(part) || isStartedLately(part) || canBeUndone(part, PartStep.cleaning)),
+    UUID me = principalService.currentUser().getId();
+    return justDone(part -> part.getKind() == PartKind.laundry
+            && (isWashedLately(part) && isWashedBy(me, part) || isStartedLately(part) && hasTapped(me, part, PartStep.cleaning) || canBeUndone(part, PartStep.cleaning) && hasTapped(me, part)),
         part -> part.getWashedAt() == null ? part.getStepSince() : part.getWashedAt());
   }
 
@@ -289,7 +298,7 @@ public class ShopFloorService {
   @Transactional(readOnly = true)
   public List<JustDoneResponse> justDryCleaned() {
     UUID me = principalService.currentUser().getId();
-    return justDone(part -> part.getKind() == PartKind.dry_cleaning && (isWashedLately(part) || canBeUndone(part, PartStep.cleaning) && hasTapped(me, part)),
+    return justDone(part -> part.getKind() == PartKind.dry_cleaning && (isWashedLately(part) && isWashedBy(me, part) || canBeUndone(part, PartStep.cleaning) && hasTapped(me, part)),
         part -> part.getWashedAt() == null ? part.getStepSince() : part.getWashedAt());
   }
 
@@ -303,8 +312,13 @@ public class ShopFloorService {
   private List<JustDoneResponse> justDone(Predicate<OrderPart> wanted, Function<OrderPart, Instant> since) {
     return orderRepository.findPartsDoneSince(Instant.now().minus(WRONG_TAP)).stream().filter(part -> !part.getOrder().waitsForTheYes()).filter(wanted)
         .sorted(Comparator.comparing(since).reversed()).map(part -> new JustDoneResponse(part.getId(), part.getOrder().getOrderNumber(), part.getOrder().busyParts().size() > 1 ? part.getKind() : null,
-            isStartedLately(part), since.apply(part),
+            isStartedLately(part), JustDoneResponse.Clothes.of(part), since.apply(part),
             since.apply(part).plus(WRONG_TAP))).toList();
+  }
+
+  /** Nobody is written down for what was washed before 30 December 2026. */
+  private static boolean isWashedBy(UUID person, OrderPart part) {
+    return part.getWashedBy() == null || part.getWashedBy().getId().equals(person);
   }
 
   private static boolean isWashedLately(OrderPart part) {
@@ -319,8 +333,13 @@ public class ShopFloorService {
 
   /** What the shift lead has moved is no wrong tap of the ironer. */
   private boolean hasTapped(UUID person, OrderPart part) {
+    return hasTapped(person, part, PartStep.final_check);
+  }
+
+  /** Whether this person has brought it to this step the last time. */
+  private boolean hasTapped(UUID person, OrderPart part, PartStep step) {
     return tracking.findByOrderIdOrderByTimestampAscSavedAtAsc(part.getOrder().getId()).stream()
-        .filter(line -> PartStep.final_check.name().equals(line.getStatus()) && (line.getPart() == null || line.getPart() == part.getKind()))
+        .filter(line -> step.name().equals(line.getStatus()) && (line.getPart() == null || line.getPart() == part.getKind()))
         .reduce((first, last) -> last).map(line -> line.getUpdatedBy() != null && line.getUpdatedBy().getId().equals(person)).orElse(false);
   }
 
@@ -358,15 +377,29 @@ public class ShopFloorService {
 
   // ── Where is this order? ─────────────────────────────────────────────────────
 
-  /** By the last digits of its number, as they stand big on every card. The newest comes first. */
+  /** By the last digits of its number, as they stand big on every card, or by the number on its bag. The newest comes first. */
   @Transactional(readOnly = true)
-  public List<ShopOrderResponse.Heading> find(String number) {
-    String typed = number.trim().toUpperCase(Locale.ROOT);
+  public List<FoundOrderResponse> find(String number) {
+    String typed = PhoneNumbers.latin(number).trim().toUpperCase(Locale.ROOT);
+    // "B12" and "B 12": a bag belongs to one order until it is opened. Later the same bag goes out with another one, so only the newest counts
+    if (!typed.startsWith("IRM") && typed.matches("(?=.*[0-9])(?=.*[A-Z])[A-Z0-9 -]{2,20}")) {
+      var bag = orderRepository.findNewestWithBag(typed.replace(" ", ""));
+      if (bag.isEmpty()) {
+        throw new NotFoundException("No bag with the number " + typed + " is in work.");
+      }
+      return withPlaces(bag.subList(0, 1));
+    }
     if (!typed.matches("[0-9]{1,8}|IRM-[0-9]{8}-[0-9]{4,}")) {
-      throw new BadRequestException("Please type the last digits of the order number.");
+      throw new BadRequestException("Please type the last digits of the order number, or the number on the bag.");
     }
     String end = typed.startsWith("IRM") ? typed : "-" + "0".repeat(Math.max(0, 4 - typed.length())) + typed;
-    return orderRepository.findTop5ByOrderNumberEndingWithOrderByCreatedAtDesc(end).stream().map(ShopOrderResponse.Heading::from).toList();
+    return withPlaces(orderRepository.findTop5ByOrderNumberEndingWithOrderByCreatedAtDesc(end));
+  }
+
+  private List<FoundOrderResponse> withPlaces(List<LaundryOrder> orders) {
+    var places = pieceRepository.findPlacesOf(orders.stream().map(LaundryOrder::getId).toList()).stream().collect(Collectors.groupingBy(PieceRepository.AtAPlace::getOrder));
+    return orders.stream().map(order -> new FoundOrderResponse(ShopOrderResponse.Heading.from(order), places.getOrDefault(order.getId(), List.of()).stream()
+        .map(at -> new FoundOrderResponse.At(at.getPlace(), at.getName(), at.getPieces())).toList())).toList();
   }
 
   // ── Small steps ──────────────────────────────────────────────────────────────

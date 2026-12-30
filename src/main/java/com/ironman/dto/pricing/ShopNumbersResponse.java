@@ -10,7 +10,7 @@ import java.math.BigDecimal;
  * @param deliveryCharge 0, while pickup and return are free
  * @param sameDay        what it costs on top to get the clothes back on the day of the pickup. Empty: not offered
  * @param customersSeeDeliveryMan whether an order has a map while he comes to the door
- * @param website        its address, for the office people who open the app: their pages are only there
+ * @param website        its address, for the link to it in the app
  */
 public record ShopNumbersResponse(
     BigDecimal deliveryCharge,

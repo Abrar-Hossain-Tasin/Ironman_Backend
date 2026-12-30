@@ -56,12 +56,21 @@ public class OrderPart {
   @Column(name = "washed_at")
   private Instant washedAt;
 
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "washed_by")
+  private User washedBy;
+
   @Version
   private int version;
 
   /** Without the ones that are missing. */
   public List<Piece> piecesHere() {
     return order.getPieces().stream().filter(piece -> piece.isHere() && piece.getItem().getPart().getId().equals(id)).toList();
+  }
+
+  /** Nobody has begun: it lies sorted, or there is nothing in it. */
+  public boolean isBeforeWork() {
+    return step.compareTo(PartStep.sorted) <= 0 || step == PartStep.ready && piecesHere().isEmpty();
   }
 
   /** Those that go the same way. The others wait for an answer, come back from the packer, or were promised for later. */

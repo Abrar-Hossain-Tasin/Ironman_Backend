@@ -44,6 +44,7 @@ class ClaimTest extends ApiTest {
     broughtBefore(order, 47);
     var report = imran.api().post("/orders/" + order + "/issues", "type", "damage", "description", "A hole", "itemId", item(shop, order, 0),
         "customerPrice", 1200, "ageMonths", 12).ok();
+    assertThat(report.text("$.itemId")).isEqualTo(item(shop, order, 0)); // so the page knows that nothing is left to report about this line
     assertThat(report.money("$.limit")).isEqualByComparingTo("200"); // 10 times 20 taka
     imran.api().post("/orders/" + order + "/issues", "type", "damage", "description", "Again", "itemId", item(shop, order, 0)).refused(400);
     // Somebody calls later, and the office writes it down
@@ -106,12 +107,18 @@ class ClaimTest extends ApiTest {
     assertThat(lines.<List<Integer>>read("$.items[?(@.clothingTypeName == 'Shirt')].lessPieces")).containsExactly(0);
     String receipt = new PdfTextExtractor(new PdfReader(imran.api().get("/orders/" + order + "/receipt").ok().body())).getTextFromPage(1);
     assertThat(receipt).contains("1 of them", "-400.00");
+    // The words lie behind the drawn letters, or a Bangla receipt is only signs when somebody copies it
+    assertThat(new String(new PdfReader(imran.api().get("/orders/" + order + "/receipt").ok().body()).getPageContent(1), java.nio.charset.StandardCharsets.ISO_8859_1)).contains("/ActualText");
     assertThat(problems(shop, order)).contains("compensation_to_pay", "money_to_give_back").doesNotContain("claim");
     assertThat(kindOf(shop.accounts(), "To pay: " + before.text("$.orderNumber"))).isEqualTo("give_back");
 
     var accounts = shop.accounts().api();
     List<Number> toPay = accounts.get("/admin/refunds").ok().read("$.toPay[?(@.issueId == '" + claim + "')].amount");
     assertThat(toPay.get(0).intValue()).isEqualTo(3500);
+    // Beside it the price of the work goes back, and it says why
+    List<String> claims = accounts.get("/admin/refunds").ok().read("$.toGiveBack[?(@.orderId == '" + order + "')].claim");
+    assertThat(claims).hasSize(1);
+    assertThat(claims.get(0)).startsWith("Suit (coat and trousers)");
     pay(accounts, claim, 3501).refused(400);
     assertThatThrownBy(() -> db.update("insert into refunds (order_id, kind, issue_id, amount, reason, method, requested_by, status, processed_by, processed_at, business_day, transaction_reference) "
         + "values (?, 'compensation', ?, 3501, 'Too much', 'bkash', ?, 'processed', ?, now(), shop_day(now()), 'TOOMUCH1')", order, claim, shop.accounts().id(), shop.accounts().id()))
@@ -180,6 +187,9 @@ class ClaimTest extends ApiTest {
     shop.owner().api().put("/admin/issues/" + claim + "/decision", "solution", "money", "amount", 4000, "answer", "We have lost it").ok();
     // Then somebody finds it behind the machine. Nothing was paid yet
     assertThat(shop.packer().api().get("/shop/missing-pieces").ok().<List<String>>read("$[*].piece.id")).contains(suit);
+    // The packer looks where it was last, and asks who had it
+    var sought = shop.packer().api().get("/shop/missing-pieces").ok();
+    assertThat(sought.<List<String>>read("$[?(@.piece.id=='" + suit + "')].lastPlace").get(0)).isNotBlank();
     shop.packer().api().post("/shop/pieces/" + suit + "/found").ok();
     assertThat(mark(suit)).isEqualTo("refused");
     assertThat(shop.packer().api().get("/shop/missing-pieces").ok().<List<String>>read("$[*].piece.id")).doesNotContain(suit);

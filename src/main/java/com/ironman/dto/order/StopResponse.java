@@ -31,7 +31,8 @@ public record StopResponse(
     Instant secondCallAt,
     Instant finishedAt,
     boolean shopAtFault,
-    String receivedByName
+    String receivedByName,
+    String deliveryManPhone
 ) {
   /** Empty for who may not see addresses. Where the delivery man stood when he finished is in it as well. */
   public record Place(
@@ -52,6 +53,11 @@ public record StopResponse(
   ) {}
 
   public static StopResponse from(Stop stop, boolean withPlace) {
+    return from(stop, withPlace, false);
+  }
+
+  /** @param withPhone the office can call the delivery man from the page of the order. A customer never gets his number here */
+  public static StopResponse from(Stop stop, boolean withPlace, boolean withPhone) {
     User man = stop.getDeliveryMan();
     return new StopResponse(
         stop.getId(),
@@ -72,7 +78,8 @@ public record StopResponse(
         stop.getSecondCallAt(),
         stop.getFinishedAt(),
         stop.isShopAtFault(),
-        stop.getReceivedByName()
+        stop.getReceivedByName(),
+        withPhone && man != null ? man.getPhone() : null
     );
   }
 

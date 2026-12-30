@@ -239,7 +239,10 @@ public class WayService {
 
   private static LocalDate mayBeSeen(LocalDate wanted) {
     LocalDate day = wanted == null ? ShopTime.today() : wanted;
-    if (day.isAfter(ShopTime.today()) || day.isBefore(firstDay())) {
+    if (day.isAfter(ShopTime.today())) {
+      throw new BadRequestException("This day has not come yet. Please choose today or an earlier day.");
+    }
+    if (day.isBefore(firstDay())) {
       throw new BadRequestException("Only the last 30 days are kept.");
     }
     return day;

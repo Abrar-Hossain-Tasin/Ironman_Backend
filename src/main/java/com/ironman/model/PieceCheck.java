@@ -70,6 +70,10 @@ public class PieceCheck {
   @Column(name = "saved_at", nullable = false)
   private Instant savedAt = Instant.now();
 
+  /** Only for a piece that goes back: when the packer had put it on the table. Empty: he had not ticked it. */
+  @Column(name = "arrived_before", updatable = false)
+  private Instant arrivedBefore;
+
   /** A wrong tap is struck out and entered again. */
   @Column(name = "struck_at")
   private Instant struckAt;

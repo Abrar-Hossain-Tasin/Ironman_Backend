@@ -24,6 +24,21 @@ public final class PhoneNumbers {
     return phone;
   }
 
+  /** Bangla digits as 0 to 9. Everything else stays. */
+  static String latin(String typed) {
+    return typed.codePoints().map(sign -> Character.isDigit(sign) ? '0' + Character.digit(sign, 10) : sign).collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append).toString();
+  }
+
+  /**
+   * For a search: the digits of a number as the database has them, also of a part of it. "01862-000001", "+880 1862 000001" and "018620 00001" are the same.
+   *
+   * @return null, if it is no phone number
+   */
+  static String partOf(String typed) {
+    String plain = plainDigits(typed);
+    return !plain.matches("\\+?\\d{4,}") ? null : plain.replaceFirst("^(?:\\+|00)?880", "").replaceFirst("^\\+", "").replaceFirst("^0(?=1)", "");
+  }
+
   /** "01712345678", as people write it. */
   public static String local(String phone) {
     return phone != null && phone.startsWith("+880") ? "0" + phone.substring(4) : phone;

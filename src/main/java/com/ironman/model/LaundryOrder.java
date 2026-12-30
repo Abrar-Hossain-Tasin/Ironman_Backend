@@ -298,6 +298,11 @@ public class LaundryOrder {
     return parcelVisit().map(Stop::getDeliveryMan);
   }
 
+  /** Who has the clothes between the door and the shop, on both ways. */
+  public Optional<User> isOutsideWith() {
+    return status == OrderStatus.picked_up ? Optional.ofNullable(visit(StopKind.pickup).getDeliveryMan()) : parcelIsWith();
+  }
+
   /** Pieces that came later are packed, and nobody has chosen yet when they come. */
   public boolean restNeedsTime() {
     return status == OrderStatus.ready && EnumSet.of(StopState.done, StopState.cancelled).contains(visit(StopKind.delivery).getState());
@@ -443,12 +448,17 @@ public class LaundryOrder {
 
   /** So many hours after the pickup everything can be done. Empty: something in it is never done on the same day. */
   public Optional<Integer> sameDayHours() {
-    return items.stream().anyMatch(item -> item.getServiceCategory().getSameDayHours() == null) ? Optional.empty()
-        : items.stream().map(item -> item.getServiceCategory().getSameDayHours()).max(Comparator.naturalOrder());
+    return itemsInUse().stream().anyMatch(item -> item.getServiceCategory().getSameDayHours() == null) ? Optional.empty()
+        : itemsInUse().stream().map(item -> item.getServiceCategory().getSameDayHours()).max(Comparator.naturalOrder());
+  }
+
+  /** Before the pickup without the lines that the office has set to nothing. */
+  public List<OrderItem> itemsInUse() {
+    return pickedUpAt != null ? items : items.stream().filter(item -> item.getQuantity() > 0).toList();
   }
 
   /** So many days the slowest service of this order takes. None, if nothing is done any more. */
   public int serviceDays() {
-    return stopAgreedAt != null ? 0 : items.stream().mapToInt(item -> item.getServiceCategory().getServiceDays()).max().orElse(0);
+    return stopAgreedAt != null ? 0 : itemsInUse().stream().mapToInt(item -> item.getServiceCategory().getServiceDays()).max().orElse(0);
   }
 }

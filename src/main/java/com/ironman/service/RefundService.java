@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,7 +59,8 @@ public class RefundService {
     List<LaundryOrder> orders = orderRepository.findAllById(placeRepository.overpaid());
     var money = moneyService.of(orders);
     var toGiveBack = orders.stream().map(order -> new RefundsResponse.ToGiveBack(order.getId(), order.getOrderNumber(), order.getCustomer().getFullName(), order.getCustomer().getPhone(),
-        money.get(order.getId()).due().negate(), order.getStatus() == OrderStatus.cancelled, bkashPhoneOf(order))).toList();
+        money.get(order.getId()).due().negate(), order.getStatus() == OrderStatus.cancelled, bkashPhoneOf(order),
+        order.getTotalAmount(), money.get(order.getId()).paid().subtract(money.get(order.getId()).refunded()), claimsOf(order))).toList();
     var toPay = issueRepository.findToPay().stream().map(issue -> new RefundsResponse.ToPay(issue.getId(), issue.getOrder().getId(), issue.getOrder().getOrderNumber(),
         issue.getOrder().getCustomer().getFullName(), issue.getOrder().getCustomer().getPhone(), IssueService.nameOf(issue), stillToPay(issue), bkashPhoneOf(issue.getOrder()))).toList();
     return new RefundsResponse(toGiveBack, toPay, refundRepository.findByRequestedAtGreaterThanEqualOrderByRequestedAtDesc(ShopTime.startOf(ShopTime.today().minusDays(DAYS_SHOWN))).stream()
@@ -98,6 +100,13 @@ public class RefundService {
     }
     pay(order, RefundKind.compensation, issueId, request, "For your piece: ");
     return all();
+  }
+
+  /** The pieces of this order that the owner pays for. */
+  private String claimsOf(LaundryOrder order) {
+    String pieces = issueRepository.findByOrderIdOrderByCreatedAtDesc(order.getId()).stream().filter(OrderIssue::isToPay).map(IssueService::nameOf)
+        .distinct().collect(Collectors.joining(", "));
+    return pieces.isEmpty() ? null : pieces;
   }
 
   private BigDecimal stillToPay(OrderIssue issue) {

@@ -24,6 +24,7 @@ public class ProblemService {
   private final IssueService issueService;
   private final PayCutService payCutService;
   private final MoneyService moneyService;
+  private final CashService cashService;
 
   @Transactional(readOnly = true)
   public List<ProblemResponse> all() {
@@ -40,6 +41,7 @@ public class ProblemService {
     // Paid in the meantime: there is nothing to decide any more
     return new DecisionsResponse(asked.stream().filter(order -> money.get(order.getId()).due().signum() > 0).map(order -> new DecisionsResponse.PayLater(order.getId(), order.getOrderNumber(), order.getCustomer().getFullName(),
         order.getCustomer().getPhone(), money.get(order.getId()).due().max(BigDecimal.ZERO), order.getPayLaterQuestion(), order.getPayLaterAskedBy().getFullName(),
-        order.getPayLaterAskedAt())).toList(), issueService.open(), payCutService.all().stream().filter(cut -> cut.cut() == null).toList());
+        order.getPayLaterAskedAt())).toList(), issueService.open(), payCutService.all().stream().filter(cut -> cut.cut() == null).toList(),
+        cashService.men().stream().filter(man -> man.before().signum() > 0).toList());
   }
 }

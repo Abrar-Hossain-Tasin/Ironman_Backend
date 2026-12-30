@@ -97,6 +97,27 @@ public class OrderSteps {
     to(order, order.slowestStep().ofOrder(), who, Instant.now(), null);
   }
 
+  /** The bag was counted wrong. It is as if nobody had opened it. */
+  void closedAgain(LaundryOrder order, User who) {
+    order.getParts().forEach(part -> {
+      part.setStep(PartStep.waiting);
+      part.setStepSince(Instant.now());
+    });
+    to(order, in_shop, who, Instant.now(), null);
+  }
+
+  /** The office has changed the clothes of an open bag. A new part begins, and one that is empty now has nothing to do. */
+  void sortedAgain(LaundryOrder order, User who) {
+    order.getParts().stream().filter(OrderPart::isBeforeWork).forEach(part -> {
+      PartStep step = part.piecesHere().isEmpty() ? PartStep.ready : PartStep.sorted;
+      if (part.getStep() != step) {
+        part.setStep(step);
+        part.setStepSince(Instant.now());
+      }
+    });
+    to(order, order.slowestStep().ofOrder(), who, Instant.now(), null);
+  }
+
   /** One part goes on or back. The order follows its slowest part. */
   void part(OrderPart part, PartStep next, User who) {
     LaundryOrder order = part.getOrder();

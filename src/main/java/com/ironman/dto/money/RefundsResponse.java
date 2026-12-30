@@ -13,8 +13,11 @@ public record RefundsResponse(List<ToGiveBack> toGiveBack, List<ToPay> toPay, Li
   /**
    * @param amount too much
    * @param bkash  the phone that paid with bKash, if it is known
+   * @param cost   of the order now, and what is paid for it. So whoever pays sees why
+   * @param claim  the pieces that the shop pays for, so their work costs nothing any more. Empty: none
    */
-  public record ToGiveBack(UUID orderId, String orderNumber, String customer, String phone, BigDecimal amount, boolean cancelled, String bkash) {}
+  public record ToGiveBack(UUID orderId, String orderNumber, String customer, String phone, BigDecimal amount, boolean cancelled, String bkash,
+                           BigDecimal cost, BigDecimal paid, String claim) {}
 
   /** @param amount what is still open of the decision */
   public record ToPay(UUID issueId, UUID orderId, String orderNumber, String customer, String phone, String piece, BigDecimal amount, String bkash) {}

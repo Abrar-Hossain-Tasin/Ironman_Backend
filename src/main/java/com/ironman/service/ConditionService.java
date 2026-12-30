@@ -87,6 +87,9 @@ public class ConditionService {
     if (condition.getMarks().isEmpty() && condition.getCare() == null && condition.getNote() == null) {
       throw new BadRequestException("Please choose what you see.");
     }
+    if (condition.getMarks().contains(ListWord.OTHER_MARK) && condition.getNote() == null) {
+      throw new BadRequestException("“Something else” alone tells nobody anything. Please write what you see.");
+    }
     piece.getConditions().add(conditionRepository.save(condition));
     if (condition.isFoundInWork() && condition.saysWhat()) {
       String what = condition.getMarkNames() == null ? "" : condition.getMarkNames();

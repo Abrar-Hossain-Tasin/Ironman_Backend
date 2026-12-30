@@ -29,6 +29,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class AuthService {
   private static final int WRONG_PASSWORDS = 10;
+  private static final String WRONG_OWN_PASSWORD = "Your own password is wrong. Please type it again.";
 
   private final UserRepository userRepository;
   private final PasswordEncoder passwordEncoder;
@@ -78,9 +79,10 @@ public class AuthService {
   }
 
   /** For changes that need the password once more. On a phone that lies about it cannot be guessed either. */
+  /** @param otherwise if nothing was typed: what it is needed for */
   void requirePassword(User user, String typed, String otherwise) {
     if (typed == null || !isRight(user.getId().toString(), typed, user.getPasswordHash())) {
-      throw new BadRequestException(otherwise);
+      throw new BadRequestException(typed == null || typed.isBlank() ? otherwise : WRONG_OWN_PASSWORD);
     }
   }
 

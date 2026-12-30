@@ -47,9 +47,14 @@ public class SameDay {
    * @return true: it does
    */
   boolean fits(LaundryOrder order, boolean offered) {
+    return fits(order, offered, order.itemsInUse().stream().map(item -> item.getServiceCategory()).toList());
+  }
+
+  /** @param services all that shall be done, also what is not in the order yet */
+  boolean fits(LaundryOrder order, boolean offered, List<ServiceCategory> services) {
     Stop pickup = order.visit(StopKind.pickup);
     Stop back = order.visit(StopKind.delivery);
-    int days = order.serviceDays();
+    int days = services.stream().mapToInt(ServiceCategory::getServiceDays).max().orElse(0);
     LocalDate earliest = pickup.getDay().plusDays(days);
     if (!back.getDay().isBefore(earliest)) {
       return false;
@@ -57,12 +62,12 @@ public class SameDay {
     if (!offered || !back.getDay().equals(pickup.getDay())) {
       throw new BadRequestException("The work needs " + days + (days == 1 ? " day" : " days") + ". Please choose a return day from " + earliest + " on.");
     }
-    List<String> never = order.getItems().stream().map(item -> item.getServiceCategory()).filter(service -> service.getSameDayHours() == null)
+    List<String> never = services.stream().filter(service -> service.getSameDayHours() == null)
         .map(ServiceCategory::getName).distinct().toList();
     if (!never.isEmpty()) {
       throw new BadRequestException(never.get(0) + " never comes back on the same day. Please choose a return day from " + earliest + " on.");
     }
-    int hours = order.sameDayHours().orElseThrow();
+    int hours = services.stream().mapToInt(ServiceCategory::getSameDayHours).max().orElseThrow();
     if (hoursBetween(pickup, back) < hours) {
       throw new BadRequestException("The work needs " + hours + (hours == 1 ? " hour" : " hours") + " after the pickup. Please choose a later time for the return.");
     }

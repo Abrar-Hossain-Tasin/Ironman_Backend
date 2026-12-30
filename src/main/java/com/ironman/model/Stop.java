@@ -16,6 +16,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -157,6 +158,12 @@ public class Stop {
     longitude = address.getLongitude();
     contactWay = address.getContactWay();
     people = List.copyOf(address.getPeople());
+  }
+
+  /** Two orders of one customer with one address: he stands there once. */
+  public boolean isAtTheSameDoorAs(Stop other) {
+    return order.getCustomer().getId().equals(other.order.getCustomer().getId()) && area.getId().equals(other.area.getId())
+        && addressLine1.equals(other.addressLine1) && Objects.equals(addressLine2, other.addressLine2);
   }
 
   public void goToSamePlaceAs(Stop other) {

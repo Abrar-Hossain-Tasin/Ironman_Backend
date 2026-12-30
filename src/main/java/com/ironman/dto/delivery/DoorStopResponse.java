@@ -79,7 +79,7 @@ public record DoorStopResponse(
         order.getBagNumber(),
         stop.getKind() == StopKind.pickup ? order.pieceCount() : order.piecesOf(stop).size(),
         stop.getKind() == StopKind.pickup || order.hasLeftWith(stop),
-        order.getItems().stream()
+        order.itemsInUse().stream()
             .map(item -> new Line(item.getId(), item.getClothingType().getName(), item.getServiceCategory().getName(),
                 item.getQuantity(), order.countedAtTheDoor(item), item.getUnitPrice(), item.getFinish(), item.getNotes()))
             .toList(),

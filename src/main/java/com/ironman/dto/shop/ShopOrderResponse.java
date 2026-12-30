@@ -119,13 +119,14 @@ public record ShopOrderResponse(
    * @param arrived    it lies in front of the packer
    * @param later      it follows after the parcel
    * @param marks      what was seen on it, for example an old stain
+   * @param seen       the same with the name and the time, for who asks about it
    * @param needsPhoto a photo is missing. Only a warning: a broken camera does not stop the shop
    * @param question   the newest one
    * @param fresh      what was written down in the last minutes, and can still be taken back
    * @param ironerId   and ironer: who ironed it, or shall do it. Empty for a piece that is not ironed
    */
   public record Piece(UUID id, Integer tag, PieceMark mark, boolean extra, boolean tooMuch, boolean arrived, boolean packed, boolean later, Care care,
-                      List<String> marks, List<String> notes, boolean needsPhoto, List<PhotoResponse> photos, QuestionResponse question,
+                      List<String> marks, List<String> notes, List<Seen> seen, boolean needsPhoto, List<PhotoResponse> photos, QuestionResponse question,
                       SentBack sentBack, UUID ironerId, String ironer, DoneWhenStopped done, List<Fresh> fresh) {
     public static Piece from(com.ironman.model.Piece piece) {
       var ironer = piece.ironedBy();
@@ -133,12 +134,16 @@ public record ShopOrderResponse(
           .filter(check -> check.getResult() == CheckResult.sent_back).orElse(null);
       return new Piece(piece.getId(), piece.getTagNumber(), piece.getMark(), piece.isExtra(), piece.isTooMuch(), piece.getArrivedAt() != null,
           piece.getAcceptedAt() != null, piece.isLate(), piece.care(), piece.getConditions().stream().flatMap(condition -> condition.getMarks().stream()).distinct().toList(),
-          piece.getConditions().stream().map(condition -> condition.getNote()).filter(Objects::nonNull).toList(), piece.needsPhoto(),
+          piece.getConditions().stream().map(condition -> condition.getNote()).filter(Objects::nonNull).toList(),
+          piece.getConditions().stream().map(one -> new Seen(one.getMarks(), one.getCare(), one.getNote(), one.getRecordedBy().getFullName(), one.getRecordedAt())).toList(), piece.needsPhoto(),
           piece.getPhotos().stream().map(photo -> PhotoResponse.from(photo, true)).toList(),
           piece.getQuestions().stream().reduce((one, later) -> later).map(QuestionResponse::from).orElse(null), last == null ? null : SentBack.from(last),
           ironer == null ? null : ironer.getId(), ironer == null ? null : ironer.getFullName(), piece.getDoneWhenStopped(), Fresh.of(piece));
     }
   }
+
+  /** What one person has written down about a piece. */
+  public record Seen(List<String> marks, Care care, String note, String by, Instant at) {}
 
   /** So long a wrong mark or photo can be taken back by whoever made it. */
   public static final Duration WRONG_MARK = Duration.ofMinutes(30);

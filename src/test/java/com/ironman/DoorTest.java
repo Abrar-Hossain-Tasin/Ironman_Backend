@@ -218,6 +218,23 @@ class DoorTest extends ApiTest {
     assertThat(titles(second)).contains(sohel.name() + " is on the way to you").noneMatch(title -> title.startsWith("Not on the way yet"));
   }
 
+  /** U21: two orders of one customer. "He goes to another customer first" is wrong for the same door. */
+  @Test
+  void twoOrdersAtOneDoorAreOneWay() {
+    var shop = shop();
+    var customer = customer();
+    var sohel = staff(UserRole.delivery_man);
+    UUID one = pickup(shop.book(customer, shop.item(1, "Shirt", "Iron")));
+    UUID other = pickup(shop.book(customer, shop.item(2, "Shirt", "Iron")));
+    shop.give(one, sohel).ok();
+    shop.give(other, sohel).ok();
+    var man = sohel.api();
+    man.post("/delivery/stops/" + one + "/on-my-way", "tap", Shop.tap(4)).ok();
+    man.post("/delivery/stops/" + other + "/on-my-way", "tap", Shop.tap(2)).ok();
+    assertThat(titles(customer)).noneMatch(title -> title.startsWith("Not on the way yet"));
+    assertThat(db.queryForList("select state::text from stops where id in (?, ?)", String.class, one, other)).containsOnly("on_the_way");
+  }
+
   private static List<String> titles(Person person) {
     return person.api().get("/notifications").ok().read("$[*].title");
   }

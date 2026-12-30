@@ -27,6 +27,7 @@ import com.ironman.service.ParcelService;
 import com.ironman.service.PieceService;
 import com.ironman.service.StopWorkService;
 import com.ironman.dto.shop.FinishedRequest;
+import com.ironman.dto.shop.FoundOrderResponse;
 import com.ironman.service.ShopFloorService;
 import jakarta.validation.Valid;
 import java.io.IOException;
@@ -98,6 +99,19 @@ public class ShopController {
     return pieceService.open(id, request);
   }
 
+  /** For a moment after a wrong count at the opening. */
+  @Needs(Right.LEAD_SHOP)
+  @GetMapping("/orders/just-opened")
+  public List<WrongTapResponse> justOpened() {
+    return pieceService.justOpened();
+  }
+
+  @Needs(Right.LEAD_SHOP)
+  @PostMapping("/orders/{id}/pieces/undo")
+  public ShopOrderResponse notOpened(@PathVariable UUID id) {
+    return pieceService.notOpened(id);
+  }
+
   @Needs(Right.LEAD_SHOP)
   @PostMapping("/parts/{id}/next")
   public ShopOrderResponse next(@PathVariable UUID id, @Valid @RequestBody StepRequest request) {
@@ -167,7 +181,7 @@ public class ShopController {
   /** Where is order 14? The last digits are enough. */
   @Needs(Right.SHOP_WORK)
   @GetMapping("/orders")
-  public List<ShopOrderResponse.Heading> find(@RequestParam String number) {
+  public List<FoundOrderResponse> find(@RequestParam String number) {
     return shopFloorService.find(number);
   }
 

@@ -9,7 +9,7 @@ import java.util.UUID;
  * @param kind        what it is about, so that a tap opens the page that fits. Empty: an old one
  * @param referenceId the order that it is about, or nothing
  * @param pieceId     the single piece of this order that it is about, or nothing
- * @param link        this message on the website, for what the app has no page for. Empty: the address of the website is not set
+ * @param link        this message on the website, for apps up to 0.2.0, which have no pages of the office. Empty: the address of the website is not set
  */
 public record NotificationResponse(
     UUID id,

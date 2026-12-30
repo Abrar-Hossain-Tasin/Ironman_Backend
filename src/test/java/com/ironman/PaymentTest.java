@@ -96,6 +96,12 @@ class PaymentTest extends ApiTest {
     var payments = customer.api().get("/orders/" + order + "/payments").ok();
     assertThat(payments.<List<String>>read("$[*].state")).containsExactlyInAnyOrder("struck_out", "received");
     assertThat(payments.<List<String>>read("$[?(@.state=='struck_out')].note").get(0)).contains("BDT 100 instead of BDT 140");
+    // Who did it and when is for the office
+    assertThat(payments.<List<String>>read("$[?(@.state=='struck_out')].struckBy")).containsOnlyNulls();
+    var forOffice = accounts.get("/orders/" + order + "/payments").ok();
+    assertThat(forOffice.<List<String>>read("$[?(@.state=='struck_out')].struckBy")).containsExactly(shop.accounts().name());
+    assertThat(forOffice.<List<String>>read("$[?(@.state=='struck_out')].struckAt").get(0)).isNotNull();
+    assertThat(forOffice.<List<String>>read("$[?(@.state=='received')].struckBy")).containsOnlyNulls();
     assertThat(shop.seenBy(customer, order).money("$.money.due")).isEqualByComparingTo("40");
   }
 

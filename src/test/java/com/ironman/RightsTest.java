@@ -163,6 +163,8 @@ class RightsTest extends ApiTest {
         POST /shop/orders/{id}/received/undo
         GET /shop/board
         POST /shop/orders/{id}/pieces
+        GET /shop/orders/just-opened
+        POST /shop/orders/{id}/pieces/undo
         POST /shop/parts/{id}/next
         POST /shop/parts/{id}/back
         PUT /shop/parts/{id}/ironer

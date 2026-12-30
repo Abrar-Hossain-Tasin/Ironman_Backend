@@ -68,6 +68,7 @@ public class PieceService {
   private static final Duration SAME_TAP = Duration.ofSeconds(5);
   static final String WRONG_READY = "“Ready” was a wrong tap";
   private static final String WRONG_SENT_BACK = "It was sent back by mistake";
+  private static final String WRONG_COUNT = "The bag was counted wrong";
 
   private final PrincipalService principalService;
   private final LaundryOrderRepository orderRepository;
@@ -107,7 +108,9 @@ public class PieceService {
     var differences = new ArrayList<String>();
     countedLines(order, request).forEach((item, there) -> {
       count.getLines().add(new PieceCount.Line(item, there));
-      List<Piece> fromTheDoor = order.getPieces().stream().filter(piece -> piece.isOf(item) && !PieceMark.NEVER_HERE.contains(piece.getMark())).toList();
+      // After a wrong count some have their tag already. What is missing now is one without
+      List<Piece> fromTheDoor = order.getPieces().stream().filter(piece -> piece.isOf(item) && !PieceMark.NEVER_HERE.contains(piece.getMark()))
+          .sorted(Comparator.comparing(Piece::getTagNumber, Comparator.nullsLast(Comparator.naturalOrder()))).toList();
       fromTheDoor.stream().skip(there).forEach(piece -> piece.isMissing(WITH_THE_BAG, order.visit(StopKind.pickup).getDeliveryMan()));
       for (int extra = fromTheDoor.size(); extra < there; extra++) {
         order.getPieces().add(pieceRepository.save(Piece.foundInTheBag(item)));
@@ -125,7 +128,7 @@ public class PieceService {
     order.getCounts().add(countRepository.save(count));
     orderSteps.opened(order, me);
     order.getPieces().stream().filter(piece -> piece.getMark() == PieceMark.missing).forEach(piece -> orderSteps.event(order, "missing", nameOf(piece.getItem()), me));
-    order.getItems().forEach(item -> order.getPieces().stream().filter(piece -> piece.isOf(item) && piece.isHere())
+    order.getItems().forEach(item -> order.getPieces().stream().filter(piece -> piece.isOf(item) && piece.isHere() && piece.getTagNumber() == null)
         .forEach(piece -> piece.setTagNumber(pieceRepository.nextTag())));
     if (!differences.isEmpty()) {
       notificationService.notifyAdmins(MessageKind.pieces, order, count.getId(), "Other count in the shop: " + order.getOrderNumber(),
@@ -134,8 +137,70 @@ public class PieceService {
       notificationService.notifyUser(order.getCustomer(), MessageKind.pieces, order, count.getId(), "Another count in the shop: " + order.getOrderNumber(),
           (order.agreedCount() == order.doorCount() ? "At the door we counted " : "In our call we agreed on ") + total(order.agreedCount()) + ", in the shop " + total(count) + ". " + (tooFew ? "We look for what is missing. " : "")
               + (tooMany ? "We ask you about what is too much. " : "") + "You hear from us.");
+    } else if (wasToldAWrongCount(order)) {
+      String all = total(count) + (total(count) == 1 ? " piece is" : " pieces are") + " here, as we agreed.";
+      notificationService.notifyAdmins(MessageKind.pieces, order, count.getId(), "The count is right after all: " + order.getOrderNumber(), all + " " + me.getFullName() + " has counted again.");
+      notificationService.notifyUser(order.getCustomer(), MessageKind.pieces, order, count.getId(), "The count is right after all: " + order.getOrderNumber(),
+          "We have counted again. " + all);
     }
     return ShopOrderResponse.from(order);
+  }
+
+  /** The count before this one was struck out, and the customer has read that something was missing or too much. */
+  private static boolean wasToldAWrongCount(LaundryOrder order) {
+    PieceCount agreed = order.agreedCount();
+    return order.getCounts().stream().filter(count -> count.getKind() == CountKind.shop && count.getStruckAt() != null).reduce((one, later) -> later)
+        .filter(wrong -> order.getItems().stream().anyMatch(item -> wrong.of(item) != agreed.of(item))).isPresent();
+  }
+
+  /** The bags that this person has just opened, and nobody has begun with. */
+  @Transactional(readOnly = true)
+  public List<WrongTapResponse> justOpened() {
+    return countRepository.findOpenedBy(principalService.currentUser().getId(), Instant.now().minus(WRONG_TAP)).stream()
+        .filter(count -> canBeCountedAgain(count.getOrder(), count)).map(count -> WrongTapResponse.of(count.getOrder(), count.getCountedAt())).toList();
+  }
+
+  /**
+   * A wrong number was typed when the bag was opened. The bag is as good as closed again, and is counted once more. Tags that hang on
+   * a piece stay on it. The customer hears about it after the next count.
+   */
+  @Transactional
+  public ShopOrderResponse notOpened(UUID id) {
+    LaundryOrder order = lock(id);
+    order.mustNotBeStopped();
+    User me = principalService.currentUser();
+    PieceCount wrong = countRepository.findOpenedBy(me.getId(), Instant.now().minus(WRONG_TAP)).stream()
+        .filter(count -> count.getOrder().getId().equals(id) && canBeCountedAgain(order, count)).findFirst()
+        .orElseThrow(() -> new BadRequestException("This cannot be taken back any more. Please tell the office."));
+    for (OrderStatus closed : List.of(OrderStatus.picked_up, OrderStatus.in_shop)) {
+      if (orderRepository.findWithBag(order.getBagNumber(), closed).filter(other -> !other.equals(id)).isPresent()) {
+        throw new BadRequestException("Bag " + order.getBagNumber() + " is out with another order already. Please tell the office.");
+      }
+    }
+    wrong.strike(me, WRONG_COUNT);
+    order.getPieces().forEach(piece -> {
+      if (piece.getMark() == PieceMark.missing) {
+        piece.isFound();
+        piece.setMark(null);
+        orderSteps.event(order, "found", nameOf(piece.getItem()), me);
+      } else if (piece.isTooMuch()) {
+        piece.wasCountedWrong();
+      }
+    });
+    orderSteps.closedAgain(order, me);
+    return ShopOrderResponse.from(order);
+  }
+
+  /** It was the last word about these clothes: nobody has looked at a piece, moved one, or agreed on something with the customer. */
+  private static boolean canBeCountedAgain(LaundryOrder order, PieceCount count) {
+    return order.getStatus() == OrderStatus.sorted && order.getStoppedAt() == null && order.shopCount() != null && count.getId().equals(order.shopCount().getId())
+        && !order.agreedCount().getCountedAt().isAfter(count.getCountedAt()) && order.getParts().stream().allMatch(OrderPart::isBeforeWork)
+        && order.getPieces().stream().filter(piece -> !PieceMark.NEVER_HERE.contains(piece.getMark())).allMatch(PieceService::isUntouched);
+  }
+
+  private static boolean isUntouched(Piece piece) {
+    boolean asCounted = piece.getMark() == null || piece.isTooMuch() || piece.getMark() == PieceMark.missing && WITH_THE_BAG.equals(piece.getLastPlace());
+    return asCounted && piece.getArrivedAt() == null && piece.getPhotos().isEmpty() && piece.getConditions().isEmpty() && piece.getQuestions().isEmpty() && piece.getChecks().isEmpty();
   }
 
   private Map<OrderItem, Integer> countedLines(LaundryOrder order, OpenBagRequest request) {
@@ -241,7 +306,7 @@ public class PieceService {
     return orderRepository.findPartsReadySince(Instant.now().minus(WRONG_TAP)).stream().filter(part -> isOwnReady(part, me))
         .sorted(Comparator.comparing(OrderPart::getStepSince).reversed())
         .map(part -> new JustDoneResponse(part.getId(), part.getOrder().getOrderNumber(), part.getOrder().busyParts().size() > 1 ? part.getKind() : null,
-            false, part.getStepSince(), part.getStepSince().plus(WRONG_TAP))).toList();
+            false, JustDoneResponse.Clothes.of(part), part.getStepSince(), part.getStepSince().plus(WRONG_TAP))).toList();
   }
 
   /** "Ready" was a wrong tap. Back to the final check, as long as nobody has taken the parcel. The history has both taps. */
@@ -337,6 +402,7 @@ public class PieceService {
     boolean isPaidAlready = wasPacked && !Boolean.TRUE.equals(request.ironerAtFault());
     check.setIroner(isPaidAlready ? null : ironer);
     check.setIronerAtFault(check.getIroner() == null ? null : request.ironerAtFault());
+    check.setArrivedBefore(piece.getArrivedAt());
     piece.getChecks().add(checkRepository.save(check));
     piece.setArrivedAt(null);
     if (wasPacked) {
@@ -394,7 +460,7 @@ public class PieceService {
     }
     checkRepository.flush();
     piece.setMark(null);
-    piece.setArrivedAt(Instant.now());
+    piece.setArrivedAt(check.getArrivedBefore()); // ticked only if the packer had ticked it
     LaundryOrder order = piece.getOrder();
     if (sentTo != null) {
       notificationService.notifyUserOfPiece(sentTo, MessageKind.ironing, piece, null, "Not yours any more: " + order.getOrderNumber(), nameWithTag(piece) + ". It was sent back by mistake.");
@@ -442,6 +508,9 @@ public class PieceService {
     User me = principalService.currentUser();
     if (!isFor(me, piece)) {
       throw new NotFoundException("This is not on your list.");
+    }
+    if (piece.getMark() == PieceMark.again_ironing && !mayFinishTheIroning(me, piece)) {
+      throw new BadRequestException("Only " + (piece.ironedBy() == null ? "the ironer" : piece.ironedBy().getFullName()) + " or the shift lead says that this piece is ironed.");
     }
     if (piece.getMark() != request.from() || piece.getMark() == PieceMark.waiting) {
       throw new BadRequestException("Somebody was faster. This piece is already at another step.");
@@ -501,6 +570,11 @@ public class PieceService {
     boolean toIron = piece.getMark() == PieceMark.again_ironing && piece.ironedBy() != null && piece.ironedBy().getId().equals(me.getId());
     boolean toWash = piece.getMark() == PieceMark.again_cleaning && piece.getItem().getPart().getKind() == PartKind.laundry;
     return hasToDoWithAll() || principalService.may(Right.IRON) && toIron || principalService.may(Right.WASH) && toWash;
+  }
+
+  /** The stain expert cleans. An ironing that nobody has done would stand in the count of the ironer. */
+  private boolean mayFinishTheIroning(User me, Piece piece) {
+    return principalService.may(Right.LEAD_SHOP) || !principalService.may(Right.CONDITION) || principalService.may(Right.IRON) && piece.ironedBy() != null && piece.ironedBy().getId().equals(me.getId());
   }
 
   private boolean hasToDoWithAll() {

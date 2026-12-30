@@ -6,6 +6,7 @@ import com.ironman.model.UserRole;
 import com.ironman.support.Api;
 import com.ironman.support.Shop;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -156,8 +157,12 @@ class ShopFloorTest extends ApiTest {
     assertThat(justDone(washer, "washing")).doesNotContain(part.toString());
     washer.post("/shop/parts/" + part + "/wash").ok();
     assertThat(justDone(washer, "washing")).contains(part.toString());
+    var colleague = staff(UserRole.washer).api();
+    assertThat(justDone(colleague, "washing")).doesNotContain(part.toString()); // everybody sees only the own taps
     washer.post("/shop/parts/" + part + "/washed").ok();
     assertThat(justDone(washer, "washing")).contains(part.toString()); // also after the page was opened again
+    assertThat(washer.get("/shop/washing/just-done").ok().<List<String>>read("$[?(@.partId == '" + part + "')].clothes[*].clothing")).containsExactly("Shirt");
+    assertThat(justDone(colleague, "washing")).doesNotContain(part.toString());
     washer.post("/shop/parts/" + part + "/washed/undo").ok();
     assertThat(toWash(washer)).contains(order.toString());
     assertThat(washedAt(shop, order)).containsOnlyNulls();
@@ -221,6 +226,71 @@ class ShopFloorTest extends ApiTest {
     assertThat(ironer.get("/shop/orders?number=" + number).ok().<List<String>>read("$[*].status")).containsExactly("in_shop");
     assertThat(ironer.get("/shop/orders?number=" + number).ok().text()).doesNotContain("House 7", "+88017");
     ironer.get("/shop/orders?number=abc").refused(400);
+  }
+
+  /** "Where is this order?" names every place, and who has the clothes there. Not only the ironer. */
+  @Test
+  void whoAsksForAnOrderHearsWhoHasIt() {
+    var shop = shop();
+    UUID order = shop.inTheShop(customer(), shop.item(1, "Suit (coat and trousers)", "Dry Clean"), shop.item(2, "Shirt", "Wash+Iron"));
+    String number = shop.seenByOffice(order).text("$.orderNumber");
+    var packer = shop.packer().api();
+    assertThat(whoHasIt(packer, number)).containsExactly("not_opened null 3");
+    shop.open(order, 1, 2).ok();
+    UUID shirts = shop.part(order, "laundry");
+    shop.next(shirts, "sorted").ok();
+    shop.next(shirts, "cleaning").ok();
+    assertThat(whoHasIt(packer, number)).containsExactlyInAnyOrder("sorted null 1", "ironing " + shop.ironer().name() + " 2");
+    assertThat(packer.get("/shop/orders?number=" + number).ok().<List<String>>read("$[0].ironers")).containsExactly(shop.ironer().name()); // the app of before reads it
+
+    UUID back = shop.packed(customer(), shop.item(1, "Shirt", "Iron"));
+    String backNumber = shop.seenByOffice(back).text("$.orderNumber");
+    assertThat(whoHasIt(packer, backNumber)).containsExactly("packed null 1");
+    shop.handOut(back, 60).ok();
+    assertThat(whoHasIt(packer, backNumber)).containsExactly("with_delivery_man_back " + shop.delivery().name() + " 1");
+    shop.handOver(back, 60, 60, null, null).ok();
+    assertThat(whoHasIt(packer, backNumber)).isEmpty();
+  }
+
+  private static List<String> whoHasIt(Api who, String number) {
+    return who.get("/shop/orders?number=" + number).ok().<List<Map<String, Object>>>read("$[0].places[*]").stream()
+        .map(at -> at.get("place") + " " + at.get("person") + " " + at.get("pieces")).toList();
+  }
+
+  /** U4: "Which order is in bag B12?" On the bag stands only its own number. */
+  @Test
+  void theNumberOnTheBagFindsTheOrder() {
+    var shop = shop();
+    UUID order = shop.inTheShop(customer(), shop.item(1, "Shirt", "Iron"));
+    String bag = shop.seenByOffice(order).text("$.bagNumber");
+    var washer = staff(UserRole.washer).api();
+    for (String typed : List.of(bag, bag.toLowerCase(), "%20" + bag.charAt(0) + "%20" + bag.substring(1))) {
+      assertThat(washer.get("/shop/orders?number=" + typed).ok().<List<String>>read("$[*].orderId")).containsExactly(order.toString());
+    }
+    washer.get("/shop/orders?number=ZZ999").refused(404);
+  }
+
+  /** U17: back from the ironing, but it was washed already. */
+  @Test
+  void whatComesBackFromTheIroningIsNotWashedTwice() {
+    var shop = shop();
+    var washer = staff(UserRole.washer).api();
+    UUID order = shop.inTheShop(customer(), shop.item(1, "Shirt", "Wash+Iron"));
+    shop.open(order, 1).ok();
+    UUID part = shop.part(order, "laundry");
+    washer.post("/shop/parts/" + part + "/wash").ok();
+    washer.post("/shop/parts/" + part + "/washed").ok();
+    shop.next(part, "cleaning").ok();
+    shop.shiftLead().api().post("/shop/parts/" + part + "/back", "from", "ironing").ok();
+    assertThat(status(shop, order)).isEqualTo("cleaning");
+    assertThat(toWash(washer)).doesNotContain(order.toString());
+    assertThat(washedAt(shop, order)).doesNotContainNull();
+    shop.next(part, "cleaning").ok();
+    // One more step back, and it is really to be washed again
+    shop.shiftLead().api().post("/shop/parts/" + part + "/back", "from", "ironing").ok();
+    shop.shiftLead().api().post("/shop/parts/" + part + "/back", "from", "cleaning").ok();
+    shop.next(part, "sorted").ok();
+    assertThat(toWash(washer)).contains(order.toString());
   }
 
   private static List<String> toWash(Api washer) {

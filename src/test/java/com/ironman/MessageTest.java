@@ -188,9 +188,12 @@ class MessageTest extends ApiTest {
   void onTheWayIsWorthNothingAfterAWhile() {
     var shop = shop();
     var customer = customer();
+    // Of his own: on the way to an order of another test, he would tell this customer "not on the way yet"
+    var man = staff(UserRole.delivery_man);
     UUID order = shop.book(customer, shop.item(1, "Shirt", "Iron"));
+    shop.give(shop.pickup(order), man).ok();
     outbox.breakSms(customer.phone(), true);
-    shop.delivery().api().post("/delivery/stops/" + shop.pickup(order) + "/on-my-way", "tap", Shop.tap(0)).ok();
+    man.api().post("/delivery/stops/" + shop.pickup(order) + "/on-my-way", "tap", Shop.tap(0)).ok();
     waitUntil(() -> count("order_id = ? and kind = 'on_the_way' and last_error is not null", order) == 1);
     outbox.breakSms(customer.phone(), false);
     db.update("update message_outbox set next_try_at = now(), drop_after = now() - interval '1 second' where order_id = ? and kind = 'on_the_way'", order);

@@ -12,6 +12,7 @@ import java.util.UUID;
  *
  * @param cashIsWith who has the cash now, or where it is. Only for cash
  * @param note why it was struck out, or what the person who typed it wrote
+ * @param struckBy and the time: who struck it out. Only for the office
  */
 public record PaymentResponse(
     UUID id,
@@ -29,15 +30,23 @@ public record PaymentResponse(
     String checkedBy,
     Instant checkedAt,
     String cashIsWith,
-    String note
+    String note,
+    String struckBy,
+    Instant struckAt
 ) {
   public static PaymentResponse from(Payment payment) {
+    return from(payment, true);
+  }
+
+  public static PaymentResponse from(Payment payment, boolean forOffice) {
+    boolean saysWho = forOffice && payment.getStruckAt() != null;
     LaundryOrder order = payment.getOrder();
     return new PaymentResponse(payment.getId(), order.getId(), order.getOrderNumber(), order.getCustomer().getFullName(),
         payment.getMethod(), payment.getAmount(), stateOf(payment), payment.getPaidByName(), payment.getCollectedBy().getFullName(),
         payment.getPaymentReference(), payment.getPayerPhone(), payment.getCollectedAt(),
         payment.getVerifiedBy() == null ? null : payment.getVerifiedBy().getFullName(), payment.getVerifiedAt(), cashIsWith(payment),
-        payment.getStruckReason() != null ? payment.getStruckReason() : payment.getToCheck() != null ? payment.getToCheck() : payment.getNotes());
+        payment.getStruckReason() != null ? payment.getStruckReason() : payment.getToCheck() != null ? payment.getToCheck() : payment.getNotes(),
+        saysWho && payment.getStruckBy() != null ? payment.getStruckBy().getFullName() : null, saysWho ? payment.getStruckAt() : null);
   }
 
   private static String cashIsWith(Payment payment) {

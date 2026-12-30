@@ -11,7 +11,7 @@ import java.util.List;
  * How many pieces there really are.
  *
  * @param lines      every line of the order, also one with nothing
- * @param more       clothes of a kind that is not in the order. Only while the bag is closed
+ * @param more       clothes of a kind, or with a service, that is not in the order
  * @param agreedName like the next two empty, as long as only the new total is asked
  * @param total      what the office told the customer
  */

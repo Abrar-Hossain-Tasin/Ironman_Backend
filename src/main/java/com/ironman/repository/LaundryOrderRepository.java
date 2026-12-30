@@ -86,6 +86,12 @@ public interface LaundryOrderRepository
   @Query("select p.order.id from Piece p where p.id = ?1")
   Optional<UUID> findIdOfPiece(UUID piece);
 
+  /** Orders in work with this number on their bag, the newest first. */
+  @Query("""
+      select o from LaundryOrder o where upper(o.bagNumber) = ?1 and o.status not in (com.ironman.model.OrderStatus.delivered, com.ironman.model.OrderStatus.closed, com.ironman.model.OrderStatus.cancelled)
+      order by o.pickedUpAt desc""")
+  List<LaundryOrder> findNewestWithBag(String bagNumber);
+
   /** The number of a bag belongs to one order until the bag is opened: the rule bag_number_in_use. */
   @Query("select o.id from LaundryOrder o where upper(o.bagNumber) = upper(?1) and o.status = ?2")
   Optional<UUID> findWithBag(String bagNumber, OrderStatus status);

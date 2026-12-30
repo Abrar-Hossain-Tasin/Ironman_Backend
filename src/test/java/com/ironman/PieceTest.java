@@ -68,10 +68,12 @@ class PieceTest extends ApiTest {
     shop.ironer().api().post("/shop/pieces/" + saree + "/condition", "marks", List.of("hole")).refused(404);
     shop.packer().api().post("/shop/pieces/" + saree + "/condition", "marks", List.of("hole")).refused(400);
     expert.post("/shop/pieces/" + saree + "/condition").refused(400);
+    expert.post("/shop/pieces/" + saree + "/condition", "marks", List.of("other")).refused(400); // U19: something else, but what?
     assertThat(onBoard(shop, order, "Saree", "needsPhoto")).isEqualTo("true");
     expert.post("/shop/pieces/" + saree + "/condition", "marks", List.of("old_stain"), "care", "low_heat", "note", "Left sleeve").ok();
     expert.upload("/shop/pieces/" + saree + "/photos", photo("png"), Instant.now()).ok();
     assertThat(onBoard(shop, order, "Saree", "needsPhoto")).isEqualTo("false");
+    assertThat(shop.seenOnBoard(order).<List<String>>read("$.parts[*].lines[*].pieces[*].seen[*].by")).containsExactly(shop.stainExpert().name());
 
     var seen = shop.seenBy(nusrat, order);
     assertThat(seen.text("$.pieceNotes[0].marks[0]")).isEqualTo("old_stain");
@@ -241,6 +243,8 @@ class PieceTest extends ApiTest {
     expert.post("/shop/pieces/" + shirt + "/done", "from", "again_cleaning").ok();
     expert.post("/shop/pieces/" + shirt + "/done", "from", "again_cleaning").refused(400); // a second tap
     assertThat(places(order)).containsExactlyInAnyOrder("3 final_check", "1 ironing");
+    // U22: the stain expert cleans. Nobody has ironed it
+    assertThat(expert.post("/shop/pieces/" + shirt + "/done", "from", "again_ironing").refused(400).text("$.detail")).contains("or the shift lead says that this piece is ironed");
     staff(UserRole.ironer).api().post("/shop/pieces/" + shirt + "/done", "from", "again_ironing").refused(404);
     washer.post("/shop/pieces/" + shirt + "/done", "from", "again_ironing").refused(404);
     assertThat(shop.ironer().api().get("/shop/single-pieces").ok().<List<String>>read("$[*].piece.id")).contains(shirt);
@@ -433,6 +437,102 @@ class PieceTest extends ApiTest {
     shop.shiftLead().api().post("/shop/pieces/" + jacket + "/done", "from", "again_cleaning").ok();
     shop.shiftLead().api().post("/shop/pieces/" + jacket + "/done/undo").ok();
     assertThat(shop.seenOnBoard(order).<List<String>>read("$.parts[*].lines[*].pieces[?(@.id=='" + jacket + "')].mark")).containsExactly("again_cleaning");
+  }
+
+  /** U1: only what the packer had ticked is ticked again. */
+  @Test
+  void aPieceThatComesBackIsTickedOnlyIfItWasTickedBefore() {
+    var shop = shop();
+    UUID order = shop.inTheShop(customer(), shop.item(2, "Jacket", "Iron"));
+    shop.open(order, 2).ok();
+    UUID part = shop.part(order, "laundry");
+    shop.next(part, "sorted").ok();
+    shop.next(part, "ironing").ok();
+    var packer = shop.packer().api();
+    List<String> jackets = pieces(shop, order, "Jacket");
+    packer.post("/shop/pieces/" + jackets.get(0) + "/send-back", "to", "ironing", "reason", "A crease", "ironerAtFault", false).ok();
+    packer.post("/shop/pieces/" + jackets.get(0) + "/send-back/undo").ok();
+    assertThat(arrived(jackets)).isZero();
+    shop.check(shop.packer(), part, false, 0).ok();
+    var ticked = db.queryForObject("select arrived_at from pieces where id = ?::uuid", java.sql.Timestamp.class, jackets.get(1));
+    packer.post("/shop/pieces/" + jackets.get(1) + "/send-back", "to", "ironing", "reason", "A crease", "ironerAtFault", false).ok();
+    assertThat(arrived(jackets)).isEqualTo(1);
+    packer.post("/shop/pieces/" + jackets.get(1) + "/send-back/undo").ok();
+    assertThat(db.queryForObject("select arrived_at from pieces where id = ?::uuid", java.sql.Timestamp.class, jackets.get(1))).isEqualTo(ticked);
+  }
+
+  private long arrived(List<String> pieces) {
+    return pieces.stream().filter(id -> db.queryForObject("select arrived_at is not null from pieces where id = ?::uuid", Boolean.class, id)).count();
+  }
+
+  /** U10: 3 typed for 4. For ten minutes the shift lead opens the bag once more, and the customer hears that all is there. */
+  @Test
+  void aWrongCountAtTheOpeningIsCountedAgain() {
+    var shop = shop();
+    var lead = shop.shiftLead().api();
+    var customer = customer();
+    UUID order = shop.inTheShop(customer, shop.item(4, "Shirt", "Wash+Iron"), shop.item(1, "Saree", "Dry Clean"));
+    List<Integer> before = shop.open(order, 3, 1).ok().read("$.parts[*].lines[*].pieces[?(@.mark != 'missing')].tag");
+    assertThat(before).hasSize(4);
+    String mine = "$[?(@.id=='" + order + "')].bag";
+    assertThat(lead.get("/shop/orders/just-opened").ok().<List<String>>read(mine)).hasSize(1);
+    var other = staff(UserRole.shift_lead).api();
+    assertThat(other.get("/shop/orders/just-opened").ok().<List<String>>read(mine)).isEmpty();
+    other.post("/shop/orders/" + order + "/pieces/undo").refused(400); // not that person's count
+    shop.ironer().api().post("/shop/orders/" + order + "/pieces/undo").refused(403);
+
+    lead.post("/shop/orders/" + order + "/pieces/undo").ok();
+    lead.post("/shop/orders/" + order + "/pieces/undo").refused(400); // a second tap
+    assertThat(shop.seenByOffice(order).text("$.status")).isEqualTo("in_shop");
+    assertThat(pieces(shop, order, "Shirt")).hasSize(4);
+    List<Integer> after = shop.open(order, 4, 1).ok().read("$.parts[*].lines[*].pieces[*].tag");
+    assertThat(after).hasSize(5).doesNotContainNull().doesNotHaveDuplicates().containsAll(before); // a tag that hangs on a shirt stays
+    assertThat(shop.seenOnBoard(order).<List<String>>read("$.parts[*].lines[*].pieces[*].mark")).containsOnlyNulls();
+    assertThat(customer.api().get("/notifications").ok().text()).contains("Another count in the shop", "The count is right after all", "5 pieces are here, as we agreed.");
+    assertThat(shop.operations().api().get("/notifications").ok().text()).contains("The count is right after all", shop.shiftLead().name() + " has counted again");
+    shop.pack(order);
+  }
+
+  /** The other way round: 5 typed for 4. What was too much never was there, and nobody pays for it. */
+  @Test
+  void whatWasCountedTooMuchIsGoneAfterTheSecondCount() {
+    var shop = shop();
+    var lead = shop.shiftLead().api();
+    UUID order = shop.inTheShop(customer(), shop.item(2, "Shirt", "Iron"));
+    var total = shop.seenByOffice(order).money("$.totalAmount");
+    shop.open(order, 5).ok();
+    lead.post("/shop/orders/" + order + "/pieces/undo").ok();
+    shop.open(order, 1).ok(); // and now one is really missing
+    assertThat(shop.seenOnBoard(order).<List<String>>read("$.parts[*].lines[*].pieces[*].mark")).containsExactlyInAnyOrder(null, "missing");
+    lead.post("/shop/orders/" + order + "/pieces/undo").ok();
+    shop.open(order, 2).ok();
+    assertThat(shop.seenByOffice(order).money("$.totalAmount")).isEqualByComparingTo(total);
+    shop.pack(order);
+  }
+
+  @Test
+  void theBagStaysOpenOnceSomebodyWorksWithIt() {
+    var shop = shop();
+    var lead = shop.shiftLead().api();
+    UUID begun = shop.inTheShop(customer(), shop.item(1, "Shirt", "Iron"));
+    shop.open(begun, 1).ok();
+    shop.next(shop.part(begun, "laundry"), "sorted").ok();
+    lead.post("/shop/orders/" + begun + "/pieces/undo").refused(400);
+    UUID looked = shop.inTheShop(customer(), shop.item(1, "Shirt", "Iron"));
+    shop.open(looked, 1).ok();
+    photographed(shop, piece(shop, looked, "Shirt"));
+    lead.post("/shop/orders/" + looked + "/pieces/undo").refused(400);
+    UUID late = shop.inTheShop(customer(), shop.item(1, "Shirt", "Iron"));
+    shop.open(late, 1).ok();
+    // As if it was eleven minutes ago: a count never changes, so another shift lead stands for it
+    staff(UserRole.shift_lead).api().post("/shop/orders/" + late + "/pieces/undo").refused(400);
+    UUID bagIsOut = shop.inTheShop(customer(), shop.item(1, "Shirt", "Iron"));
+    shop.open(bagIsOut, 1).ok();
+    UUID next = shop.book(customer(), shop.item(1, "Shirt", "Iron"));
+    var count = shop.count(next, shop.seenByOffice(next).money("$.totalAmount"), 1);
+    count.put("bagNumber", shop.seenByOffice(bagIsOut).text("$.bagNumber"));
+    shop.delivery().api().post("/delivery/stops/" + shop.pickup(next) + "/count", count).ok();
+    assertThat(lead.post("/shop/orders/" + bagIsOut + "/pieces/undo").refused(400).text("$.detail")).contains("out with another order");
   }
 
   private static List<String> justTapped(Api who, String list) {

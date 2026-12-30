@@ -246,6 +246,12 @@ public class Piece {
     this.arrivedAt = null;
   }
 
+  /** The bag was counted wrong when it was opened. What was too much in that count never was in this order. */
+  public void wasCountedWrong() {
+    neverCame();
+    this.tagNumber = null;
+  }
+
   /** The count at the door was wrong. Nobody pays for it, and nobody looks for it. */
   public void neverCame() {
     this.mark = PieceMark.not_handed_over;

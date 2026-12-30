@@ -24,6 +24,9 @@ public class ListWord {
   /** What can be seen on a piece. */
   public static final String MARK = "mark";
 
+  /** "Something else" among them. It says something only with a note. */
+  public static final String OTHER_MARK = "other";
+
   public record Key(String list, String code) implements Serializable {}
 
   @Id

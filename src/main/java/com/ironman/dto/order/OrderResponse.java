@@ -42,6 +42,7 @@ import java.util.UUID;
  * @param stopped     cancelled after the pickup: what is finished and what it costs
  * @param reportUntil until then the customer can report something. Empty: nothing is back yet
  * @param parcelWith  who has it, while it is out
+ * @param withWhoLeft who has the clothes now and does not work here any more. Only for the office. Empty: nobody
  * @param nextPickupCost and the next one: what one more trip costs, after the missed ones
  * @param serviceDays so many days lie between pickup and return at least
  * @param canMovePickup and the next two: decided here once, so that no page offers what the backend would refuse
@@ -83,6 +84,7 @@ public record OrderResponse(
     StoppedResponse stopped,
     Instant reportUntil,
     String parcelWith,
+    String withWhoLeft,
     List<OrderItemResponse> items,
     boolean canMovePickup,
     boolean canMoveDelivery,
@@ -153,8 +155,8 @@ public record OrderResponse(
         UserSummary.from(order.getCustomer()),
         order.getStatus(),
         order.getParts().stream().map(Part::from).toList(),
-        StopResponse.from(order.visit(StopKind.pickup), withPlace),
-        StopResponse.from(order.visit(StopKind.delivery), withPlace),
+        StopResponse.from(order.visit(StopKind.pickup), withPlace, forOffice),
+        StopResponse.from(order.visit(StopKind.delivery), withPlace, forOffice),
         order.getStops().stream().filter(stop -> StopState.MISSED.contains(stop.getState())).map(stop -> StopResponse.from(stop, withPlace)).toList(),
         Count.from(order.doorCount()),
         Count.from(order.shopCount()),
@@ -187,7 +189,8 @@ public record OrderResponse(
         StoppedResponse.from(order, costIfStopped),
         order.canBeReportedUntil(),
         order.parcelIsWith().map(User::getFullName).orElse(null),
-        order.getItems().stream().map(OrderItemResponse::from).toList(),
+        forOffice ? order.isOutsideWith().filter(man -> !man.isActive()).map(User::getFullName).orElse(null) : null,
+        order.itemsInUse().stream().map(OrderItemResponse::from).toList(),
         order.canMove(StopKind.pickup),
         order.canMove(StopKind.delivery),
         order.canCancel(),

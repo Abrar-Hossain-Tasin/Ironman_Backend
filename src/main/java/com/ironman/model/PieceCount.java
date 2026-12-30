@@ -69,12 +69,26 @@ public class PieceCount {
   @Column(name = "saved_at", nullable = false, updatable = false)
   private Instant savedAt = Instant.now();
 
+  /** It was a wrong count, and the bag was counted once more. */
   @Column(name = "struck_at")
   private Instant struckAt;
+
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "struck_by")
+  private User struckBy;
+
+  @Column(name = "struck_reason")
+  private String struckReason;
 
   @ElementCollection
   @CollectionTable(name = "count_lines", joinColumns = @JoinColumn(name = "count_id"))
   private List<Line> lines = new ArrayList<>();
+
+  public void strike(User who, String why) {
+    this.struckAt = Instant.now();
+    this.struckBy = who;
+    this.struckReason = why;
+  }
 
   public int of(OrderItem item) {
     return lines.stream().filter(line -> line.item.getId().equals(item.getId())).mapToInt(Line::getQuantity).sum();

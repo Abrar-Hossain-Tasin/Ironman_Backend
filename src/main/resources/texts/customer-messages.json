@@ -45,6 +45,13 @@
   {"name": "New count after a call", "kind": "count", "lines": [
     {"title": "New count for {0}", "places": ["order number"]},
     {"text": "Agreed by {0} in a call.", "places": ["name on the phone"]}]},
+  {"name": "Other clothes before the pickup", "kind": "count", "lines": [
+    {"title": "Other clothes in your order: {0}", "places": ["order number"]}]},
+  {"name": "The second count was wrong", "kind": "pieces", "lines": [
+    {"title": "The count is right after all: {0}", "places": ["order number"]},
+    {"text": "We have counted again."},
+    {"text": "{0} piece is here, as we agreed.", "places": ["pieces"]},
+    {"text": "{0} pieces are here, as we agreed.", "places": ["pieces"]}]},
   {"name": "Photos before the work", "kind": "condition", "lines": [
     {"title": "Photos of your clothes: {0}", "places": ["order number"]},
     {"text": "We have photographed them before the work."},

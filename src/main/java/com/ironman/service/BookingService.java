@@ -342,6 +342,11 @@ public class BookingService {
 
   // ── The parts of an order ────────────────────────────────────────────────────
 
+  /** The office adds it for a customer who calls. */
+  OrderItem addLineBeforeThePickup(LaundryOrder order, OrderItemRequest request) {
+    return addLine(order, request);
+  }
+
   /** Pieces that the customer gives as well, although they were not booked. Nothing was booked, so the line says 0. */
   OrderItem addLineAtTheDoor(LaundryOrder order, OrderItemRequest request) {
     OrderItem line = addLine(order, request);

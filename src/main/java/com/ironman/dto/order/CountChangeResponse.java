@@ -8,7 +8,7 @@ import java.util.UUID;
  * What the office can still change about the count, with the customer's yes in a call.
  *
  * @param whyNot  empty: it can be changed
- * @param canAdd  the bag is closed, so clothes of another kind can still turn up
+ * @param canAdd  clothes of another kind or with another service can be added
  */
 public record CountChangeResponse(String whyNot, boolean canAdd, List<Line> lines) {
   /**

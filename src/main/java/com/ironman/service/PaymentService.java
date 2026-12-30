@@ -10,6 +10,7 @@ import com.ironman.dto.payment.PayLaterRequest;
 import com.ironman.dto.payment.PaymentResponse;
 import com.ironman.dto.payment.PaymentState;
 import com.ironman.dto.payment.PaymentsResponse;
+import com.ironman.config.Right;
 import com.ironman.model.LaundryOrder;
 import com.ironman.model.MessageKind;
 import com.ironman.model.OrderStatus;
@@ -52,7 +53,9 @@ public class PaymentService {
 
   @Transactional(readOnly = true)
   public List<PaymentResponse> ofOrder(UUID orderId) {
-    return paymentRepository.findByOrderIdOrderByCollectedAtDesc(orderAccess.load(orderId).getId()).stream().map(PaymentResponse::from).toList();
+    boolean forOffice = principalService.may(Right.SEE_ALL_ORDERS);
+    return paymentRepository.findByOrderIdOrderByCollectedAtDesc(orderAccess.load(orderId).getId()).stream()
+        .map(payment -> PaymentResponse.from(payment, forOffice)).toList();
   }
 
   /** The number is typed once. It counts for the amount that is due now, and the office looks it up. */

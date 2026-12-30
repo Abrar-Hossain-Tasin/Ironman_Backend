@@ -2,7 +2,12 @@ package com.ironman;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.ironman.model.UserRole;
+import com.ironman.service.LocationService;
 import com.ironman.service.NightlyCleanup;
 import com.ironman.support.Api;
 import com.ironman.support.Api.Answer;
@@ -17,11 +22,15 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.authorization.AuthorizationDeniedException;
 
 class LiveLocationTest extends ApiTest {
   @Autowired
   private NightlyCleanup nightlyCleanup;
+  @Autowired
+  private LocationService locationService;
 
   @Test
   void theCustomerSeesTheDeliveryManOnTheWay() throws Exception {
@@ -63,6 +72,45 @@ class LiveLocationTest extends ApiTest {
       send(delivery, order, 23.802).ok();
       assertThat(next(reader)).contains("23.802");
     }
+  }
+
+  /** A stream that ends goes through the security rules once more, without the sign-in. That was an "Access Denied" in the log each time. */
+  @Test
+  void aMapThatIsClosedLeavesNoErrorInTheLog() throws Exception {
+    var shop = shop();
+    var man = staff(UserRole.delivery_man);
+    var customer = customer();
+    UUID order = shop.book(customer, shop.item(1, "Shirt", "Iron"));
+    shop.give(shop.pickup(order), man).ok();
+    onTheWay(shop, man, order, 1);
+    send(man, order, 23.78).ok();
+
+    var server = (Logger) LoggerFactory.getLogger("org.apache.catalina");
+    var log = new ListAppender<ILoggingEvent>();
+    log.start();
+    server.addAppender(log);
+    try {
+      // The customer closes the page. The backend notices it with one of the next places
+      try (var lines = stream(customer, order).body()) {
+        assertThat(next(lines.iterator())).contains("23.78");
+      }
+      for (int step = 1; step <= 5; step++) {
+        send(man, order, 23.78 + step / 1000.0).ok();
+      }
+      // And the backend ends one itself
+      try (var lines = stream(customer, order).body()) {
+        var reader = lines.iterator();
+        assertThat(next(reader)).contains("23.785");
+        locationService.endStreams();
+        reader.forEachRemaining(line -> assertThat(line).doesNotStartWith("data:"));
+      }
+    } finally {
+      server.detachAppender(log);
+    }
+    // Other tests run at the same time, so only what belongs to this counts
+    assertThat(log.list).filteredOn(line -> line.getLevel() == Level.ERROR && line.getThrowableProxy() != null)
+        .extracting(line -> line.getThrowableProxy().getClassName()).doesNotContain(AuthorizationDeniedException.class.getName());
+    visitor().get("/location/orders/" + order + "/stream").refused(401); // still only with a sign-in
   }
 
   /** No page is open then, only a key that is good for nothing else. */

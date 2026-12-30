@@ -199,6 +199,9 @@ class OfficeTest extends ApiTest {
       owner.api().put("/auth/admin/staff/" + other.id() + "/reset-password", "newPassword", "Thiefs-pass-1", "reason", "Test",
           "ownPassword", typed).refused(400);
     }
+    // U18: "Please type your own password" to somebody who has just typed it
+    assertThat(owner.api().put("/auth/admin/staff/" + other.id() + "/reset-password", "newPassword", "Other-pass-1", "reason", "Test", "ownPassword", "Wrong-pass-1")
+        .refused(400).text("$.detail")).contains("password is wrong");
     owner.api().put("/auth/admin/staff/" + ironer.id(), "fullName", ironer.name(), "phone", ironer.phone(), "roles", List.of("operations_admin"),
         "active", true, "reason", "New work", "ownPassword", PASSWORD).ok();
     owner.api().put("/auth/admin/staff/" + other.id() + "/reset-password", "newPassword", "Other-pass-1", "reason", "Forgot it",
@@ -319,6 +322,21 @@ class OfficeTest extends ApiTest {
     for (String words : List.of(number, number.substring(5).toLowerCase(), customer.phone().substring(4), customer.name().toUpperCase().replace(" ", "%20"), customer.email())) {
       assertThat(admin.get("/orders/search?q=" + words).ok().text()).contains(order.toString());
       assertThat(admin.get("/orders/search?status=booked&status=pickup_planned&q=" + words).ok().text()).contains(order.toString()).doesNotContain(cancelled.toString());
+    }
+    // The end of a number first, although a newer order has the same digits in the name or the phone number of its customer
+    String end = number.substring(number.length() - 4);
+    var other = customer();
+    db.update("update users set full_name = ? where id = ?", "House " + end, other.id());
+    UUID newer = shop.book(other, shop.item(1, "Shirt", "Iron"));
+    var found = admin.get("/orders/search?q=" + end).ok();
+    assertThat(found.text("$.content[0].id")).isEqualTo(order.toString());
+    assertThat(found.<List<String>>read("$.content[*].id")).contains(newer.toString());
+    // U24: as people write a number, with spaces, hyphens, Bangla digits, with +880 and without
+    String phone = customer.phone().substring(4);
+    for (String words : List.of("0" + phone.substring(0, 4) + "-" + phone.substring(4), "%2B880%20" + phone.substring(0, 4) + "%20" + phone.substring(4), "880" + phone,
+        "0" + phone.substring(0, 4) + "%20" + phone.substring(4, 7) + "%20" + phone.substring(7),
+        java.net.URLEncoder.encode(("0" + phone).chars().mapToObj(sign -> String.valueOf((char) (sign - '0' + '০'))).collect(java.util.stream.Collectors.joining()), java.nio.charset.StandardCharsets.UTF_8))) {
+      assertThat(admin.get("/orders/search?q=" + words).ok().text()).as(words).contains(order.toString());
     }
     assertThat(admin.get("/orders/search?q=%25").ok().<Integer>read("$.totalElements")).isZero(); // a sign, not "everything"
     assertThat(admin.get("/orders/search?status=pickup_planned&from=" + Shop.day(0) + "&to=" + Shop.day(0) + "&minAmount=80&maxAmount=80&size=100")

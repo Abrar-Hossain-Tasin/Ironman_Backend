@@ -2,6 +2,7 @@ package com.ironman.repository;
 
 import com.ironman.model.Piece;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,6 +47,16 @@ public interface PieceRepository extends JpaRepository<Piece, UUID> {
       where w.place not in ('with_customer', 'not_handed_over') and o.status not in ('closed', 'cancelled')
       group by 1, 2, 3, 4, 5 order by o.order_number""")
   List<AtAPlace> findAllPlaces();
+
+  /** The same for some orders. */
+  @NativeQuery("""
+      select w.place, w.person_id as person, u.full_name as name, o.id as "order", o.order_number as number, count(*) as pieces,
+        string_agg(distinct c.name, ', ') as what
+      from piece_places w join orders o on o.id = w.order_id join order_items i on i.id = w.order_item_id join clothing_types c on c.id = i.clothing_type_id
+      left join users u on u.id = w.person_id
+      where w.order_id in (?1) and w.place not in ('with_customer', 'not_handed_over') and o.status not in ('closed', 'cancelled')
+      group by 1, 2, 3, 4, 5 order by w.place, name""")
+  List<AtAPlace> findPlacesOf(Collection<UUID> orders);
 
   /** The next tag of the box that is on no piece. */
   @NativeQuery("select next_tag()")

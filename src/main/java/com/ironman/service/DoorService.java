@@ -104,6 +104,9 @@ public class DoorService {
         if (before.getState() != StopState.on_the_way || !isWith(me, before)) {
           continue; // finished in this moment, or given to somebody else
         }
+        if (before.isAtTheSameDoorAs(stop)) {
+          continue; // one way for both, and nobody goes to another customer first
+        }
         Instant leftAt = before.getOnTheWayAt();
         before.setState(StopState.planned);
         before.setOnTheWayAt(null);
@@ -389,11 +392,14 @@ public class DoorService {
     Map<UUID, Integer> given = new HashMap<>();
     request.lines().forEach(line -> given.put(line.itemId(), line.quantity()));
     var booked = List.copyOf(order.getItems());
-    if (given.size() != request.lines().size() || !given.keySet().equals(booked.stream().map(OrderItem::getId).collect(Collectors.toSet()))) {
+    // The office can have changed the clothes since a phone without internet has loaded them. What it did not show, he has not counted there
+    boolean allKnown = booked.stream().map(OrderItem::getId).collect(Collectors.toSet()).containsAll(given.keySet());
+    boolean allCounted = request.tap().cameLate() || booked.stream().allMatch(item -> item.getQuantity() == 0 || given.containsKey(item.getId()));
+    if (given.size() != request.lines().size() || !allKnown || !allCounted) {
       throw new BadRequestException("Please load the page again and count every line.");
     }
     Map<OrderItem, Integer> counted = new LinkedHashMap<>();
-    booked.forEach(item -> counted.put(item, given.get(item.getId())));
+    booked.forEach(item -> counted.put(item, given.getOrDefault(item.getId(), 0)));
     if (request.more() != null && !request.more().isEmpty()) {
       request.more().forEach(line -> counted.put(bookingService.addLineAtTheDoor(order, line), line.quantity()));
       orderRepository.flush(); // the new lines get their ids

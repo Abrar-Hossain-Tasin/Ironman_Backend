@@ -24,7 +24,9 @@ class BanglaTest extends ApiTest {
       We did not receive BDT 140 in cash, so it does not count. | নগদে 140 টাকা আমরা পাইনি, তাই এটা ধরা হবে না।
       The button was already loose. | The button was already loose.
       Jashim tapped by mistake and is not on the way to you yet. Your time stays as it was: Sat 7 Mar, 6 pm – 8 pm. | Jashim ভুল করে চেপেছিলেন, এখনো আপনার কাছে রওনা দেননি। আপনার সময় আগের মতোই আছে: শনি 7 মার্চ, সন্ধ্যা 6টা – রাত 8টা।
-      BDT 100 in cash, not BDT 140. Corrected by Rashed: Typing mistake | নগদে 100 টাকা, 140 টাকা নয়। ঠিক করেছেন Rashed: Typing mistake
+      BDT 100 in cash, not BDT 140. Corrected by Rashed: The slip was wet | নগদে 100 টাকা, 140 টাকা নয়। ঠিক করেছেন Rashed: The slip was wet
+      Other clothes in your order: IRM-1 | আপনার অর্ডারের কাপড় বদলানো হয়েছে: IRM-1
+      We have counted again. 3 pieces are here, as we agreed. | আমরা আবার গুনেছি। 3টি কাপড়ই আছে, যেমন ঠিক হয়েছিল।
       4 pieces in bag B3 | 4টি কাপড়, ব্যাগ B3
       Karim booked for BDT 190. Pickup Mon 5 Jan, 10 am – 12 pm. It comes back on the same day. | Karim বুক করেছেন, 190 টাকা। কাপড় সংগ্রহ: সোম 5 জানুয়ারি, সকাল 10টা – দুপুর 12টা। কাপড় একই দিনে ফেরত যাবে।
       For the same day: IR-1 | একই দিনে ফেরত: IR-1

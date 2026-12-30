@@ -125,7 +125,11 @@ class CashTest extends ApiTest {
     assertThat(arif.api().get("/delivery/cash").ok().<List<Boolean>>read("$.envelopes[?(@.id=='" + second + "')].red")).containsExactly(false); // nothing new is missing
     var takeOff = "/admin/cash/men/" + arif.id() + "/take-off";
     rashed.post(takeOff, "reason", "I believe him").refused(403);
+    // It waits for the owner, so it stands under "To decide" until then
+    var waiting = "$.cash[?(@.id=='" + arif.id() + "')].before";
+    assertThat(shop.owner().api().get("/admin/decisions").ok().<List<Number>>read(waiting).get(0).intValue()).isEqualTo(40);
     shop.owner().api().post(takeOff, "reason", "Nobody can find it").ok();
+    assertThat(shop.owner().api().get("/admin/decisions").ok().<List<Number>>read(waiting)).isEmpty();
     shop.owner().api().post(takeOff, "reason", "Nobody can find it").refused(400);
     assertThat(arif.api().get("/delivery/cash").ok().money("$.expected")).isEqualByComparingTo("0");
     assertThat(db.queryForObject("select amount from expenses where kind = 'shortage' and cash_holder_id = ?", BigDecimal.class, arif.id())).isEqualByComparingTo("40");
@@ -270,6 +274,8 @@ class CashTest extends ApiTest {
     var list = rashed.get("/admin/refunds").ok();
     assertThat(list.<List<Number>>read(row + ".amount").get(0).intValue()).isEqualTo(140);
     assertThat(list.<List<String>>read(row + ".bkash")).containsExactly("01711111111");
+    assertThat(list.<List<Number>>read(row + ".paid").get(0).intValue()).isEqualTo(140);
+    assertThat(list.<List<String>>read(row + ".claim")).containsOnlyNulls();
 
     shop.operations().api().post("/admin/orders/" + order + "/refunds", refund).refused(403);
     rashed.post("/admin/orders/" + order + "/refunds", "amount", 141, "method", "bkash", "transactionId", number(), "reason", "Test").refused(400);
